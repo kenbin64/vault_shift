@@ -1,3 +1,4 @@
+import {PLAYER_COLORS,COLOR_NAMES,avatarKey} from './player-colors.js';
 import {RACE_ROLES} from './races.js';
 import {showForestTrial} from './forest-trial-ui.js';
 import {attackCaption,isRedDragon,dragonSummary} from './dragon-ui.js';
@@ -25,7 +26,8 @@ const roleLabels={warrior:'Warrior',rogue:'Light-footed rogue',mage:'Magic user'
 const el=(tag,text,cls)=>{const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;return node;};
 const descriptions={warrior:'Warrior · direct martial combat',rogue:'Light-footed rogue · stealth, light blade',mage:'Magic user · ranged spell',healer:'Healer · restorative magic'};
 function raceOptions(){const old=$('role').value,roles=RACE_ROLES[$('race').value]||RACE_ROLES.Human;$('role').replaceChildren(...roles.map(role=>{const o=el('option',descriptions[role]);o.value=role;return o;}));$('role').value=roles.includes(old)?old:roles[0];}
-$('race').onchange=raceOptions;raceOptions();
+function previewCharacter(){const img=$('lobby-avatar');const p={race:$('race').value,role:$('role').value};if(view.models.size&&ready){img.src=view.portraits()[avatarKey(p)]||view.portraits()[p.role];}img.alt=p.race+' '+p.role;img.style.borderColor=$('player-color').value||'#f5ca76';}
+$('race').onchange=()=>{raceOptions();previewCharacter();};$('role').onchange=previewCharacter;$('player-color').onchange=previewCharacter;PLAYER_COLORS.forEach((color,i)=>{const o=el('option',COLOR_NAMES[i]);o.value=color;$('player-color').append(o);});raceOptions();
 const cellName=i=>{const {r,c}=coordinates(i);return 'R'+(r+1)+' C'+(c+1);};
 function status(s,error=false){$('status').textContent=s;$('status').classList.toggle('error',error);}
 function send(data){
@@ -40,7 +42,7 @@ function send(data){
 function lobbyAction(solo){
   const name=$('name').value.trim();
   if(!name){$('lobby-status').textContent='Enter your adventurer name.';return;}
-  send({type:'create',name,role:$('role').value,race:$('race').value,sex:$('sex').value,mode:$('mode').value,max:Number($('max').value),solo});
+  send({type:'create',name,role:$('role').value,race:$('race').value,sex:$('sex').value,color:$('player-color').value,mode:$('mode').value,max:Number($('max').value),solo});
 }
 function maybeDemo(){
   if(params.get('demo')==='1'&&ready&&!autoStarted){
@@ -95,8 +97,8 @@ function rosterCards(players){
    const card=el('div','','player');card.style.setProperty('--player-color',p.color||'#f5ca76');card.style.borderLeftColor=p.color||'#f5ca76';
    if(game?.players[game.turn].id===p.id)card.classList.add('active');
    const images=view.models.size?view.portraits():{};
-   const portrait=el('img','','portrait');portrait.alt=p.role;if(images[p.role])portrait.src=images[p.role];card.append(portrait);
-   const main=el('div','','player-main');main.append(el('strong',p.name+(p.id===you?' (you)':'')),el('small',roleLabels[p.role]+(p.bot?' · AI':'')));
+   const portrait=el('img','','portrait');portrait.alt=(p.race||'Human')+' '+p.role;if(images[avatarKey(p)]||images[p.role])portrait.src=images[avatarKey(p)]||images[p.role];card.append(portrait);
+   const main=el('div','','player-main');main.append(el('strong',p.name+(p.id===you?' (you)':'')),el('small',(p.race||'Human')+' '+roleLabels[p.role]+(p.bot?' · AI':'')));
    if(game){const hp=el('div','','hp');const bar=el('div','');bar.style.width=100*p.hp/p.maxHp+'%';hp.append(bar);main.append(hp,el('small',p.hp+'/'+p.maxHp+' HP'));
      if(p.id===you){const items=el('button','Items','locker-button');items.title='Wallet and items';items.onclick=e=>{e.stopPropagation();locker(p,images,game,you);};card.append(items);card.classList.add('own-card');}
      card.title='Double-click for character details';card.ondblclick=()=>details(p,images);}
@@ -730,7 +732,7 @@ $('dialogue-done').onclick=()=>{
  send({type:'dismiss-dialogue',revision:game.revision});
 };
 $('solo').onclick=()=>lobbyAction(true);$('host').onclick=()=>lobbyAction(false);
-$('join').onclick=()=>send({type:'join',code:$('room-input').value.trim(),name:$('name').value.trim(),role:$('role').value,race:$('race').value,sex:$('sex').value});
+$('join').onclick=()=>send({type:'join',code:$('room-input').value.trim(),name:$('name').value.trim(),role:$('role').value,race:$('race').value,sex:$('sex').value,color:$('player-color').value});
 $('start').onclick=()=>send({type:'start',fillBots:$('fill-bots').checked});
 $('copy-invite').onclick=async()=>{if(room){const url=location.origin+'/vault-shift/play?room='+room.code;await navigator.clipboard.writeText(url);$('waiting-status').textContent='Invitation copied. Share with players who can reach this server.';}};
 $('level-nav').onchange=()=>{closeContext();const chosen=Number($('level-nav').value);if(game&&(chosen===game.forest?.level||chosen<=game.unlockedLevel)){level=chosen;selected=null;render();}};
@@ -768,7 +770,7 @@ $('leave').onclick=()=>{if(room)send({type:'leave'});};
 $('play-again').onclick=()=>send({type:'leave'});
 if(params.get('room'))$('room-input').value=params.get('room').toUpperCase();
 $('network').textContent='ONLINE ROOMS';
-view.load().then(()=>{ready=true;$('lobby-status').textContent='Blender asset library ready.';status('One action per turn. Dice resolve automatically.');maybeDemo();}).catch(e=>{status(e.message,true);$('lobby-status').textContent='Could not load the dungeon models.';});
+view.load().then(()=>{ready=true;previewCharacter();$('lobby-status').textContent='Blender asset library ready.';status('One action per turn. Dice resolve automatically.');maybeDemo();}).catch(e=>{status(e.message,true);$('lobby-status').textContent='Could not load the dungeon models.';});
 
 
 

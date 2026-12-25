@@ -1,10 +1,10 @@
 {
   "name": "vault-shift",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "node ../local.mjs",
-    "test": "node --test tests/campaign.test.js tests/dragon-ui.test.js tests/forest.test.js"
+    "test": "node --test tests/campaign.test.js tests/dragon-ui.test.js tests/forest.test.js tests/player-colors.test.js"
   }
 }

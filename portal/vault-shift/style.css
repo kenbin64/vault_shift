@@ -244,3 +244,5 @@ body>header{position:relative;z-index:21;flex-shrink:0}
 .gnome-board button{min-width:85px;min-height:45px;border-radius:50% 50% 8px 8px}
 .harp-board button{height:88px;min-width:36px;background:linear-gradient(#dbc483,#9b7639);color:#241b12;font-weight:bold}
 @media(max-width:650px){#forest-trial-panel{right:6px;top:65px;width:min(285px,90%)}}
+
+#lobby-avatar{width:64px;height:64px;object-fit:contain;border:3px solid;border-radius:12px;align-self:center;background:#1c222b;}

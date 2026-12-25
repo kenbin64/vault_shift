@@ -1,3 +1,4 @@
+import {choosePlayerColor} from './portal/vault-shift/player-colors.js';
 import {validRaceRole,defaultRace} from './portal/vault-shift/races.js';
 import {interactionCategory} from './portal/vault-shift/interaction.js';
 import {DurableObject} from 'cloudflare:workers';
@@ -21,16 +22,16 @@ export function vaultRoomRoute(request,env,url){
  return env.VAULT_ROOMS.getByName(code).fetch(request);
 }
 const safeString=(v,max)=>typeof v==='string'?v.trim().slice(0,max):'';
-const player=(m,bot=false)=>{const role=typeof m.role==='string'&&Object.hasOwn(CLASSES,m.role)?m.role:'warrior',race=m.race||defaultRace(role);if(!validRaceRole(race,role))throw Error('This race cannot choose that class.');return ({
+const player=(m,bot=false,roster=[])=>{const role=typeof m.role==='string'&&Object.hasOwn(CLASSES,m.role)?m.role:'warrior',race=m.race||defaultRace(role);if(!validRaceRole(race,role))throw Error('This race cannot choose that class.');return ({
  id:crypto.randomUUID(),name:safeString(m.name,24)||'Adventurer',
  role,
  race,
- sex:['Female','Male','Other'].includes(m.sex)?m.sex:'',bot
+ sex:['Female','Male','Other'].includes(m.sex)?m.sex:'',color:choosePlayerColor(m.color,roster),bot
 });};
 function addBots(room){
  const roles=Object.keys(CLASSES),names=['Bram','Lyra','Orin','Mira'];
  while(room.roster.length<room.max){
-  const slot=room.roster.length;room.roster.push(player({name:names[slot]+' (AI)',role:roles[slot]},true));
+  const slot=room.roster.length;room.roster.push(player({name:names[slot]+' (AI)',role:roles[slot]},true,room.roster));
  }
 }
 function viewLogOverlap(before,after){
@@ -116,7 +117,7 @@ export class VaultRoom extends DurableObject {
     }else{
      if(!room||room.game||Date.now()>room.created+LOBBY_MS||m.code!==room.code||room.roster.length>=room.max)
       throw new Error('Room not found, full or already started.');
-     const p=player(m);room.roster.push(p);ws.serializeAttachment({...attachment(ws),id:p.id});
+     const p=player(m,false,room.roster);room.roster.push(p);ws.serializeAttachment({...attachment(ws),id:p.id});
     }
     await this.publish(room);return;
    }

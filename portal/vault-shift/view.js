@@ -1,3 +1,5 @@
+import {RACE_ROLES} from './races.js';
+import {avatarKey} from './player-colors.js';
 import {rockWall,graniteWall} from './wall-materials.js';
 import {forestClearing,riverBoat} from './forest-view.js';
 import {ballroom} from './ballroom.js';
@@ -87,6 +89,7 @@ export class DungeonView{
     const icons={};
     const shot=(id,g)=>{const box=new THREE.Box3().setFromObject(g),center=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3());g.position.sub(center);scene.add(g);camera.position.set(2,1.5,4).normalize().multiplyScalar(Math.max(size.x,size.y,size.z)*3.0);camera.lookAt(0,0,0);renderer.render(scene,camera);icons[id]=renderer.domElement.toDataURL();scene.remove(g);};
     for(const id of ['warrior','rogue','mage','healer','goblin','sentinel','boss','king','dragon','chest'])shot(id,this.spawn(id));
+    for(const [race,roles] of Object.entries(RACE_ROLES))for(const role of roles){const model=this.spawn(role);this.stylePlayer(model,{race,role});shot(avatarKey({race,role}),model);}
     for(const species of ['orc','gnome','imp','fairy','beast','thief','crocodile','snake']){const model=this.spawn('goblin');this.styleSpecies(model,species);shot(species,model);}
     const mesh=(geometry,color)=>new THREE.Mesh(geometry,material(color,.25));
     const compose=(id,parts)=>{const g=new THREE.Group();for(const [o,x,y,z,rot] of parts){o.position.set(x,y,z);if(rot)o.rotation.z=rot;g.add(o);}shot(id,g);};
@@ -314,18 +317,21 @@ export class DungeonView{
       for(const sign of [-1,1]){add(new THREE.ConeGeometry(.10,.27,10),'#635144',sign*.15,.89,.56,sign*.25);for(const z of [-.34,.30])add(new THREE.CylinderGeometry(.085,.11,.32,12),'#725e4d',sign*.23,.16,z);}
     }
   }
+  stylePlayer(root,row){
+    if(row.race==='Dwarf'){root.scale.set(1.17,.82,1.17);root.traverse(o=>{if(o.isMesh&&/sword|blade|hilt/i.test(o.name))o.visible=false;});const axe=new THREE.Group(),haft=new THREE.Mesh(new THREE.CylinderGeometry(.045,.045,.82,8),material('#775032')),head=new THREE.Mesh(new THREE.BoxGeometry(.35,.26,.10),material('#b7c9d5',.7));head.position.set(.10,.32,0);axe.add(haft,head);axe.position.set(.38,.65,.06);axe.rotation.z=-.28;root.add(axe);}
+    if(row.race==='Halfling')root.scale.setScalar(.70);if(row.race==='Elf')root.scale.set(.93,1.09,.93);
+  }
   actor(row,monster=false){
     const asset=monster?(row.appearance==='dragon'?'dragon':row.id==='boss'?'king':row.type):row.role,root=this.spawn(asset),group=new THREE.Group();
     if(monster&&row.species)this.styleSpecies(root,row.species);
-    if(!monster&&row.race==='Dwarf'){root.scale.set(1.17,.82,1.17);root.traverse(o=>{if(o.isMesh&&/sword|blade|hilt/i.test(o.name))o.visible=false;});const axe=new THREE.Group(),haft=new THREE.Mesh(new THREE.CylinderGeometry(.045,.045,.82,8),material('#775032')),head=new THREE.Mesh(new THREE.BoxGeometry(.35,.26,.10),material('#b7c9d5',.7));head.position.set(.10,.32,0);axe.add(haft,head);axe.position.set(.38,.65,.06);axe.rotation.z=-.28;root.add(axe);}
-    if(!monster&&row.race==='Halfling')root.scale.setScalar(.70);if(!monster&&row.race==='Elf')root.scale.set(.93,1.09,.93);
+    if(!monster)this.stylePlayer(root,row);
     if(row.id==='fairy-queen'){const crown=new THREE.Mesh(new THREE.TorusGeometry(.25,.065,9,20),material('#fbd06b',.75));crown.rotation.x=Math.PI/2;crown.position.y=1.86;root.add(crown);}
     if(row.appearance==='dragon')root.traverse(o=>{
       if(!o.isMesh)return;
       const red=m=>{const mat=m.clone();mat.color?.set('#b51f26');mat.emissive?.set('#340509');return mat};
       o.material=Array.isArray(o.material)?o.material.map(red):red(o.material);
     });
-    const factor=monster?(row.appearance==='dragon'?.97:row.type==='boss'?1.22:.91):1.10;root.scale.setScalar(factor*(row.species==='gnome'?.72:row.species==='imp'||row.species==='fairy'?.62:row.species==='orc'?1.18:1));group.add(root);
+    const factor=monster?(row.appearance==='dragon'?.97:row.type==='boss'?1.22:.91):1.10;root.scale.multiplyScalar(factor*(row.species==='gnome'?.72:row.species==='imp'||row.species==='fairy'?.62:row.species==='orc'?1.18:1));group.add(root);
     const color=monster?'#f07675':row.color;
     const ring=new THREE.Mesh(new THREE.RingGeometry(.36,.44,32),new THREE.MeshBasicMaterial({color,side:THREE.DoubleSide}));
     ring.rotation.x=-Math.PI/2;ring.position.y=.015;group.add(ring);

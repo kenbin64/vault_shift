@@ -8,7 +8,7 @@ registerHooks({resolve(id,ctx,next){
  return next(id,ctx)
 }})
 export const {makeRoom}=await import('./room-memory.mjs')
-const rooms=new Map(),host='127.0.0.1:7918'
+const rooms=new Map(),host='127.0.0.1:7920'
 const mime={html:'text/html',js:'text/javascript',css:'text/css',jpg:'image/jpeg',png:'image/png',glb:'model/gltf-binary',ogg:'audio/ogg',webp:'image/webp',svg:'image/svg+xml',json:'application/json',wav:'audio/wav'}
 const server=http.createServer(async(req,res)=>{
  const path=req.url.split('?')[0]
@@ -36,7 +36,7 @@ server.on('upgrade',(req,sock,head)=>{
   s.send(JSON.stringify({type:'hello'}))
  })
 })
-if(import.meta.main)server.listen(7918,'127.0.0.1',()=>console.log('http://'+host+'/vault-shift/play'))
+if(import.meta.main)server.listen(7920,'127.0.0.1',()=>console.log('http://'+host+'/vault-shift/play'))
 
 
 

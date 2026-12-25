@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import {spawn} from 'node:child_process';
 import {WebSocket} from 'ws';
-const sleep=ms=>new Promise(r=>setTimeout(r,ms)),host='127.0.0.1:7918',server=spawn(process.execPath,['local.mjs'],{cwd:import.meta.dirname,windowsHide:true,stdio:['ignore','pipe','pipe']});
+const sleep=ms=>new Promise(r=>setTimeout(r,ms)),host='127.0.0.1:7920',server=spawn(process.execPath,['local.mjs'],{cwd:import.meta.dirname,windowsHide:true,stdio:['ignore','pipe','pipe']});
 async function wait(fn,message){for(let i=0;i<150;i++){if(fn())return;await sleep(40);}throw Error(message);}
 async function connect(code){const ws=new WebSocket('ws://'+host+'/vault-shift/socket/'+code,{headers:{Origin:'http://'+host}});const c={ws,last:null,error:null};ws.on('message',raw=>{const m=JSON.parse(raw.toString());if(m.type==='state')c.last=m;else if(m.type==='error')c.error=m.message;});await new Promise((resolve,reject)=>{ws.once('open',resolve);ws.once('error',reject);});return c;}
 const send=async(c,msg)=>{await sleep(110);c.ws.send(JSON.stringify(msg));};

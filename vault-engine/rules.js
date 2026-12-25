@@ -24,7 +24,8 @@ export const CLASSES={
   mage:{label:'Mage',hp:8,damage:3,range:2,ability:'Ranged spell'},
   healer:{label:'Healer',hp:10,damage:2,range:1,ability:'Heal 3 HP'}
 };
-export const COLORS=['#ee6c60','#48a9ef','#f6cb55','#59d28c'];
+import {PLAYER_COLORS,choosePlayerColor} from '../portal/vault-shift/player-colors.js';
+export const COLORS=PLAYER_COLORS;
 const STARTS=[12,4,20,24];
 function rng(seed){let n=seed>>>0;return ()=>{n=(1664525*n+1013904223)>>>0;return n/2**32;};}
 function pick(a,random){return a[Math.floor(random()*a.length)];}
@@ -84,10 +85,11 @@ export function createGame({seed=1,mode='competitive',roster,startInForest=true}
   for(const [level,board] of boards.entries())for(const room of board){room.outdoors=false;room.illumination=level===0?1:.18;const lit=level>=CASTLE_START||level>0&&lightRandom()<.42;if(lit)room.torch={fuel:90,lit:true};}
   const waterRandom=rng(seed^0x7e17cafe);for(const [level,board] of boards.entries()){const rooms=board.filter(t=>t.id!==0&&t.id!==STAIRS&&t.id!==EXIT);const room=rooms[Math.floor(waterRandom()*rooms.length)];room.waterFeature=level>=CASTLE_START?'fountain':'pool';}
   for(const board of boards){const tile=board.find(t=>t.id!==0&&t.id!==STAIRS&&t.id!==EXIT&&t.torch);if(tile)tile.stash.push({kind:'flint'});}
-  const players=roster.map((p,i)=>{
+  const allocated=[];const players=roster.map((p,i)=>{
+    const color=choosePlayerColor(p.color,allocated);allocated.push({color});
     if(p.race!==undefined&&!validRaceRole(p.race,p.role))throw Error('That race cannot use this class.');
     if(!CLASSES[p.role]||typeof p.name!=='string'||!p.name.trim()||p.name.length>24)throw new Error('Invalid adventurer.');
-    const c=CLASSES[p.role];return {id:p.id,name:p.name.trim(),role:p.role,race:p.race||'Human',sex:['Female','Male','Other'].includes(p.sex)?p.sex:'',starterBag:0,bot:!!p.bot,color:COLORS[i],spawn:STARTS[0],
+    const c=CLASSES[p.role];return {id:p.id,name:p.name.trim(),role:p.role,race:p.race||'Human',sex:['Female','Male','Other'].includes(p.sex)?p.sex:'',starterBag:0,bot:!!p.bot,color,spawn:STARTS[0],
       level:0,pos:STARTS[0],explored:Array.from({length:LEVELS},(_,level)=>level===0?[STARTS[0]]:[]),weapon:0,spell:0,spareWeapons:[],spareSpells:[],spareArmor:[],bags:[6,6],tradedMerchants:[],armor:0,shield:0,shieldIntegrity:0,spareShields:[],maxStrength:10,strength:10,energy:12,healthMeter:48,food:0,foodQuality:[],ale:0,sigils:[],turnTokens:0,actionsTaken:0,mana:['mage','healer'].includes(p.role)?12:0,maxMana:['mage','healer'].includes(p.role)?12:0,venom:false,reputation:{renown:0,standings:{},victories:[]},mushrooms:[],mushroomBuff:null,flasks:[],torches:[],flint:0,activeTorch:null,keys:0,jailTurns:0,jailOrigin:null,arrestGuard:null,hints:[],paidPrisoners:[],paidDirections:[],hp:c.hp,maxHp:c.hp,gold:0,xp:0,rank:1,knockouts:0};
   });
   const bossNames=['Sixfold Lock','Dungeon Warden','Ancient Dragon'];
