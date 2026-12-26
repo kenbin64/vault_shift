@@ -4,7 +4,7 @@ A 3D turn-based fantasy adventure for one to four adventurers, with rotating hex
 
 ## Play
 
-[Play on ButterflyFX Games](https://playbutterflyfx.com/vault-shift/play).
+[Play v119 live on ButterflyFX Games](https://playbutterflyfx.com/vault-shift/play).
 
 For a self-contained local solo game, open `Vault-Shift-v119.html` in a modern WebGL browser. The prior v106 standalone is retained as an archive.
 
@@ -41,6 +41,6 @@ Actual local multiplayer checks included three WebSocket clients negotiating pri
 npm run test:socket
 ```
 
-Use an unused `VAULT_PORT` if the normal local server is running. These are scoped deterministic tests, not proof of a defect-free game or a substitute for remote human playtesting, accessibility and device testing.
+Use an unused `VAULT_PORT` if the normal local server is running. The deployed v119 also passed a live WebSocket smoke test with two human clients and two bots, pause/rejoin, and private resume credentials. These are scoped deterministic tests, not proof of a defect-free game or a substitute for independent remote human playtesting, accessibility and device testing.
 
 Three.js is vendored with its license at `portal/vault-shift/three/LICENSE`. Original game score and assets are included. No separate license grant for project code is implied by the public repository.
