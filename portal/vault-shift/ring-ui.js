@@ -72,10 +72,10 @@ const stone=document.createElement('details')
 stone.id='seer-stone'
 document.querySelector('.view').append(stone)
 export function showStone(game,p,legal,act,blocked){
- stone.hidden=!(game?.phase==='playing'&&(game.seerCell||p?.seerStone))
+ stone.hidden=!(game?.phase==='playing'&&(game.seerCell||p?.seerStone||p?.maxMana||p?.scryRelics||p?.ankh||game.magicGlimpse))
  if(stone.hidden)return
  stone.replaceChildren()
- add('summary',p.seerStone?'◆ Seer Stone':'Jail · Imprisoned seer',stone)
+ add('summary',p.seerStone?'Seer Stone and magic':game.seerCell?'Imprisoned seer':'Magic and Ankh',stone)
  stone.inert=blocked
  if(game.seerCell){
   const free=legal.find(a=>a.kind==='free-seer')
@@ -84,6 +84,7 @@ export function showStone(game,p,legal,act,blocked){
   b.disabled=!free;b.onclick=()=>act(free)
   return
  }
+ if(p.seerStone){
  add('p','Look through walls · one turn per vision',stone)
  const grid=add('div','',stone)
  for(let i=0;i<25;i++){
@@ -93,6 +94,10 @@ export function showStone(game,p,legal,act,blocked){
   if(Math.floor(i/5)%2)b.style.transform='translateX(45%)'
  }
  if(p.vision?.level===p.level)add('p',p.vision.text,stone)
+ }
+ if(p.maxMana||p.scryRelics){add('p','Adjacent vision only: 3 mana or one consumed scry relic. No shared exploration.',stone);for(const a of legal.filter(x=>['scry-mana','scry-relic'].includes(x.kind))){const b=add('button',(a.kind==='scry-mana'?'Mana glimpse':'Relic glimpse')+' / adjacent '+(a.to+1),stone);b.disabled=blocked;b.onclick=()=>act(a);}}
+ if(game.magicGlimpse)add('p','Private glimpse: adjacent '+(game.magicGlimpse.to+1)+' / '+game.magicGlimpse.features.join(', '),stone);
+ if(p.ankh){for(const warning of game.ankhWarnings||[])add('p','Ankh warns of danger ahead: adjacent '+(warning.to+1),stone);if(!game.ankhWarnings?.length)add('p','The Ankh is quiet.',stone);}
 }
 
 const kit=document.createElement('aside')
@@ -102,7 +107,7 @@ export function showKit(p,legal,act,blocked,game){
  kit.replaceChildren()
  kit.hidden=!p||p.level===0
  if(kit.hidden)return
- const equipment=[game.ballHint,p.armor&&['','Leather','Chain mail','Scale mail','Plate'][p.armor],p.level===2&&dragonSummary(p,game.dragonStatus),p.mask&&['','Velvet mask','Silver mask','Imperial mask'][p.mask],p.jewel&&'Jewel',game.gearsStopped&&'Gears stopped',p.blade&&(['mage','healer'].includes(p.role)||['Dwarf','Halfling'].includes(p.race)?'Quest blade focus':'Longsword +2'),p.shield&&'Shield',p.lance&&'Dragon Lance',p.fireMail&&'Fire armor'].filter(Boolean)
+ const equipment=[game.nextPassage&&(game.nextPassage.token+': '+(game.nextPassage.redeemed?'used':game.nextPassage.earned?'earned':'locked')),game.ballHint,p.armor&&['','Leather','Chain mail','Scale mail','Plate'][p.armor],p.level===2&&dragonSummary(p,game.dragonStatus),p.mask&&['','Velvet mask','Silver mask','Imperial mask'][p.mask],p.jewel&&'Jewel',game.gearsStopped&&'Gears stopped',p.blade&&(['mage','healer'].includes(p.role)||['Dwarf','Halfling'].includes(p.race)?'Quest blade focus':'Longsword +2'),p.shield&&'Shield',p.lance&&'Dragon Lance',p.fireMail&&'Fire armor'].filter(Boolean)
  kit.textContent=equipment.join(' · ')
  const strike=legal.find(a=>a.kind==='attack'&&isRedDragon(game.monsters.find(n=>n.id===a.target)))
  if(strike){const b=add('button',attackCaption(game.monsters.find(n=>n.id===strike.target),p),kit);b.id='dragon-lance-strike';b.disabled=blocked;b.onclick=()=>act(strike)}
@@ -164,15 +169,15 @@ export function courtActions(game,p,legal,act,blocked){
   if(find('earn-mask-fee'))promptAction(find('earn-mask-fee'),'Help seller / +1 relic',act)
  }else if(find('ask-dance')){
   add('strong','Masquerade / Invite a guest',court)
-  add('p',p.ballMessage||'A dance earns the jewel of the gauntlet.',court)
-  for(const a of legal.filter(x=>x.kind==='ask-dance'))promptAction(a,names[a.to],act)
+  add('p',p.ballMessage||'Only one guest holds the jewel. Watch their manners and listen for clues.',court)
+  for(const a of legal.filter(x=>x.kind==='ask-dance')){const g=game.court?.guests.find(x=>x.to===a.to);promptAction(a,g?g.name+' · '+g.ornament+' · '+g.manner:names[a.to],act)}
  }else if(p.dance&&find('finish-dance')){
   add('strong','Dancing with '+names[p.dance.partner],court)
   const b=promptAction(find('finish-dance'),'Dancing...',act)
   b.disabled=true
   const tick=()=>{
    const remain=6100-(Date.now()+game.clockOffset-p.dance.start)
-   if(remain<=0){b.textContent='Accept jewel';b.disabled=false;return}
+   if(remain<=0){b.textContent='Finish dance';b.disabled=false;return}
    b.textContent='Circling / '+Math.ceil(remain/1000)+'s';animation=requestAnimationFrame(tick)
   }
   tick()
@@ -208,8 +213,11 @@ export function companyMenu(game,p,legal,act,blocked){
  add('summary','Entourage '+crew.length+' / '+p.gold+' relics',payroll)
  if(crew.length){
   add('p',crew.join(', '),payroll)
-  add('p',crew.length+' relics due in '+(6-p.payTurns)+' turns. At zero gold, followers depart.',payroll)
+  const paid=(game.companyDetails||[]).filter(n=>n.kind==='paid').length;
+  if(paid)add('p',paid+' relics due in '+(6-p.payTurns)+' turns. Unpaid hired swords may depart.',payroll);
+  for(const member of game.companyDetails||[])add('p',member.name+' / '+member.kind+' / '+member.stance+(member.kind==='barter'?' / '+member.remaining+' turns left':''),payroll);
  }
+ for(const a of legal.filter(x=>['entourage-dismiss-hireling','entourage-refuse-hireling','entourage-refuse-wages'].includes(x.kind))){const n=a.target?[...game.guards,...game.monsters,...game.prisoners].find(n=>n.id===a.target):p.swords?.[a.to];const b=add('button',(a.kind==='entourage-dismiss-hireling'?'Dismiss ':'Refuse next wage for ')+(n?.name||'companion'),payroll);b.disabled=blocked;b.onclick=()=>act(a);}
  if(p.level!==5)return
  add('p','Recruit guards, pay your followers and approach the King. He weighs the odds himself.',payroll)
  add('strong',support.secured+' secured / '+support.hostile+' hostile / '+support.rival+' rival',payroll)
@@ -226,15 +234,16 @@ const rubric=document.createElement('details')
 rubric.id='combat-rubric'
 document.querySelector('.view').append(rubric)
 export function showDice(game,p,legal,act,blocked){
- rubric.hidden=!p||p.level===0||game.phase!=='playing'
+ rubric.hidden=!p||p.level===0||game.phase!=='playing'||!(p.lastRoll||p.lastIncoming||p.lastSneak)
  if(rubric.hidden)return
  rubric.replaceChildren()
- const r=p.lastRoll
+ const color=p.color||'#f5ca76';rubric.style.setProperty('--dice-color',color);const v=parseInt(color.slice(1),16),light=((v>>16)*.299+((v>>8)&255)*.587+(v&255)*.114);rubric.style.setProperty('--dice-ink',light>140?'#101621':'#ffffff');
+ const r=p.lastRoll,sneak=p.lastSneak
  const signed=x=>x>=0?'+'+x:String(x)
- add('summary',r?'d20 '+r.roll+' '+signed(r.bonus)+' vs '+r.defense+' / '+(r.hit?r.name+' '+r.damage:'Miss'):'Hit and damage rules',rubric)
+ const summary=add('summary',r?'d20 ':sneak?'Stealth d20 ':'Incoming dice',rubric);if(sneak&&!r){const die=add('span',String(sneak.roll),summary);die.className='player-die';summary.append(' '+signed(sneak.bonus)+' / '+(sneak.success?'Succeeded':'Noticed'));}if(r){const die=add('span',String(r.roll),summary);die.className='player-die';summary.append(' '+signed(r.bonus)+' vs '+r.defense+' / '+(r.hit?r.name+' '+r.damage:'Miss'));}
  if(r){
   add('p',r.name+' / '+(r.critical?'Critical hit':r.hit?'Hit':'Miss')+' / d20 '+r.roll+' + training '+r.training+' '+signed(r.str)+' strength',rubric)
-  if(r.hit)add('p','d'+r.sides+' ['+r.dice.join(', ')+'] '+signed(r.damageSTR)+' STR + '+r.gear+' gear + '+r.aid+' followers + '+r.power+' power - '+r.stamina+' fatigue = '+r.damage+' before defenses.',rubric)
+  if(r.hit){const rolls=add('p','d'+r.sides+' ',rubric);for(const n of r.dice){const chip=add('span',String(n),rolls);chip.className='player-die';}rolls.append(' '+signed(r.damageSTR)+' STR + '+r.gear+' gear + '+r.aid+' followers + '+r.power+' power - '+r.stamina+' fatigue = '+r.damage+' before defenses.');}
  }
  if(p.lastIncoming){
   const n=p.lastIncoming
@@ -242,13 +251,13 @@ export function showDice(game,p,legal,act,blocked){
  }
  if(p.mitigation){
   const m=p.mitigation
-  add('p','Incoming '+m.damage+' / strength blocked '+m.strength+' / armor '+m.armor+' / shield '+m.shield+' / HP lost '+m.lost,rubric)
+  add('p','Incoming '+m.damage+' / armor blocked '+m.armor+' / shield blocked '+m.shield+' / ward '+(m.ward||0)+' / HP lost '+m.lost+(m.deflected?' · Fully deflected':''),rubric)
  }
- add('p','Incoming damage loses up to 4 points to your positive strength bonus, then 1 per armor grade. A ward and shield absorb the remainder.',rubric)
+ add('p','Strength increases outgoing attack force, never blocks incoming damage. Armor, wards and usable shields absorb hits; a fully deflected blow costs no HP. Fatigue weakens active shield use.',rubric)
  add('p','One action per turn. Hit, damage and critical dice roll together automatically. A miss spends the turn.',rubric)
  add('p','Hit on d20 + training + STR at least equal to defense. Natural 1 misses. Natural 20 doubles damage dice only.',rubric)
  add('p','Training starts at +2 and rises every two ranks to +6. STR is half the difference from 10, rounded down, limited to -2 through +4.',rubric)
- add('p','Defense = 10 + armor and active shield, plus innate defender protection. Both attacker and target use strength and stamina.',rubric)
+ add('p','Defense = 10 + armor and active shield, plus innate defender protection, minus fatigue. Strength contributes to outgoing attack; stamina affects both fighting effectiveness and active shield use.',rubric)
  add('p','Unarmed or dagger d4, weapon d6, sword d8, innate magic d8–10, relic spell d10, Lance d12. Low stamina reduces accuracy/damage. Magic users cast using mana and fall back to daggers; nonmagic adventurers need a relic or power enchantment to cast. Power enchantments give magical users twice the bonus.',rubric)
  add('p','Red Dragon uses HP, strength, armor and stamina. The Lance (a magic focus for casters), fire armor and a usable shield are required. Actual damage determines victory; the breath weakens on powerful hits.',rubric)
 }

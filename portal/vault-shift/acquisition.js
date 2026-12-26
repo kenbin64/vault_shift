@@ -17,6 +17,8 @@ export function prop(kind){
  case 'relic':{const coin=add(new THREE.CylinderGeometry(.14,.14,.037,24),'#f4cb69',0,.08,0,.65);coin.rotation.x=Math.PI/2;break;}
  case 'shield':case 'armor':{const dome=add(new THREE.SphereGeometry(.16,20,12),'#bcd5e6',0,.07,0,.55);dome.scale.set(.9,1.15,.40);break;}
  case 'key':add(new THREE.TorusGeometry(.065,.018,12,20),'#ffd76b',0,.18,0,.65);add(new THREE.BoxGeometry(.035,.18,.038),'#ecb853',0,.04,0,.6);add(new THREE.BoxGeometry(.083,.033,.04),'#ecb853',.035,-.04,0,.6);break;
+ case 'fishing-rod':{const shaft=add(new THREE.CylinderGeometry(.012,.025,.75,12),'#bc8451',0,.10);shaft.rotation.z=-.4;add(new THREE.TorusGeometry(.06,.018,8,20),'#b8b8b6',-.09,-.18,.03,.45);break;}
+ case 'fishing-bait':{const worm=add(new THREE.CapsuleGeometry(.045,.22,4,12),'#d0b590',0,.08);worm.rotation.z=.8;break;}
  case 'turn-token':add(new THREE.CylinderGeometry(.14,.14,.04,24),'#c8a24c',0,.08,0,.5);add(new THREE.TorusGeometry(.086,.02,8,16),'#a3e9f8',0,.13);break;
  case 'sigil':add(new THREE.CylinderGeometry(.14,.14,.035,6),'#bc9761',0,.09,0,.4);add(new THREE.OctahedronGeometry(.075),'#61eed2',0,.13);break;
  case 'ale':add(new THREE.CylinderGeometry(.09,.07,.19),'#b27836',0,.1);add(new THREE.CylinderGeometry(.085,.085,.025),'#f0e5c0',0,.2);add(new THREE.TorusGeometry(.05,.018,8,16),'#8e5e2c',.105,.1);break;

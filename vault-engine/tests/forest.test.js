@@ -32,7 +32,7 @@ test('all four classes complete forest and six main floors on deterministic seed
  for(const [role,seed] of [['warrior',11],['rogue',37],['mage',88],['healer',103]]){
   let s=game(seed,role);s.players[0].bot=true;const floors=new Set();let i=0;
   for(;i<1500&&s.phase==='playing';i++){floors.add(s.players[0].level);s.clock=i*800;s=executeBot(s);}
-  const summary={role,seed,turns:i,floors:floors.size,queen:s.players[0].forestQuest,ankh:s.players[0].ankh,dragon:s.monsters.find(n=>n.appearance==='dragon').hp,winner:s.winner};console.log(JSON.stringify(summary));assert.equal(summary.winner,'Ken');assert.equal(summary.floors,7);assert.equal(summary.dragon,0);assert.equal(summary.queen,true);assert.equal(summary.ankh,true);
+  const summary={role,seed,turns:i,floors:floors.size,queen:s.players[0].forestQuest,ankh:s.players[0].ankh,ankhDeposited:s.castleAnkhOpened,dragon:s.monsters.find(n=>n.appearance==='dragon').hp,winner:s.winner};console.log(JSON.stringify(summary));assert.equal(summary.winner,'Ken');assert.equal(summary.floors,7);assert.equal(summary.dragon,0);assert.equal(summary.queen,true);assert.equal(summary.ankh,false);assert.equal(summary.ankhDeposited,true);
  }
 });
 test('domain trial blocks onward traversal but permits retreat until solved',()=>{
@@ -113,19 +113,19 @@ function courierFixture(level=1){
  discover(s,p);return {s,p,n};
 }
 function action(s,p,kind,target,give,to){s.ap=1;const a=legalActions(s,p.id).find(a=>a.kind===kind&&(target===undefined||a.target===target)&&(give===undefined||a.give===give)&&(to===undefined||a.to===to));assert.ok(a,kind+' must be available');applyCore(s,p.id,a);return a;}
-test('prepaid courier credit charges one relic per three actual moves, not rotation; unpaid courier stays with cargo and can be reclaimed',()=>{
+test('prepaid courier credit charges one relic per three actual moves, not rotation; unpaid courier leaves overflow on public ground in its own hex',()=>{
  const {s,p,n:[n]}=courierFixture();const before=p.gold;action(s,p,'hire-courier',n.id);assert.equal(p.gold,before-1);assert.equal(n.courierCredit,3);assert.ok(n.courierFor===p.id);
  p.food=1;action(s,p,'cargo-food',n.id);assert.equal(p.food,0);assert.equal(n.cargo.length,1);assert.equal(p.gold,before-1);
  s.ap=1;const rot=legalActions(s,p.id).find(a=>a.kind==='rotate');assert.ok(rot);applyCore(s,p.id,rot);assert.equal(n.courierCredit,3);
  for(let i=0;i<3;i++){s.ap=1;const m=legalActions(s,p.id).find(a=>a.kind==='move');assert.ok(m);applyCore(s,p.id,m);assert.equal(n.pos,p.pos);assert.equal(n.courierCredit,2-i);}
- const last=n.pos;s.ap=1;const m=legalActions(s,p.id).find(a=>a.kind==='move');assert.ok(m);applyCore(s,p.id,m);assert.equal(n.pos,last);assert.equal(n.courierFor,null);assert.equal(n.cargoOwner,p.id);assert.equal(n.cargo.length,1);
- s.ap=1;assert.ok(!legalActions(s,p.id).some(a=>a.kind==='cargo-request'&&a.target===n.id));p.pos=last;discover(s,p);action(s,p,'cargo-request',n.id);assert.equal(n.cargo.length,0);assert.equal(p.food,1);
+ const last=n.pos;s.ap=1;const m=legalActions(s,p.id).find(a=>a.kind==='move');assert.ok(m);applyCore(s,p.id,m);assert.equal(n.pos,last);assert.equal(n.courierFor,null);assert.equal(n.cargoOwner,null);assert.equal(n.cargo.length,0);assert.ok(s.boards[p.level][last].stash.some(i=>i.kind==='food'&&i.groundStash));
+ s.ap=1;assert.ok(!legalActions(s,p.id).some(a=>a.kind==='cargo-request'&&a.target===n.id));p.pos=last;discover(s,p);const loot=viewFor(s,p.id).lootChoices.find(i=>i.kind==='food');assert.ok(loot);action(s,p,'grab-item',loot.key);assert.equal(p.food,1);
 });
-test('forest contracts pay with a common mushroom, renew three hexes, and replacement keeps old cargo and only one active hire',()=>{
+test('forest contracts pay with a common mushroom, renew three hexes, and replacement recovers carried goods if there is room and keeps only one active hire',()=>{
  const {s,p,n:[n,second]}=courierFixture(FOREST_LEVEL);const coins=p.gold;action(s,p,'hire-courier',n.id);assert.equal(p.gold,coins);assert.equal(p.mushrooms.length,3);action(s,p,'renew-courier',n.id);assert.equal(n.courierCredit,6);assert.equal(p.mushrooms.length,2);
  p.food=1;action(s,p,'cargo-food',n.id);assert.equal(n.cargo.length,1);
- action(s,p,'hire-courier',second.id);assert.equal(n.courierFor,null);assert.equal(n.cargo.length,1);assert.equal(n.cargoOwner,p.id);assert.equal(second.courierFor,p.id);assert.equal(second.courierCredit,3);assert.equal(p.mushrooms.length,1);
- assert.equal(viewFor(s,p.id).ownedCargo.filter(c=>c.active).length,1);action(s,p,'cargo-request',n.id);assert.equal(p.food,1);assert.equal(n.cargo.length,0);
+ action(s,p,'hire-courier',second.id);assert.equal(n.courierFor,null);assert.equal(n.cargo.length,0);assert.equal(n.cargoOwner,null);assert.equal(p.food,1);assert.equal(second.courierFor,p.id);assert.equal(second.courierCredit,3);assert.equal(p.mushrooms.length,1);
+ assert.equal(viewFor(s,p.id).ownedCargo.filter(c=>c.active).length,1);s.ap=1;assert.ok(!legalActions(s,p.id).some(a=>a.kind==='cargo-request'&&a.target===n.id));assert.equal(p.food,1);assert.equal(n.cargo.length,0);
 });
 test('guard may autonomously accept courier work but ordinary monsters cannot become couriers or allies; player trading requires same room',()=>{
  const {s,p}=courierFixture();const g=createGame({seed:88,startInForest:false,roster:[{id:'Ken',name:'Ken',role:'warrior'}]}).guards[0];Object.assign(g,{level:p.level,a:p.pos,b:p.pos,disposition:'allied',allyTo:p.id,loyalty:p.id,aggression:0,courage:0,social:1});s.guards.push(g);
@@ -137,7 +137,7 @@ test('guard may autonomously accept courier work but ordinary monsters cannot be
 });
 
 import {allianceAction,sharedMap,knownTo} from '../rules.js';
-test('alliance discovery is shared only while co-located, private visits survive, no player attacks',()=>{
+test('alliance discovery is shared only while co-located and allied, private visits survive, no player attacks',()=>{
  const s=createGame({seed:88,roster:[{id:'Ken',name:'Ken',role:'warrior'},{id:'Jo',name:'Jo',role:'warrior'}]}),[p,q]=s.players;
  p.explored[FOREST_LEVEL]=[12,1];q.explored[FOREST_LEVEL]=[12,2];allianceAction(s,p.id,{kind:'offer',target:q.id});allianceAction(s,q.id,{kind:'accept',target:p.id});
  assert.ok(knownTo(s,p,FOREST_LEVEL,2));assert.ok(sharedMap(s,q)[FOREST_LEVEL].includes(1));assert.equal(viewFor(s,p.id).boards[FOREST_LEVEL][2].discovered,true);
@@ -176,7 +176,7 @@ test('domain challenge gives one sigil token, no duplicate on repeat; sigils res
  const s=game(),p=s.players[0],t=s.forest.trials.find(t=>t.id==='imp');p.pos=t.pos;discover(s,p);s.monsters=s.monsters.filter(n=>n.level!==FOREST_LEVEL||n.id===t.host||n.id==='fairy-queen');
  p.food=12;assert.equal(receive(p,{kind:'sigil',symbol:'Sun'}),false);p.food=0;
  for(let i=0;i<2;i++){const a=botTrialAction(s,p,legalActions(s,p.id));assert.ok(a);applyCore(s,p.id,a);s.ap=1;}
- const tokens=s.boards[p.level][p.pos].stash.filter(i=>i.kind==='sigil');assert.deepEqual(tokens,[{kind:'sigil',symbol:speciesSigil('imp')}]);assert.ok(!legalActions(s,p.id).some(a=>a.kind==='trial-dart'));
+ const tokens=s.boards[p.level][p.pos].stash.filter(i=>i.kind==='sigil');assert.deepEqual(tokens,[{kind:'sigil',symbol:speciesSigil('imp'),rewardOwners:[p.id]}]);assert.ok(!legalActions(s,p.id).some(a=>a.kind==='trial-dart'));
 });
 test('magical ANPC independently accepts valuable sigil gifts, a verified deed can earn a separate sigil once',()=>{
  const s=game(),p=s.players[0],n=s.monsters.find(n=>n.level===FOREST_LEVEL&&n.species==='gnome');p.pos=n.pos;discover(s,p);n.social=1;n.intelligence=1;n.aggression=0;n.inventory={wallet:0,bags:[{capacity:6,contents:[]}]};
@@ -246,7 +246,7 @@ test('armed speech uses one token only after a valid action, then dismisses into
 });
 
 import {attackRoll,profile,mitigateDamage,canRelicCast} from '../combat.js';
-test('equal player and NPC stats produce equal d20 damage and identical strength, armor and shield mitigation',()=>{
+test('equal player and NPC stats produce equal d20 damage and identical armor and shield mitigation',()=>{
  const p={role:'warrior',weapon:2,strength:14,rank:3,energy:12,armor:2,shield:2,shieldIntegrity:13},n={id:'enemy-x',type:'goblin',naturalDamage:2,strength:14,rank:3,energy:12,armor:2,shield:2,shieldIntegrity:13},s={preview:true};
  const a=attackRoll(s,p,n),b=incomingRoll(s,n,p);assert.equal(a.bonus,b.bonus);assert.equal(a.defense,b.defense);assert.equal(a.damage,b.damage);assert.equal(a.sides,b.sides);
  assert.deepEqual(mitigateDamage(structuredClone(p),a.damage),mitigateDamage(structuredClone(n),b.damage));
@@ -279,9 +279,9 @@ import {canStrike,portalPosition} from '../rules.js';
 test('authoritative race and class restrictions, dwarf axe and armor, wizard innate magic, halfling armor and light weapon',()=>{
  assert.equal(validRaceRole('Dwarf','mage'),false);assert.throws(()=>createGame({seed:88,roster:[{id:'Ken',name:'Ken',race:'Dwarf',role:'mage'}]}));
  assert.throws(()=>createGame({seed:88,roster:[{id:'Ken',name:'Ken',race:'Wizard',role:'warrior'}]}));assert.throws(()=>createGame({seed:88,roster:[{id:'Ken',name:'Ken',race:'Halfling',role:'mage'}]}));
- const make=(race,role)=>createGame({seed:88,roster:[{id:'Ken',name:'Ken',race,role}]}),d=make('Dwarf','warrior'),dp=d.players[0];assert.equal(dp.armor,1);assert.equal(dp.weapon,1);assert.equal(profile(dp,d.monsters[0]).name,'Axe');
+ const make=(race,role)=>createGame({seed:88,roster:[{id:'Ken',name:'Ken',race,role}]}),d=make('Dwarf','warrior'),dp=d.players[0];assert.equal(dp.armor,0);assert.equal(dp.weapon,0);assert.equal(profile(dp,d.monsters[0]).name,'Unarmed');assert.ok(receive(dp,{kind:'weapon',rank:1}));assert.equal(profile(dp,d.monsters[0]).name,'Axe');
  const w=make('Wizard','mage'),wp=w.players[0];assert.equal(wp.maxMana,14);assert.equal(profile(wp,w.monsters[0]).name,'Spell');
- const h=make('Halfling','rogue'),hp=h.players[0];assert.equal(hp.armor,1);assert.equal(profile(hp,h.monsters[0]).name,'Light blade');assert.ok(receive(hp,{kind:'armor',rank:4}));assert.equal(hp.armor,1);assert.ok(hp.spareArmor.includes(4));
+ const h=make('Halfling','rogue'),hp=h.players[0];assert.equal(hp.armor,0);assert.equal(hp.weapon,0);assert.equal(profile(hp,h.monsters[0]).name,'Unarmed');assert.ok(receive(hp,{kind:'weapon',rank:1}));assert.equal(profile(hp,h.monsters[0]).name,'Light blade');assert.ok(receive(hp,{kind:'armor',rank:4}));assert.equal(hp.armor,0);assert.ok(hp.spareArmor.includes(4));
  const dragon=h.monsters.find(n=>n.appearance==='dragon');hp.lance=true;hp.fireMail=true;hp.shield=3;hp.shieldIntegrity=17;assert.ok(canStrike(hp,dragon));hp.fireMail=false;assert.ok(!canStrike(hp,dragon));hp.fireMail=true;hp.shield=0;assert.ok(!canStrike(hp,dragon));
 });
 test('halfling stealth is an actual probabilistic attempt against guard awareness; success and discovery each spend a turn',()=>{
@@ -339,3 +339,4 @@ test('crocodile accepts or ignores actual offered food based on needs; snakes an
  const snake=s.monsters.find(n=>n.species==='snake');p.pos=snake.pos;p.food=1;p.monsterThreats=[snake.id];discover(s,p);s.ap=1;assert.ok(!legalActions(s,p.id).some(a=>a.target===snake.id&&['offer-flask','pacify-monster','talk-creature','hire-courier','buy-information','feed-crocodile'].includes(a.kind)));assert.throws(()=>applyCore(s,p.id,{kind:'feed-crocodile',target:snake.id}));assert.equal(p.food,1);assert.equal(s.ap,1);
  }
 });
+

@@ -13,5 +13,5 @@ export function dragonProgress(player,status){
 export function dragonSummary(player,status){
  const s=dragonProgress(player,status);
  if(s.complete)return 'Red Dragon defeated: 0/'+s.maxHp+' HP. Seek stairs to the castle.';
- return 'Red Dragon: '+(Number.isFinite(s.hp)?s.hp+'/'+s.maxHp+' HP':'HP unknown until encountered')+'. '+(s.ready?'Ready to use the Dragon Lance.':'Need '+s.missing.join(', ')+'.')+' | Shield: '+s.shield+(s.shield<=0?' (reforge or equip a spare)':'');
+ return 'Red Dragon: '+(Number.isFinite(s.hp)?s.hp+'/'+s.maxHp+' HP':'HP unknown until encountered')+'. '+(s.ready?'Ready to use the Dragon Lance.':'Need '+s.missing.join(', ')+'.')+' | Shield: '+s.shield+(s.shield<=0?' (reforge or equip a spare)':'')+(player.fireMail?' | Fire armor: '+(player.fireMailCondition??36)+'/36':'')+(status&&Number.isInteger(status.fireBreath)?' | Dragon breath: '+(status.fireBreath?'ready':'recharging'):'');
 }

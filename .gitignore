@@ -16,3 +16,16 @@ playwright-report/
 Recovered-*
 AGENTS.md
 CLAUDE.md
+
+# Local saves, identity/resume credentials, screenshots and fixtures
+/campaign-saves/
+/private-resume-keys*/
+/qa-*/
+/character-downloads*/
+/engine-v*.json
+/*-result*.json
+/*-request*.json
+/*.png
+/*.mp4
+/*.webm
+/*.zip

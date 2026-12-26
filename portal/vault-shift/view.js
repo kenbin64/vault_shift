@@ -1,3 +1,6 @@
+import {canConverse} from './context-actions.js';
+import {woodenFigure,woodenNpc,equipmentVisualKey} from './wooden-adventurer.js';
+import {npcAppearance} from './character-profile.js';
 import {RACE_ROLES} from './races.js';
 import {avatarKey} from './player-colors.js';
 import {rockWall,graniteWall} from './wall-materials.js';
@@ -11,6 +14,12 @@ import {clone} from 'three/addons/utils/SkeletonUtils.js';
 
 import {APOTHEM,ROOM_SCALE,actorSlot,DIRECTIONS,edge,world,chamberNeighbor,exteriorSides} from './hex.js';
 const radius=APOTHEM/Math.cos(Math.PI/6);
+export function grandRoom(board,focus){
+ const name=t=>t?.grandChamber||(t?.queenFountain?'Fairy Queen fountain':t?.sideChallenge?'Puzzle courtyard':t?.runeGate?'Rune chamber':null);
+ const candidate=board.find(t=>t?.id===focus&&t.discovered&&name(t))||board.find(t=>t?.discovered&&t.grandChamber)||board.find(t=>t?.discovered&&t.queenFountain);
+ if(!candidate)return null;const label=name(candidate);return {id:candidate.id,name:label,scale:label==='Masquerade Ball'?2:label==='Puzzle courtyard'||label==='Rune chamber'?1.6:2.25};
+}
+const layoutSignature=(board,focus)=>board.map(t=>t?.void?'void':t?.discovered?'d'+t.mask+':'+(t.grandChamber||'')+':'+Number(t.ambientLight>.5)+':'+Number(!!t.torch)+':'+Number(!!t.torch?.lit):t?.frontier?'f'+(t.sigilSeal&&!t.sigilSeal.open?t.sigilSeal.symbol:''):t?'x':'void').join(',')+'|grand:'+(grandRoom(board,focus)?.id??'');
 const ASSETS=['tile-floor','stone-wall','pillar','chest','stairs','portal','warrior','rogue','mage','healer','goblin','boss','king','sentinel','dragon'];
 const loader=new GLTFLoader();
 const cell=id=>{const {x,z}=world(id);return new THREE.Vector3(x,0,z);};
@@ -23,11 +32,11 @@ function markLine(color){
   const line=new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(points),new THREE.LineBasicMaterial({color,transparent:true,opacity:.9}));
   return line;
 }
-function labelSprite(label,color){
+function labelSprite(label,color,player=false){
   const canvas=document.createElement('canvas');canvas.width=256;canvas.height=72;const ctx=canvas.getContext('2d');
-  ctx.fillStyle='rgba(9,13,22,.86)';ctx.roundRect(0,0,256,72,16);ctx.fill();
+  ctx.fillStyle=player?color:'rgba(9,13,22,.86)';ctx.roundRect(0,0,256,72,16);ctx.fill();
   ctx.strokeStyle=color;ctx.lineWidth=4;ctx.roundRect(2,2,252,68,16);ctx.stroke();
-  ctx.fillStyle='#f4f0e5';ctx.font='bold 24px Segoe UI';ctx.textAlign='center';ctx.textBaseline='middle';
+  const n=parseInt(color.slice(1),16),light=((n>>16)*.299+((n>>8)&255)*.587+(n&255)*.114);ctx.fillStyle=player&&light>140?'#111827':'#f4f0e5';ctx.font='bold 24px Segoe UI';ctx.textAlign='center';ctx.textBaseline='middle';
   ctx.fillText(label.slice(0,19),128,36,236);
   const texture=new THREE.CanvasTexture(canvas);texture.colorSpace=THREE.SRGBColorSpace;
   const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:texture,depthTest:false,transparent:true}));
@@ -89,7 +98,7 @@ export class DungeonView{
     const icons={};
     const shot=(id,g)=>{const box=new THREE.Box3().setFromObject(g),center=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3());g.position.sub(center);scene.add(g);camera.position.set(2,1.5,4).normalize().multiplyScalar(Math.max(size.x,size.y,size.z)*3.0);camera.lookAt(0,0,0);renderer.render(scene,camera);icons[id]=renderer.domElement.toDataURL();scene.remove(g);};
     for(const id of ['warrior','rogue','mage','healer','goblin','sentinel','boss','king','dragon','chest'])shot(id,this.spawn(id));
-    for(const [race,roles] of Object.entries(RACE_ROLES))for(const role of roles){const model=this.spawn(role);this.stylePlayer(model,{race,role});shot(avatarKey({race,role}),model);}
+    for(const [race,roles] of Object.entries(RACE_ROLES))for(const role of roles){const model=woodenFigure({race,role});shot(avatarKey({race,role}),model);}
     for(const species of ['orc','gnome','imp','fairy','beast','thief','crocodile','snake']){const model=this.spawn('goblin');this.styleSpecies(model,species);shot(species,model);}
     const mesh=(geometry,color)=>new THREE.Mesh(geometry,material(color,.25));
     const compose=(id,parts)=>{const g=new THREE.Group();for(const [o,x,y,z,rot] of parts){o.position.set(x,y,z);if(rot)o.rotation.z=rot;g.add(o);}shot(id,g);};
@@ -111,6 +120,8 @@ export class DungeonView{
     compose('flask',[[mesh(new THREE.SphereGeometry(.45,24,18),'#5ac3df'),0,-.1,0],[mesh(new THREE.CylinderGeometry(.15,.18,.36),'#92dbea'),0,.36,0],[mesh(new THREE.CylinderGeometry(.18,.18,.13),'#b38c59'),0,.59,0]]);
     const ring=mesh(new THREE.TorusGeometry(.23,.075,12,24),'#edbd53');
     compose('key',[[ring,0,.37,0],[mesh(new THREE.BoxGeometry(.13,.65,.12),'#edbd53'),0,-.08,0],[mesh(new THREE.BoxGeometry(.28,.13,.14),'#edbd53'),.08,-.39,0]]);
+    compose('fishing-rod',[[mesh(new THREE.CylinderGeometry(.024,.052,1.35,12),'#bc8451'),0,0,0,-.55],[mesh(new THREE.TorusGeometry(.115,.04,8,20),'#a8abb0'),-.20,-.34,.03]]);
+    compose('fishing-bait',[[mesh(new THREE.CapsuleGeometry(.08,.40,6,12),'#cfb387'),0,0,0,.9]]);
     compose('bag',[[mesh(new THREE.SphereGeometry(.53,20,16),'#a47847'),0,-.1,0],[mesh(new THREE.CylinderGeometry(.20,.29,.19),'#d0ad70'),0,.40,0]]);
     renderer.dispose();this.iconCache=icons;return icons;
   }
@@ -152,14 +163,14 @@ export class DungeonView{
   reset(){this.cameraGoal=null;this.camera.position.set(20,27,26).multiplyScalar(ROOM_SCALE);this.controls.target.set(0,0,0);this.controls.update();}
   resize(){const r=this.canvas.getBoundingClientRect();this.camera.aspect=Math.max(1,r.width)/Math.max(1,r.height);this.camera.fov=THREE.MathUtils.radToDeg(2*Math.atan(Math.tan(THREE.MathUtils.degToRad(39/2))/Math.max(.40,Math.min(1,this.camera.aspect))));this.camera.updateProjectionMatrix();this.renderer.setSize(Math.max(1,r.width),Math.max(1,r.height),false);if(this.openingPair)this.fitOpening(...this.openingPair);}
   disposeLabels(group){group.traverse(o=>{if(o.isSprite){o.material.map?.dispose();o.material.dispose();}});}
-  build(state,level){
+  build(state,level,focus){
     this.disposeLabels(this.board);
     this.dance=null;this.board.clear();this.tiles=[];
     if(this.level!==level){this.slideParty=null;this.disposeLabels(this.props);this.disposeLabels(this.characters);this.props.clear();this.characters.clear();this.actors.clear();}
     this.level=level;
     const inForest=state.forest?.level===level;this.scene.background.set(inForest?'#203e33':'#101627');this.scene.fog.color.set(inForest?'#203e33':'#101627');
-    const grand=state.boards[level].find(t=>t?.discovered&&t.grandChamber);this.grandLayout=grand?{id:grand.id,scale:grand.grandChamber==='Masquerade Ball'?2:2.25,name:grand.grandChamber}:null;
-    this.layoutKey=state.boards[level].map(t=>t?.void?'void':t?.discovered?'d'+t.mask+':'+(t.grandChamber||'')+':'+Number(t.ambientLight>.5)+':'+Number(!!t.torch)+':'+Number(!!t.torch?.lit):t?.frontier?'f'+(t.sigilSeal&&!t.sigilSeal.open?t.sigilSeal.symbol:''):t?'x':'void').join(',');
+    this.grandLayout=grandRoom(state.boards[level],focus);
+    this.layoutKey=layoutSignature(state.boards[level],focus);
     for(const t of state.boards[level]){
       if(!t||t.void)continue;
       const g=new THREE.Group();g.position.copy(this.cell(t.id));g.userData.tile=t.id;
@@ -170,7 +181,7 @@ export class DungeonView{
           const question=labelSprite(t.sigilSeal&&!t.sigilSeal.open?'SEALED '+t.sigilSeal.symbol.toUpperCase():'UNKNOWN',t.sigilSeal&&!t.sigilSeal.open?'#e9ca75':'#83c7b4');question.position.y=.55;question.scale.set(1.8,.50,1);g.add(question);
         }
         this.board.add(g);
-        const marker=markLine('#69dfb4');marker.position.copy(this.cell(t.id));if(t.grandChamber)marker.scale.set(2.25,1,2.25);marker.visible=false;this.board.add(marker);
+        const marker=markLine('#69dfb4');marker.position.copy(this.cell(t.id));if(t.id===this.grandLayout?.id)marker.scale.set(this.grandLayout.scale,1,this.grandLayout.scale);marker.visible=false;this.board.add(marker);
         marker.userData.tile=t.id;this.tiles[t.id]={group:g,marker,target:0,rotation:0,wallSections:[],exterior:[],previewFloor:shadow};
         continue;
       }
@@ -184,8 +195,8 @@ export class DungeonView{
         }
       }
       if(t.habitatTheme&&!t.forest)g.add(courtyard(t.habitatTheme,t.id,ROOM_SCALE));
-      if(t.grandChamber){
-        g.scale.set(this.grandLayout.scale,1,this.grandLayout.scale);
+      if(t.id===this.grandLayout?.id)g.scale.set(this.grandLayout.scale,1,this.grandLayout.scale);
+      if(t.grandChamber&&t.id===this.grandLayout?.id){
         const ceremonial=t.grandChamber!=='Dragon lair';
         if(t.grandChamber==='Masquerade Ball'){this.dance=ballroom(g);}
         else if(ceremonial){
@@ -217,7 +228,7 @@ export class DungeonView{
         const section=this.wallSection(dir,t.id);g.add(section);wallSections.push({section,dir});
       }
       g.rotation.y=-t.rotation*Math.PI/3;this.board.add(g);
-      const marker=markLine('#ffe38a');marker.position.copy(this.cell(t.id));if(t.grandChamber)marker.scale.set(2.25,1,2.25);marker.visible=false;this.board.add(marker);
+      const marker=markLine('#ffe38a');marker.position.copy(this.cell(t.id));if(t.id===this.grandLayout?.id)marker.scale.set(this.grandLayout.scale,1,this.grandLayout.scale);marker.visible=false;this.board.add(marker);
       marker.userData.tile=t.id;this.tiles[t.id]={group:g,marker,target:g.rotation.y,rotation:t.rotation,wallSections,exterior};
     }
   }
@@ -235,21 +246,22 @@ export class DungeonView{
     for(const t of state.boards[this.level]){
       if(!t?.discovered)continue;
       const center=this.cell(t.id);
-      const chestCount=t.chestCount??Number(!!(t.gold||t.weapon||t.spell||t.armor||t.key||t.bags?.length||t.stash?.length));
+      const chestCount=t.chestCount??0;
       for(let index=0;index<chestCount;index++){const chest=this.spawn('chest');chest.scale.setScalar(.74);chest.position.copy(center).add(new THREE.Vector3((.6+(index%2)*.70)*ROOM_SCALE,.08,(-.55+Math.floor(index/2)*.78)*ROOM_SCALE));chest.userData={item:'chest',cell:t.id,tooltip:'Treasure chest'};this.props.add(chest);
         const gem=new THREE.Mesh(new THREE.OctahedronGeometry(.17,0),new THREE.MeshStandardMaterial({color:t.lootLocked?'#ec5d50':'#ffc452',emissive:t.lootLocked?'#842519':'#ca7100',emissiveIntensity:.38,roughness:.23,metalness:.65}));gem.position.copy(center).add(new THREE.Vector3((.6+(index%2)*.70)*ROOM_SCALE,.84,(-.55+Math.floor(index/2)*.78)*ROOM_SCALE));this.props.add(gem);}
-      if(t.sideChallenge){const sign=new THREE.Group();const base=new THREE.Mesh(new THREE.CylinderGeometry(.33,.42,.15,6),material('#c69b45'));base.position.y=.08;sign.add(base);const emblem=new THREE.Mesh(t.sideChallenge==='pyramid'?new THREE.ConeGeometry(.36,.62,4):new THREE.OctahedronGeometry(.25,0),material('#ebbe60'));emblem.position.y=.52;sign.add(emblem);const name=labelSprite(t.sideChallenge==='eye'?'EYE OF HORUS':'PYRAMID','#ffe0a2');name.position.y=1.15;name.scale.set(2.15,.48,1);sign.add(name);sign.position.copy(center).add(new THREE.Vector3(.72*ROOM_SCALE,.08,.55*ROOM_SCALE));sign.userData={item:'side-challenge',cell:t.id,tooltip:'Optional challenge'};this.props.add(sign);}
+      if(t.sideChallenge){const sign=new THREE.Group();const base=new THREE.Mesh(new THREE.CylinderGeometry(.33,.42,.15,6),material('#c69b45'));base.position.y=.08;sign.add(base);const emblem=new THREE.Mesh(t.sideChallenge==='pyramid'?new THREE.ConeGeometry(.36,.62,4):new THREE.OctahedronGeometry(.25,0),material('#ebbe60'));emblem.position.y=.52;sign.add(emblem);const name=labelSprite(({eye:'EYE OF HORUS',pyramid:'PYRAMID',mosaic:'HEX MOSAIC',memory:'HEX MEMORY',totem:'THREE TOTEMS'})[t.sideChallenge]||'CHALLENGE','#ffe0a2');name.position.y=1.15;name.scale.set(2.15,.48,1);sign.add(name);sign.position.copy(center).add(new THREE.Vector3(.72*ROOM_SCALE,.08,.55*ROOM_SCALE));sign.userData={item:'side-challenge',cell:t.id,tooltip:'Optional challenge'};this.props.add(sign);}
+        if(t.keyedPassage){const gate=new THREE.Group(),frame=new THREE.Mesh(new THREE.BoxGeometry(.57,.94,.14),material('#514239'));frame.position.y=.47;gate.add(frame);const face=new THREE.Mesh(new THREE.BoxGeometry(.43,.79,.16),material(t.keyedPassage.open?'#567454':'#866847'));face.position.y=.44;face.rotation.y=t.keyedPassage.open?1.2:0;gate.add(face);const lock=new THREE.Mesh(new THREE.SphereGeometry(.07,12,8),material('#e3bd5f',.5));lock.position.set(.12,.48,.12);gate.add(lock);gate.position.copy(center).add(new THREE.Vector3(-.85,.08,.1));gate.userData={cell:t.id,item:'keyed-passage',tooltip:t.keyedPassage.open?'Opened side passage':'Locked side passage'};this.props.add(gate);}
         if(t.questChest){const quest=this.spawn('chest');quest.scale.setScalar(1.35);quest.position.copy(center).add(new THREE.Vector3((-.85)*ROOM_SCALE,.08,(-.45)*ROOM_SCALE));quest.userData={item:'quest',cell:t.id,tooltip:'Unique quest chest'};this.props.add(quest);}
-      if(t.flask){const flask=new THREE.Group();const glass=material('#72b8d1',.2);
+      if(t.flask||t.stash?.some(x=>x.kind==='flask'&&!x.earned)){const flask=new THREE.Group();const glass=material('#72b8d1',.2);
         const bottle=new THREE.Mesh(new THREE.SphereGeometry(.20,18,14),glass);bottle.scale.y=1.25;bottle.position.y=.24;flask.add(bottle);
         const neck=new THREE.Mesh(new THREE.CylinderGeometry(.065,.085,.16,12),glass);neck.position.y=.49;flask.add(neck);
         const cork=new THREE.Mesh(new THREE.CylinderGeometry(.075,.075,.07,12),material('#c1a276'));cork.position.y=.60;flask.add(cork);
         flask.position.copy(center).add(new THREE.Vector3((-.62)*ROOM_SCALE,.08,(-.63)*ROOM_SCALE));flask.userData={item:'flask',cell:t.id,tooltip:'Unidentified flask'};this.props.add(flask);}
-      if(t.bags?.length||t.stash?.length){const bag=new THREE.Mesh(new THREE.SphereGeometry(.29,18,12),material('#9b7044'));bag.scale.set(.8,1.1,.8);bag.position.copy(center).add(new THREE.Vector3((.15)*ROOM_SCALE,.29,(.8)*ROOM_SCALE));bag.userData={item:'bag',cell:t.id,tooltip:'Loot bag'};this.props.add(bag);}
+      if(t.bags?.length||t.stash?.some(x=>!x.earned&&!['flask','food','mushroom','gem','mana-crystal','scry-relic'].includes(x.kind))){const bag=new THREE.Mesh(new THREE.SphereGeometry(.29,18,12),material('#9b7044'));bag.scale.set(.8,1.1,.8);bag.position.copy(center).add(new THREE.Vector3((.15)*ROOM_SCALE,.29,(.8)*ROOM_SCALE));bag.userData={item:'bag',cell:t.id,tooltip:'Loot bag'};this.props.add(bag);}
       if(t.spell){const gem=new THREE.Mesh(new THREE.OctahedronGeometry(.24,0),new THREE.MeshStandardMaterial({color:'#a49cf5',emissive:'#7139d5',emissiveIntensity:.65}));gem.position.copy(center).add(new THREE.Vector3((.3)*ROOM_SCALE,.38,(.6)*ROOM_SCALE));gem.userData={item:'spell',cell:t.id,tooltip:'Magic upgrade'};this.props.add(gem);}
       if(t.weapon){const sword=new THREE.Group();const blade=new THREE.Mesh(new THREE.BoxGeometry(.10,.72,.07),material('#c6d8df',.8));blade.position.y=.48;sword.add(blade);const guard=new THREE.Mesh(new THREE.BoxGeometry(.32,.07,.14),material('#d7ad5a',.6));guard.position.y=.14;sword.add(guard);sword.position.copy(center).add(new THREE.Vector3((.8)*ROOM_SCALE,.16,(.45)*ROOM_SCALE));sword.rotation.z=.55;sword.userData={item:'weapon',cell:t.id,tooltip:'Weapon'};this.props.add(sword);}
       if(t.prisoner){
-        const cage=new THREE.Group(),cellmate=this.spawn('healer');cellmate.scale.setScalar(.45);cage.add(cellmate);
+        const cage=new THREE.Group(),cellmate=woodenNpc({id:t.prisoner},'civilian');cellmate.scale.setScalar(.45);cage.add(cellmate);
         for(const x of [-.42,-.14,.14,.42])for(const z of [-.45,.45]){
           const bar=new THREE.Mesh(new THREE.CylinderGeometry(.026,.026,1.2,8),material('#62666e',.7));bar.position.set(x,.6,z);cage.add(bar);
         }
@@ -257,9 +269,10 @@ export class DungeonView{
         const label=labelSprite('PRISONER','#dcbf89');label.position.y=1.68;label.scale.set(1.7,.48,1);cage.add(label);cage.position.copy(center).add(new THREE.Vector3((-.8)*ROOM_SCALE,.12,(-.55)*ROOM_SCALE));cage.userData={actor:t.prisoner,npc:true,tooltip:'Captive prisoner'};this.props.add(cage);
       }
       if(t.armor){const shield=new THREE.Mesh(new THREE.SphereGeometry(.30,18,14),material('#c6a15c',.7));shield.scale.set(1,.26,1.26);shield.position.copy(center).add(new THREE.Vector3((.65)*ROOM_SCALE,.24,(.78)*ROOM_SCALE));shield.userData={item:'armor',cell:t.id,tooltip:'Armor'};this.props.add(shield);}
+      if(t.stash?.some(x=>['mana-crystal','scry-relic'].includes(x.kind))){const magic=new THREE.Mesh(new THREE.OctahedronGeometry(.22),material('#65d9ff',.45));magic.position.copy(center).add(new THREE.Vector3(-.6,.22,.4));magic.userData={item:'bag',cell:t.id,tooltip:'Magical item'};this.props.add(magic);}
       if(t.stash?.some(x=>x.kind==='gem')){const gem=new THREE.Mesh(new THREE.OctahedronGeometry(.20),material('#df78d5',.5));gem.position.copy(center).add(new THREE.Vector3(.6,.22,.36));gem.userData={item:'bag',cell:t.id,tooltip:'Forest barter gem'};this.props.add(gem);}
       if(t.stash?.some(x=>x.kind==='mushroom')){const item=collectibleMushroom(t.id,ROOM_SCALE);item.position.add(center);item.userData={item:'mushroom',cell:t.id,tooltip:'Unidentified mushroom'};this.props.add(item);}
-      if(t.food){const food=new THREE.Mesh(new THREE.SphereGeometry(.22,18,12),material('#da6038'));food.scale.y=.8;food.position.copy(center).add(new THREE.Vector3((-.72)*ROOM_SCALE,.32,(.62)*ROOM_SCALE));food.userData={item:'food',cell:t.id,tooltip:'Food'};this.props.add(food);}
+      if(t.food||t.stash?.some(x=>x.kind==="food"&&!x.earned)){const food=new THREE.Mesh(new THREE.SphereGeometry(.22,18,12),material('#da6038'));food.scale.y=.8;food.position.copy(center).add(new THREE.Vector3((-.72)*ROOM_SCALE,.32,(.62)*ROOM_SCALE));food.userData={item:'food',cell:t.id,tooltip:'Food'};this.props.add(food);}
       for(const kind of (t.id===this.stairCell?this.stairActions:[])){
         const up=kind==='ascend',stairs=this.spawn('stairs');stairs.scale.setScalar(.8);
         stairs.position.copy(center).add(new THREE.Vector3((up?-.75:.75)*ROOM_SCALE,.08,-.58*ROOM_SCALE));
@@ -269,16 +282,16 @@ export class DungeonView{
       if(t.portal){const gate=this.spawn('portal');gate.scale.setScalar(.92);gate.position.copy(center).add(new THREE.Vector3((0)*ROOM_SCALE,.08,(-.75)*ROOM_SCALE));this.props.add(gate);}
     }
     for(const npc of state.prisoners.filter(n=>n.status==='free'&&n.level===this.level)){
-      const person=this.spawn('healer');person.scale.setScalar(.68);person.position.copy(this.cell(npc.pos)).add(new THREE.Vector3((-.55)*ROOM_SCALE,.09,(-.2)*ROOM_SCALE));person.userData={actor:npc.id,npc:true,tooltip:npc.role};this.props.add(person);
+      const person=woodenNpc(npc,npc.courtClass==='noble'?'mage':'civilian');person.scale.setScalar(npc.courtClass==='noble'?.79:.68);person.position.copy(this.cell(npc.pos)).add(new THREE.Vector3((-.55)*ROOM_SCALE,.09,(-.2)*ROOM_SCALE));person.userData={actor:npc.id,npc:true,tooltip:npc.name||npc.role};this.props.add(person);
     }
     for(const merchant of state.merchants.filter(m=>m.level===this.level)){
-      const trader=this.spawn('mage');trader.scale.setScalar(.84);trader.position.copy(this.cell(merchant.pos)).add(new THREE.Vector3((.7)*ROOM_SCALE,.09,(-.14)*ROOM_SCALE));trader.userData={actor:merchant.id,npc:true,tooltip:merchant.name||'Mage Merchant'};this.props.add(trader);
+      const trader=woodenNpc(merchant,'mage');trader.scale.setScalar(.84);trader.position.copy(this.cell(merchant.pos)).add(new THREE.Vector3((.7)*ROOM_SCALE,.09,(-.14)*ROOM_SCALE));trader.userData={actor:merchant.id,npc:true,tooltip:merchant.name||'Mage Merchant'};this.props.add(trader);
     }
   }
-  styleSpecies(root,species){
-    const colors={orc:'#72944f',gnome:'#b99465',imp:'#b96076',fairy:'#a8d9ef',beast:'#8c7662',thief:'#465166'};
+  styleSpecies(root,species,individual=false){
+    const colors={orc:'#72944f',gnome:'#b99465',imp:'#b96076',fairy:'#a8d9ef',beast:'#8c7662',thief:'#465166',crocodile:'#507548',snake:'#64743d',goblin:'#749248'};
     if(!colors[species])return;
-    root.traverse(o=>{if(o.isMesh){const tint=m=>{const c=m.clone();if(c.color)c.color.lerp(new THREE.Color(colors[species]),.55);return c;};o.material=Array.isArray(o.material)?o.material.map(tint):tint(o.material);}});
+    if(!individual)root.traverse(o=>{if(o.isMesh){const tint=m=>{const c=m.clone();if(c.color)c.color.lerp(new THREE.Color(colors[species]),.55);return c;};o.material=Array.isArray(o.material)?o.material.map(tint):tint(o.material);}});
     const add=(geo,color,x,y,z,rotation=0)=>{const piece=new THREE.Mesh(geo,material(color));piece.position.set(x,y,z);piece.rotation.z=rotation;piece.castShadow=true;root.add(piece);return piece;};
     if(species==='orc'){
       for(const sign of [-1,1])add(new THREE.ConeGeometry(.07,.24,10),'#f4e4bb',sign*.19,1.37,.28,sign*.18);
@@ -322,9 +335,14 @@ export class DungeonView{
     if(row.race==='Halfling')root.scale.setScalar(.70);if(row.race==='Elf')root.scale.set(.93,1.09,.93);
   }
   actor(row,monster=false){
-    const asset=monster?(row.appearance==='dragon'?'dragon':row.id==='boss'?'king':row.type):row.role,root=this.spawn(asset),group=new THREE.Group();
-    if(monster&&row.species)this.styleSpecies(root,row.species);
-    if(!monster)this.stylePlayer(root,row);
+    const asset=monster?(row.appearance==='dragon'?'dragon':row.id==='boss'?'king':row.type):row.role,group=new THREE.Group();
+    const species=row.species,individual=monster&&['orc','gnome','imp','fairy','thief','goblin'].includes(species)&&row.id!=='boss';
+    let root;
+    if(!monster)root=woodenFigure(row);
+    else if(individual){const n=npcAppearance(row),race=species==='gnome'?'Dwarf':['fairy','imp','goblin'].includes(species)?'Elf':'Human',role=species==='fairy'||species==='gnome'?'civilian':species==='thief'?'rogue':'warrior';
+      const skin={orc:'#78984F',imp:'#B96076',fairy:'#C5C4E1',goblin:'#8EA663'}[species];if(skin)n.appearance.skin=skin;root=woodenFigure({...n,race,role},{base:false,npc:true});
+    }else root=this.spawn(asset);
+    if(monster&&species)this.styleSpecies(root,species,individual);
     if(row.id==='fairy-queen'){const crown=new THREE.Mesh(new THREE.TorusGeometry(.25,.065,9,20),material('#fbd06b',.75));crown.rotation.x=Math.PI/2;crown.position.y=1.86;root.add(crown);}
     if(row.appearance==='dragon')root.traverse(o=>{
       if(!o.isMesh)return;
@@ -334,19 +352,20 @@ export class DungeonView{
     const factor=monster?(row.appearance==='dragon'?.97:row.type==='boss'?1.22:.91):1.10;root.scale.multiplyScalar(factor*(row.species==='gnome'?.72:row.species==='imp'||row.species==='fairy'?.62:row.species==='orc'?1.18:1));group.add(root);
     const color=monster?'#f07675':row.color;
     const ring=new THREE.Mesh(new THREE.RingGeometry(.36,.44,32),new THREE.MeshBasicMaterial({color,side:THREE.DoubleSide}));
-    ring.rotation.x=-Math.PI/2;ring.position.y=.015;group.add(ring);
+    ring.rotation.x=-Math.PI/2;ring.position.y=.015;group.add(ring);if(!monster){const tag=labelSprite(row.name||'Adventurer',color,true);tag.position.y=2.25;tag.scale.set(1.75,.47,1);tag.name='player-banner';group.add(tag);}
     group.userData={actor:row.id,npc:monster,tooltip:row.name||row.type};this.characters.add(group);
-    return {group,ring,target:new THREE.Vector3(),yaw:group.rotation.y,hp:row.hp,name:row.name,species:row.species};
+    return {group,ring,equipmentKey:equipmentVisualKey(row),target:new THREE.Vector3(),yaw:group.rotation.y,hp:row.hp,name:row.name,species:row.species};
   }
   updateActors(state){
     const rows=[...state.players.filter(p=>p.level===this.level&&Number.isInteger(p.pos)).map(p=>({...p,monster:false})),
       ...state.monsters.filter(m=>m.level===this.level&&!['killed','vanquished'].includes(m.disposition)&&(m.hp>0||m.disposition==='subdued'||m.disposition==='spared')).map(m=>({...m,monster:true}))];
     const used=new Set(rows.map(r=>r.id));
-    for(const [id,item] of this.actors)if(!used.has(id)){this.characters.remove(item.group);this.actors.delete(id);}
+    for(const [id,item] of this.actors)if(!used.has(id)){this.disposeLabels(item.group);this.characters.remove(item.group);this.actors.delete(id);}
     const counts=new Map(),totals=new Map();for(const r of rows)totals.set(r.pos,(totals.get(r.pos)||0)+1);
     for(const r of rows){
       const k=r.pos,n=counts.get(k)||0;counts.set(k,n+1);
       let item=this.actors.get(r.id),fresh=false;if(!item){item=this.actor(r,r.monster);this.actors.set(r.id,item);fresh=true;}
+      if(!r.monster&&item.equipmentKey!==equipmentVisualKey(r)){const old=item.group.children[0],model=woodenFigure(r);model.scale.multiplyScalar(1.10);item.group.remove(old);item.group.add(model);item.group.children.splice(item.group.children.indexOf(model),1);item.group.children.unshift(model);item.equipmentKey=equipmentVisualKey(r);}
       const spot=actorSlot(n,totals.get(k)||1,this.chamberScale(k));const offset=new THREE.Vector3(spot.x,.09,spot.z+.12);
       const aboard=!r.monster&&r.riverVoyage&&state.boards[r.level][r.pos].terrain==='river';
       if(aboard&&!item.boat){item.boat=riverBoat();item.group.add(item.boat);}
@@ -370,7 +389,7 @@ export class DungeonView{
       group.position.copy(this.cell(focus)).add(this.cell(to).sub(this.cell(focus)).multiplyScalar(.46));
       if(guard){
         group.userData.guard=guard.id;group.userData.npc=true;
-        const model=this.spawn('warrior');model.scale.setScalar(.58);model.position.y=.08;group.add(model);
+        const model=woodenNpc(guard,'warrior');model.scale.setScalar(.70);model.position.y=.08;group.add(model);
         if(guard.disposition==='bribed'){group.position.x+=.36;group.userData.tooltip='Guard: passage allowed';}
         else group.userData.tooltip=guard.rankTitle||'Doorway guard';
       }
@@ -412,9 +431,9 @@ export class DungeonView{
   }
   update(state,level,selected,legal,focus,showMoves=false){
     const firstBoard=this.level<0;
-    this.state=state;
-    const layoutKey=state.boards[level].map(t=>t?.void?'void':t?.discovered?'d'+t.mask+':'+(t.grandChamber||'')+':'+Number(t.ambientLight>.5)+':'+Number(!!t.torch)+':'+Number(!!t.torch?.lit):t?.frontier?'f'+(t.sigilSeal&&!t.sigilSeal.open?t.sigilSeal.symbol:''):t?'x':'void').join(',');
-    if(level!==this.level||layoutKey!==this.layoutKey){const oldGrand=this.grandLayout?.id;this.build(state,level);if(Number.isInteger(focus)&&(this.grandLayout?.id===focus||oldGrand!==this.grandLayout?.id))this.focus(focus,true);}
+    this.state=state;this.contextLegal=legal;
+    const layoutKey=layoutSignature(state.boards[level],focus);
+    if(level!==this.level||layoutKey!==this.layoutKey){const oldGrand=this.grandLayout?.id;this.build(state,level,focus);if(Number.isInteger(focus)&&(this.grandLayout?.id===focus||oldGrand!==this.grandLayout?.id))this.focus(focus,true);}
     if(this.openingPair&&(level!==0||focus!==this.openingPair[0]))this.openingPair=null;
     if(firstBoard&&(level===0||level===state.forest?.level)&&Number.isInteger(focus)&&Number.isInteger(state.openingHex)){
       this.openingPair=[focus,state.openingHex];this.fitOpening(...this.openingPair);
@@ -469,7 +488,7 @@ export class DungeonView{
       if(Number.isInteger(o.userData.wall))return {wall:o.userData.wall,tooltip:'Rotate chamber'};
       if(o.userData.actor)return {actor:o.userData.actor,tooltip:o.userData.tooltip};
       if(o.userData.item)return {item:o.userData.item,cell:o.userData.cell,scope:'room',tooltip:o.userData.tooltip,objectId:o.id};
-      if(Number.isInteger(o.userData.tile))return this.nearbyNpcAt(e)||{tile:o.userData.tile};
+      if(Number.isInteger(o.userData.tile))return {tile:o.userData.tile};
       o=o.parent;
     }}
     return null;
@@ -495,7 +514,7 @@ export class DungeonView{
   }
   npcObjects(){
     return [...this.actors.values()].map(x=>x.group).concat(this.props.children,this.boundaries.children)
-      .filter(o=>o.visible&&o.userData.npc&&(o.userData.actor||o.userData.guard));
+      .filter(o=>o.visible&&(o.userData.actor||o.userData.guard));
   }
   actorAnchor(id){
     const object=[...this.actors.values()].map(x=>x.group).concat(this.props.children,this.boundaries.children)
@@ -515,12 +534,12 @@ export class DungeonView{
     if(refresh){this.npcHitAreas=[];this.npcHitAt=now;}
     for(const o of this.npcObjects()){
       const data=o.userData,key=data.actor||data.guard,point=this.actorAnchor(key);
-      if(!point||seen.has(key))continue;
+      if(!point||seen.has(key)||!canConverse(this.state,key,this.contextLegal,this.viewerId))continue;
       seen.add(key);
       let button=this.npcButtons.get(key);
       if(!button){
         button=document.createElement('button');button.type='button';button.className='npc-pick';
-        button.dataset.npc=key;button.textContent='⋯';surface.append(button);this.npcButtons.set(key,button);
+        button.dataset.npc=key;button.dataset.mode='dialogue';button.textContent='💬';surface.append(button);this.npcButtons.set(key,button);
       }
       const name=data.tooltip||'Character',target=data.guard?{guard:key}:{actor:key};
       if(refresh){
@@ -534,8 +553,8 @@ export class DungeonView{
           this.npcHitAreas.push({left,right,top,bottom,cx:(left+right)/2,cy:(top+bottom)/2,target:{...target,tooltip:name}});
         }
       }
-      button.title=name;button.setAttribute('aria-label','Interact with '+name);
-      button.onclick=()=>this.onPick(target,this.actorAnchor(key),button);
+      button.title='Speak to '+name;button.setAttribute('aria-label','Speak to '+name);
+      button.onclick=()=>this.onPick({...target,mode:'dialogue'},this.actorAnchor(key),button);
       let x=point.clientX-rect.left,y=point.clientY-rect.top;
       for(let n=0;n<4&&locations.some(p=>Math.hypot(p.x-x,p.y-y)<26);n++)y+=28;
       locations.push({x,y});
@@ -563,7 +582,7 @@ export class DungeonView{
     const anchored=this.slideParty;
     for(const [id,a] of this.actors){const offset=anchored?.get(id);
       if(offset)a.group.position.copy(this.controls.target).add(offset);
-      else a.group.position.lerp(a.target,responsiveness(170));if(a.species==='fairy'){const hover=.45+.11*Math.sin(now*.004);a.group.position.y=a.target.y+hover;a.ring.position.y=.015-hover;}let delta=a.yaw-a.group.rotation.y;delta=Math.atan2(Math.sin(delta),Math.cos(delta));a.group.rotation.y+=delta*responsiveness(130);}
+      else a.group.position.lerp(a.target,responsiveness(170));if(a.species==='fairy'){const moving=Math.hypot(a.target.x-a.group.position.x,a.target.z-a.group.position.z)>.07;const hover=moving?0:.39+.11*Math.sin(now*.004);a.group.position.y=a.target.y+hover;a.ring.position.y=.015-hover;}let delta=a.yaw-a.group.rotation.y;delta=Math.atan2(Math.sin(delta),Math.cos(delta));a.group.rotation.y+=delta*responsiveness(130);}
     if(this.dance&&this.state)this.dance(now,this.state,this.actors,this.cell(24));
     if(anchored&&!this.cameraGoal)this.slideParty=null;
     this.controls.update();if(!this.acquisitionScene?.render(now,this.renderer))this.renderer.render(this.scene,this.camera);this.positionSpeech(now);this.updateNpcTargets();this.inspection?.render(now);

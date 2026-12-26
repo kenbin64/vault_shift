@@ -1,15 +1,28 @@
+import {publicTurnWatch,rememberTurnAction} from './turn-watch.js';
+import {chestEquipment,sealChestProfile,projectChestGear,eligibleReward,participate,earnedItems} from './chest-rewards.js';
+import {pruneQuestMembership,publicQuestParty,questKey,isRemoteQuest,questMembership,questByKey} from './quest-parties.js';
+import {installActivities,activityActions,applyActivity,publicActivity,ACTIVITY_ACTIONS} from './activity-scenes.js';
+import {installFishing,fishActions,applyFishing,publicFishing,pruneFishing,FISH_ACTIONS} from './river-fishing.js';
 import {validRaceRole,raceAffinity,raceProfile} from '../portal/vault-shift/races.js';
 import {reputationAggression,reputationVictory,reputationRecruitment,reputationTrust,faction} from './reputation.js';
 import {installSigilVault,publicSigilGate,lockedSigil,speciesSigil} from './sigil.js';
 import {installForestTrials,trialsComplete,trialActions,publicTrial,applyForestTrial,currentTrial} from './forest-trials.js';
-import {FOREST_LEVEL,FOREST_START,makeForest,queenWords,installRiverRoute} from './forest.js';
+import {FOREST_LEVEL,FOREST_START,makeForest,queenWords,installRiverRoute,installForestDomains} from './forest.js';
 export {FOREST_LEVEL};
 import {installSideChallenges,currentSide,sideChoices,applySide,publicSide} from './side-challenges.js';
-import {isMagical,recordDeed,eligibleDeeds,considerDeed,markConsidered,goodieKind,acceptsGoodie} from './magical.js';
+import {companyKind,companyContract,activeContract,barterAffinity,barterDecision,companionReaction,refusesWages} from './entourage.js';
+import {passageCredential,redeemPassage} from './passage-credentials.js';
+import {installHiddenGold,chestBonus,installKeyedPassages,keyedPassageLoot} from './treasure.js';
+import {noble,knave,courtResident,createCastleResidents,politicalConsent} from './castle-residents.js';
+import {FIRE_ARMOR_MAX,HEALING_MAX,DRAGON_BREATH_MAX,fireCondition,breathReady,healReserve,restoreHealing,absorbFire,spendHealing} from './resource-meters.js';
+import {SCRY_COST,MANA_CRYSTAL_RESTORE,restoreMana,scryActions,makeGlimpse,visibleGlimpse,ankhWarnings,installMagicLoot} from './magic-vision.js';
+import {isMagical,recordDeed,eligibleDeeds,considerDeed,markConsidered,goodieKind,acceptsGoodie,magicalOfferKinds,magicalInventory,magicalRewardGoods,magicalValue} from './magical.js';
 import {armorNames,armorActions,dealArmor} from './armory.js';
-import {reluctance,survivalChoice,completeStats,guests,readiness,supportPower} from './character.js';
+import {reluctance,survivalChoice,completeStats,guests,readiness,supportPower,willFight} from './character.js';
 import {attackRoll,die,incomingRoll,strengthBonus,innateMagic,canRelicCast,mitigateDamage,estimateDamage} from './combat.js';
-import {masks,dancers,invite,aligned,duration} from './court.js';
+import {marketSeed} from './merchant-market.js';
+import {marketActions,marketView,applyMarket} from './market-rules.js';
+import {masks,dancers,invite,aligned,duration,createCourtGuests,courtChoices,courtClaimed,courtPassage,courtNeedsMask,resetCourtAttempts,finishCourtDance,publicCourt} from './court.js';
 import {makeLock,lockActions,resolveLock} from './ring.js';
 import {equipmentTrial} from './waystone.js';
 import {inventoryStats,bagSize,receive,canReceive,receiveBlock,weaponStrength,peekDrop,removeItem,dropKinds,cargoWeight,itemWeight,weaponCondition,shieldCondition,equipSpareWeapon,equipSpareShield} from './inventory.js';
@@ -24,6 +37,7 @@ export const CLASSES={
   mage:{label:'Mage',hp:8,damage:3,range:2,ability:'Ranged spell'},
   healer:{label:'Healer',hp:10,damage:2,range:1,ability:'Heal 3 HP'}
 };
+import {normalizeAppearance} from '../portal/vault-shift/character-profile.js';
 import {PLAYER_COLORS,choosePlayerColor} from '../portal/vault-shift/player-colors.js';
 export const COLORS=PLAYER_COLORS;
 const STARTS=[12,4,20,24];
@@ -89,8 +103,8 @@ export function createGame({seed=1,mode='competitive',roster,startInForest=true}
     const color=choosePlayerColor(p.color,allocated);allocated.push({color});
     if(p.race!==undefined&&!validRaceRole(p.race,p.role))throw Error('That race cannot use this class.');
     if(!CLASSES[p.role]||typeof p.name!=='string'||!p.name.trim()||p.name.length>24)throw new Error('Invalid adventurer.');
-    const c=CLASSES[p.role];return {id:p.id,name:p.name.trim(),role:p.role,race:p.race||'Human',sex:['Female','Male','Other'].includes(p.sex)?p.sex:'',starterBag:0,bot:!!p.bot,color,spawn:STARTS[0],
-      level:0,pos:STARTS[0],explored:Array.from({length:LEVELS},(_,level)=>level===0?[STARTS[0]]:[]),weapon:0,spell:0,spareWeapons:[],spareSpells:[],spareArmor:[],bags:[6,6],tradedMerchants:[],armor:0,shield:0,shieldIntegrity:0,spareShields:[],maxStrength:10,strength:10,energy:12,healthMeter:48,food:0,foodQuality:[],ale:0,sigils:[],turnTokens:0,actionsTaken:0,mana:['mage','healer'].includes(p.role)?12:0,maxMana:['mage','healer'].includes(p.role)?12:0,venom:false,reputation:{renown:0,standings:{},victories:[]},mushrooms:[],mushroomBuff:null,flasks:[],torches:[],flint:0,activeTorch:null,keys:0,jailTurns:0,jailOrigin:null,arrestGuard:null,hints:[],paidPrisoners:[],paidDirections:[],hp:c.hp,maxHp:c.hp,gold:0,xp:0,rank:1,knockouts:0};
+    const c=CLASSES[p.role];return {id:p.id,name:p.name.trim(),role:p.role,race:p.race||'Human',sex:['Female','Male','Other'].includes(p.sex)?p.sex:'',appearance:normalizeAppearance(p.appearance,p.race||'Human'),starterBag:0,bot:!!p.bot,color,spawn:STARTS[0],
+      level:0,pos:STARTS[0],explored:Array.from({length:LEVELS},(_,level)=>level===0?[STARTS[0]]:[]),weapon:0,spell:0,spareWeapons:[],spareSpells:[],spareArmor:[],bags:[6,6],tradedMerchants:[],armor:0,helmet:0,spareHelmets:[],shield:0,shieldIntegrity:0,spareShields:[],maxStrength:10,strength:10,energy:12,healthMeter:48,food:0,foodQuality:[],fishingRods:0,fishingBait:0,ale:0,sigils:[],turnTokens:0,scryRelics:0,manaCrystals:0,actionsTaken:0,mana:['mage','healer'].includes(p.role)?12:0,maxMana:['mage','healer'].includes(p.role)?12:0,healingReserve:p.role==='healer'?HEALING_MAX:0,maxHealing:p.role==='healer'?HEALING_MAX:0,venom:false,reputation:{renown:0,standings:{},victories:[]},mushrooms:[],mushroomBuff:null,flasks:[],torches:[],flint:0,activeTorch:null,keys:0,jailTurns:0,jailOrigin:null,arrestGuard:null,hints:[],paidPrisoners:[],paidDirections:[],hp:c.hp,maxHp:c.hp,gold:0,xp:0,rank:1,knockouts:0};
   });
   const bossNames=['Sixfold Lock','Dungeon Warden','Ancient Dragon'];
   const monsters=boards.flatMap((board,level)=>{
@@ -113,7 +127,7 @@ export function createGame({seed=1,mode='competitive',roster,startInForest=true}
     }
     const hp=level===DRAGON_LEVEL?52:12+5*level;
     const boss={id:level===LEVELS-1?'boss':'boss'+level,level,pos:bossPos,hp,maxHp:hp,requiredWeapon:level+1,type:'boss',name:level===LEVELS-1?'King':bossNames[level],defeated:false,disposition:'active',awake:false};
-    if(level===DRAGON_LEVEL){boss.appearance='dragon';boss.name='Red Dragon';boss.hp=boss.maxHp=32;boss.armor=3;boss.defenseBonus=7;boss.lanceHits=0;}
+    if(level===DRAGON_LEVEL){boss.appearance='dragon';boss.name='Red Dragon';boss.hp=boss.maxHp=32;boss.armor=3;boss.defenseBonus=7;boss.lanceHits=0;boss.fireBreath=DRAGON_BREATH_MAX;}
     return [...goblins,boss];
   });
   const king=monsters.find(m=>m.id==='boss');
@@ -191,21 +205,24 @@ export function createGame({seed=1,mode='competitive',roster,startInForest=true}
   const lock=makeLock(rng(seed^0xb7a261));
   for(const p of players)p.gold=1;
   for(const p of players){p.payTurns=0;p.weaponStyle=raceProfile(p).weaponStyle;
-   if(p.race==='Dwarf'){p.weapon=1;p.weaponIntegrity=56;p.armor=1;p.strength=p.maxStrength=12;p.hp=p.maxHp+=2;}
-   if(p.race==='Halfling'){p.weapon=1;p.weaponIntegrity=56;p.armor=1;}
+   if(p.race==='Dwarf'){p.strength=p.maxStrength=12;p.hp=p.maxHp+=2;}
    if(p.race==='Wizard'){p.maxMana=p.mana=14;}
   }
   for(const p of players)p.hex={turns:[...lock.turns],opened:[],results:{},lights:lock.lights,wish:false,message:''};
-  const game={guests:guests(seed,dancers),lock,version:105,committedActions:0,bonusTurn:null,seed,mode,boards,players,monsters,guards,merchants,prisoners,dragonPuzzle,alliances:[],allianceOffers:[],allianceDepartures:[],trust:[],disclosureRequests:[],disclosures:[],tradeOffers:[],castlePortals:[],turn:0,round:1,ap:1,shifted:false,revision:0,phase:'playing',winner:null,
+  const game={guests:createCourtGuests(seed),lock,version:119,committedActions:0,bonusTurn:null,seed,mode,boards,players,monsters,guards,merchants,prisoners,dragonPuzzle,alliances:[],allianceOffers:[],allianceDepartures:[],trust:[],disclosureRequests:[],disclosures:[],tradeOffers:[],castlePortals:[],turn:0,round:1,ap:1,shifted:false,revision:0,phase:'playing',winner:null,
     teamTarget:3*players.length,personalTarget:4,log:['Connect the six hexes. Descend through three dungeon levels, earn the strength to defeat the dragon, then ascend three castle floors and receive the living King\u0027s crown.'],aiTrace:null};
   for(const n of allNpc(game)){completeStats(n);if(isMagical(n))n.disposition='friendly';}
   for(const n of monsters)assignHabitat(game,n);
   themeHabitats(game);
   installSideChallenges(game);
   for(let level=1;level<LEVELS;level++){const choices=boards[level].filter(t=>!t.void&&![0,STAIRS,EXIT].includes(t.id)&&!t.grandChamber&&!t.sealWarden&&!t.runeGate);if(choices.length)choices[npcRoll(seed,'turn-token:'+level)%choices.length].stash.push({kind:'turn-token'});}
-  if(startInForest)installForest(game);
+  if(startInForest){installForest(game);installFishing(game);}installActivities(game);
+  installMagicLoot(game,FOREST_LEVEL,STAIRS);installHiddenGold(game);installKeyedPassages(game);
+  for(const n of createCastleResidents(game,CASTLE_START,STAIRS,EXIT)){n.inventory=civilianInventory(seed,n);game.prisoners.push(n);}
+  for(const n of game.merchants)marketSeed(seed,n,n.level===FOREST_LEVEL);
   for(const n of allNpc(game)){
-    n.strength=Math.max(8,(n.strength??1)+7);n.maxStrength=n.strength;n.energy=12;n.rank??=1+Math.floor(Math.min(5,n.level||0)/2);
+    if(isMagical(n))n.inventory=magicalInventory(seed,n);
+    n.strength=Math.max(8,(n.strength??1)+7);n.maxStrength=n.strength;n.energy=12;n.rank??=1+Math.floor(Math.min(5,n.level||0)/2);if(n.level>=CASTLE_START&&n.level<LEVELS){if(n.id==='boss'){n.rank=5;n.rankTitle='King';}else if(isGuardActor(n)){n.rank=n.level-1;n.rankTitle=n.level===CASTLE_START?'Castle gate guard':n.level===CASTLE_START+1?'Keep guard':'Royal throne guard';}}
     if(n.type==='boss'&&n.appearance!=='dragon'){n.armor=2;n.defenseBonus=2;}
     if(n.type==='sentinel'||n.id.startsWith('guard-')){n.armor=1;n.defenseBonus=n.miniBoss?2:1;}
     if(n.species==='crocodile'){n.strength=n.maxStrength=14;n.armor=2;}
@@ -244,7 +261,7 @@ function installForest(s){
  for(const n of s.monsters.filter(n=>n.level===FOREST_LEVEL&&!n.stationed&&isMagical(n)))assignHabitat(s,n);
  themeHabitats(s);f.tiles[f.queen].waterFeature='fountain';f.tiles[f.queen].queenFountain=true;
  for(const p of s.players){p.level=FOREST_LEVEL;p.pos=FOREST_START;p.explored=Array.from({length:LEVELS+1},(_,level)=>level===FOREST_LEVEL?[FOREST_START]:[]);p.forestQuest=false;p.riverVoyage=false;p.riverVoyages=0;}
- installForestTrials(s);installRiverRoute(s);installSigilVault(s);s.boards[FOREST_LEVEL][FOREST_START].stash.push({kind:'turn-token'});s.log=['Your adventure begins in the Enchanted Forest. Complete the Imp, Gnome and Fairy trials, then find the Fairy Queen at her fountain to earn the Ankh.'];
+ installForestTrials(s);installRiverRoute(s);installSigilVault(s);installForestDomains(s,neighbors);const starterRooms=s.boards[FOREST_LEVEL].filter(t=>!t.void&&t.terrain!=='river'&&t.id!==FOREST_START&&!t.forestTrial&&!t.queenFountain&&!t.forestGate&&!t.forestDock&&!t.sigilSeal&&!s.monsters.some(n=>n.level===FOREST_LEVEL&&n.pos===t.id));for(let i=0;i<Math.min(s.players.length,starterRooms.length);i++){const t=starterRooms.splice(npcRoll(s.seed,'starter-equipment:'+i)%starterRooms.length,1)[0];t.weapon=1;if(i%2===0)t.armor=1;}s.boards[FOREST_LEVEL][FOREST_START].stash.push({kind:'turn-token'});s.log=['Your adventure begins in the Enchanted Forest. Complete the Imp, Gnome and Fairy trials, then find the Fairy Queen at her fountain to earn the Ankh.'];
 }
 // Leave the original deterministic placement and random streams intact. Features are
 // added only after the complete board and its essential occupants have been assigned.
@@ -285,7 +302,11 @@ export function sealedObstacle(s,level,pos){
  return key?s.monsters.find(m=>m.id===key&&m.level===level&&m.pos===pos&&hostileGuard(m))||null:null;
 }
 export const active=s=>s.players[s.turn];
-export function log(s,text){s.log.push(text);if(s.log.length>35)s.log.shift();}
+// Detailed game messages belong to the acting adventurer, never the entire party.
+export function log(s,text,owner=Object.hasOwn(s,'privateLogActor')?s.privateLogActor:active(s)?.id){
+ const owners=s.logOwners??=[];while(owners.length<s.log.length)owners.push(null);
+ s.log.push(text);owners.push(owner??null);if(s.log.length>35){s.log.shift();owners.shift();}
+}
 export function tile(s,p){return s.boards[p.level][p.pos];}
 export function guardBetween(s,level,a,b){
   return s.guards?.find(g=>hostileGuard(g)&&g.level===level&&((g.a===a&&g.b===b)||(g.a===b&&g.b===a)));
@@ -303,7 +324,7 @@ const currencyMushrooms=p=>(p.mushrooms||[]).filter(m=>m.known&&m.contents==='co
 function payMushrooms(p,n,qty){if(currencyMushrooms(p)<qty)return false;const copy=structuredClone(n);for(let i=0;i<qty;i++)if(!addNpcGood(copy,{kind:'mushroom',contents:'common',known:true}))return false;n.inventory=copy.inventory;for(let i=0;i<qty;i++)p.mushrooms.splice(p.mushrooms.findIndex(m=>m.known&&m.contents==='common'),1);return true;}
 function sameRoom(a,b){return a.level===b.level&&a.pos===b.pos;}
 const TRADE_KINDS=dropKinds;
-const publicItem=({contents,source,...item})=>item;
+const publicItem=({contents,source,rewardOwners,...item})=>rewardOwners?{...item,earned:true}:item;
 const fromGiver=(item,source)=>['flask','mushroom'].includes(item.kind)?{...item,source}:item;
 function initialTrust(s,observer,subject){const population=[...s.players,...allNpc(s)],a=population.find(n=>n.id===observer),b=population.find(n=>n.id===subject);return 5+raceAffinity(a?.race,b?.race);}
 export function trustOf(s,observer,subject){return s.trust.find(t=>t.observer===observer&&t.subject===subject)?.points??initialTrust(s,observer,subject);}
@@ -313,7 +334,7 @@ function trustChange(s,observer,subject,delta,reason){
  t.points=Math.max(0,Math.min(10,t.points+delta));t.last=reason;
  if(reason==='Received poison'||reason==='Drank poison'){
   const npc=[...s.monsters,...s.guards,...s.prisoners].find(n=>n.id===observer);
-  if(npc&&pledgedTo(npc,subject)&&t.points<=2&&!npc.departure)npc.departure={partner:subject,choice:'wants-leave'};
+  if(npc&&pledgedTo(npc,subject)&&t.points<=2&&!npc.departure)npc.departure={partner:subject,choice:'wants-leave',reason:'protest'};
   const giver=[...s.monsters,...s.guards,...s.prisoners].find(n=>n.id===subject);
   if(giver&&pledgedTo(giver,observer))giver.betrayal=observer;
  }
@@ -335,20 +356,24 @@ function releaseCaptive(s,n,p,{escape=false}={}){
  n.role=escape?(n.temperament==='hostile'?'hostile':'wanderer'):
   willing?n.preferredRole:n.temperament==='hostile'?'hostile':'wanderer';
  n.loyalty=!escape&&willing?p.id:'self';
+ if(!escape&&willing&&n.role!=='courier')companyContract(n,p.id,'loyal');
+ reactCompany(s,p,'free-prisoner',n);
  if(escape){n.level=p.level;n.pos=p.pos;n.releaseUntil=s.round+2;}
 }
 function coCellmates(s,p){
  return s.prisoners.filter(n=>n.jailCell&&n.status==='captive'&&n.level===p.level&&n.pos===p.pos&&n.hp>0);
 }
 function merchantCourier(n){return n.id==='forest-merchant'||n.id.startsWith('merchant-');}
-function courierEligible(n){return !isMagical(n)&&!n.jailCell&&n.id!=='boss'&&(n.status==='free'&&n.role!=='hostile'||isGuardActor(n)&&!n.miniBoss||merchantCourier(n));}
+function courierEligible(n){return !isMagical(n)&&!noble(n)&&!merchantCourier(n)&&!n.jailCell&&n.id!=='boss'&&(n.status==='free'&&n.role!=='hostile'||isGuardActor(n)&&!n.miniBoss);}
+function companyEligible(n){return courierEligible(n)&&!noble(n);}
 function canPayCourier(p){return p.level===FOREST_LEVEL?currencyMushrooms(p)>=1:p.gold>=1;}
 function payCourier(p,n){if(!canPayCourier(p))return false;if(p.level===FOREST_LEVEL){p.mushrooms.splice(p.mushrooms.findIndex(m=>m.known&&m.contents==='common'),1);n.mushroomWages=(n.mushroomWages||0)+1;}else{p.gold--;npcPay(n,1);}return true;}
 function courierConsent(s,n,p){return trustOf(s,n.id,p.id)>=3&&reluctance(n)<30+6*trustOf(s,n.id,p.id)+reputationRecruitment(p,n);}
-function stopCourier(s,n,p,reason){n.courierFor=null;n.courierCredit=0;n.courierRetired=true;if(n.cargo?.length)n.cargoOwner=p.id;if(n.status==='free'&&n.role==='courier')n.role='wanderer';log(s,(n.name||'Courier')+' '+reason+(n.cargo?.length?' Your cargo remains with them in this hex; reclaim it before departing.':''));}
+function recoverDepartureCargo(s,n,p){if(!n.cargo?.length||n.cargoOwner&&n.cargoOwner!==p.id)return;const together=sharingRoom(n,p),pos=together?p.pos:n.pos??n.a,room=s.boards[n.level]?.[pos];if(!room)return;for(const item of n.cargo){if(together&&receive(p,item))log(s,p.name+' recovered '+itemLabel(item)+' before the companion departed.');else{const {rewardOwners,stashOwner,groundStash,...publicItem}=item;room.stash.push({...publicItem,groundStash:true,stashOwner:p.id});log(s,itemLabel(item)+' was left on the ground in the companion’s hex.');}}n.cargo=[];n.cargoOwner=null;}
+function stopCourier(s,n,p,reason){if(n.departure?.reason==='protest'){if(n.cargo?.length){n.cargoOwner=p.id;n.protestCargo=true;}}else recoverDepartureCargo(s,n,p);n.courierFor=null;n.courierCredit=0;n.courierRetired=true;if(n.cargo?.length)n.cargoOwner=p.id;if(n.status==='free'&&n.role==='courier')n.role='wanderer';log(s,(n.name||'Courier')+' '+reason+(n.cargo?.length?' Any cargo still carried will be left here as ground loot.':''));}
 function courierCandidates(s,p){
  return allNpc(s).filter(n=>courierEligible(n)&&n.hp>0&&sharingRoom(n,p)&&!n.departure&&!n.courierFor&&
-  (pledgedTo(n,p.id)||merchantCourier(n)||n.status==='free'&&n.role!=='hostile'&&!n.allyTo&&!s.players.some(q=>q.id===n.loyalty))&&
+  (pledgedTo(n,p.id)||n.status==='free'&&n.role!=='hostile'&&!n.allyTo&&!s.players.some(q=>q.id===n.loyalty))&&
   n.inventory?.bags.length&&(!n.cargoOwner||n.cargoOwner===p.id)&&!hiredTo(n,p.id));
 }
 function pledgedTo(n,id){return n.allyTo===id||n.loyalty===id||n.disposition==='allied'&&n.mercyTo===id;}
@@ -356,9 +381,9 @@ function relationshipNPCs(s,p){
  return [...s.monsters,...s.guards,...s.prisoners].filter(n=>!isMagical(n)&&n.id!=='boss'&&n.hp>0&&n.status!=='lost'&&n.level===p.level&&(n.pos===p.pos||n.a===p.pos||n.b===p.pos)&&(pledgedTo(n,p.id)||n.departure?.partner===p.id));
 }
 function endNpcRelationship(s,n,p){
- if(n.cargo?.length)n.cargoOwner=p.id;
+ if(n.departure?.reason==='protest'){if(n.cargo?.length){n.cargoOwner=p.id;n.protestCargo=true;log(s,(n.name||'The companion')+' leaves in protest, carrying all entrusted cargo.');}}else recoverDepartureCargo(s,n,p);if(n.cargo?.length)n.cargoOwner=p.id;
  n.courierFor=null;
- n.loyalty=null;n.allyTo=null;n.mercyTo=null;n.betrayal=null;
+ n.loyalty=null;n.allyTo=null;n.mercyTo=null;n.betrayal=null;delete n.companyContract;
  if(n.status==='free'){n.role=emancipatedRole(s,n);delete n.releaseUntil;}
  else {n.disposition='deserted';if('loyal' in n)n.loyal=false;}
  n.departure=null;
@@ -384,7 +409,7 @@ function relationshipAction(s,p,a){
  }
  if(a.kind==='npc-fight'){
   distrust(s,n.id,p.id);exert(p);n.hp=Math.max(0,n.hp-mitigateDamage(n,performStrike(s,p,n).damage).lost);wearWeapon(s,p);
-  n.allyTo=null;n.mercyTo=null;n.loyalty=null;n.betrayal=null;n.courierFor=null;
+  n.allyTo=null;n.mercyTo=null;n.loyalty=null;n.betrayal=null;n.courierFor=null;delete n.companyContract;
   if(n.hp===0){
    if(isImmortal(n)){n.disposition='subdued';n.subduedBy=p.id;n.mercyConsidered=true;n.departure=null;if(!n.defeated){n.defeated=true;p.xp++;levelUp(s,p);}log(s,n.name+' is immortal: temporarily subdued, never killed.');return;}
    if(n.cargo?.length){s.boards[n.level][n.pos].stash.push(...n.cargo);n.cargo=[];n.cargoOwner=null;}
@@ -436,7 +461,7 @@ function tradeExchange(s,x,commit=false){
  if(!tradeValid(s,x))return false;
  const from=s.players.find(p=>p.id===x.from),to=s.players.find(p=>p.id===x.to);
  const a=structuredClone(from),b=structuredClone(to),offered=removeItem(a,x.give),requested=removeItem(b,x.want);
- if(!offered||!requested||('requested' in x&&JSON.stringify(requested)!==JSON.stringify(x.requested))||!receive(a,fromGiver(requested,to.id))||!receive(b,fromGiver(offered,from.id)))return false;
+ if(!offered||!requested||!receive(a,fromGiver(requested,to.id))||!receive(b,fromGiver(offered,from.id)))return false;
  if(commit){Object.assign(from,a);Object.assign(to,b);}
  return true;
 }
@@ -444,8 +469,7 @@ function playerTrade(s,p,a){
  if(a.kind==='player-trade-offer'){
   pruneTrades(s);
   const offered=peekDrop(p,a.give);
-  const other=s.players.find(x=>x.id===a.target);
-  s.tradeOffers.push({from:p.id,to:a.target,give:a.give,want:a.want,offered,requested:peekDrop(other,a.want),round:s.round});
+  s.tradeOffers.push({from:p.id,to:a.target,give:a.give,want:a.want,offered,round:s.round});
   log(s,p.name+' offered a trade.');return;
  }
  const x=s.tradeOffers.find(x=>x.to===p.id&&x.from===a.target&&tradeValid(s,x));
@@ -458,6 +482,32 @@ function playerTrade(s,p,a){
  s.tradeOffers=s.tradeOffers.filter(o=>o!==x);pruneTrades(s);
 }
 
+// A held trade has already spent the initiator's AP. The recipient response cannot spend another AP.
+export function heldTradeView(s,hold,id){
+ if(!hold||s.dialogueTurn!==hold.from||s.ap!==0)return null;
+ const x=s.tradeOffers.find(x=>x.from===hold.from&&x.to===hold.to&&tradeValid(s,x));
+ if(!x)return null;
+ if(id!==hold.from&&id!==hold.to)return {waiting:true};
+ const sender=s.players.find(p=>p.id===hold.from),recipient=s.players.find(p=>p.id===hold.to);
+ const base={id:hold.id,from:hold.from,to:hold.to,deadline:hold.deadline,giverName:sender.name,recipientName:recipient.name,give:x.give,want:x.want,offered:publicItem(x.offered),recipient:id===hold.to};
+ return id===hold.to?{...base,canAccept:tradeExchange(s,x),counterGive:TRADE_KINDS.filter(k=>!!peekDrop(recipient,k)),counterWant:[...TRADE_KINDS]}:base;
+}
+export function settleHeldTrade(s,hold,id,response,give,want){
+ if(s.dialogueTurn!==hold.from||s.ap!==0||active(s).id!==hold.from)throw Error('Trade transaction is no longer pending.');
+ if(id!==hold.to&&response!=='cancel')throw Error('Only the recipient may answer this trade.');
+ const x=s.tradeOffers.find(x=>x.from===hold.from&&x.to===hold.to);
+ if(!x)throw Error('Trade is no longer pending.');
+ if(response==='accept'){
+  if(!tradeExchange(s,x,true))throw Error('Trade is no longer possible; decline or propose different terms.');
+  mutualTrust(s,x.from,x.to,1,'Completed trade');log(s,'Trade accepted and completed.');
+ }else if(response==='counter'){
+  const recipient=s.players.find(p=>p.id===hold.to),offered=peekDrop(recipient,give);
+  if(!tradeValid(s,x)||!TRADE_KINDS.includes(give)||!TRADE_KINDS.includes(want)||give==='relic'&&want==='relic'||!offered)throw Error('Invalid counteroffer.');
+  s.tradeOffers.push({from:hold.to,to:hold.from,give,want,offered,round:s.round,counter:true});log(s,'A counteroffer was proposed.');
+ }else if(response==='reject'||response==='cancel')log(s,response==='reject'?'Trade declined.':'Trade closed without exchanging goods.');
+ else throw Error('Invalid trade response.');
+ s.tradeOffers=s.tradeOffers.filter(o=>o!==x);pruneTrades(s);
+}
 export function allianceMembers(s,id){
   const members=new Set([id]);
   let changed=true;
@@ -497,11 +547,17 @@ export function allianceAction(s,id,{kind,target}){
 }
 export function explored(p,level,pos){return p.explored[level]?.includes(pos)??false;}
 /** Shared visibility is computed, never copied into a player's private exploration record. */
+export function setMapSharing(s,id,share){
+ const p=s.players.find(player=>player.id===id);
+ if(!p||p.bot||typeof share!=='boolean'||s.phase!=='playing')throw Error('Invalid map-sharing choice.');
+ p.mapSharing=share;
+}
+function sharesMapWith(p,member){return p.id===member.id||p.mapSharing!==false&&member.mapSharing!==false&&sameRoom(p,member);}
 export function knownTo(s,p,level,pos){
-  return allianceMembers(s,p.id).some(member=>sameRoom(p,member)&&explored(member,level,pos));
+ return allianceMembers(s,p.id).some(member=>sharesMapWith(p,member)&&explored(member,level,pos));
 }
 export function sharedMap(s,p){
-  const members=allianceMembers(s,p.id).filter(member=>sameRoom(p,member));
+  const members=allianceMembers(s,p.id).filter(member=>sharesMapWith(p,member));
   return Array.from({length:s.boards.length},(_,level)=>[...new Set(members.flatMap(member=>member.explored[level]||[]))]);
 }
 
@@ -525,7 +581,7 @@ export function publicMove(s,id,a){
  const other=s.players.find(x=>x.id===a.target);
  const to=other?' '+other.name:' an ANPC';
  const verb={'sneak-guard':p.lastSneak?.success?'slipped past a guard unnoticed':'attempted to sneak past a guard and was noticed','feed-crocodile':'offered food to a crocodile','feed-prisoner':'gave food to a captive','embark-river':'paid the mushroom toll and boarded the river boat','talk-queen':'accepted the Fairy Queen’s quest',
-  'side-eye-turn':'rotated an Eye of Horus fragment','side-pyramid-place':'placed a pyramid stone','side-pyramid-clear':'removed a pyramid stone','side-claim':'claimed a challenge treasure',move:'entered a chamber',rotate:'rotated a chamber',stairs:'entered a portal',ascend:'returned to a previous level',
+  'side-totem-turn':'rotated a totem ring','side-totem-swap':'swapped two totem rings','side-mosaic-turn':'rotated a geometric hex','side-memory-reveal':'revealed a memory hex','fish-cast':'cast a fishing line','fish-reel':'reeled in a fish','fish-keep':'kept a catch','fish-release':'released a fish','fish-withdraw':'lifted the fishing line','fish-buy-rod':'bought a fishing rod','fish-buy-bait':'bought fishing bait','side-eye-turn':'rotated an Eye of Horus fragment','side-pyramid-place':'placed a pyramid stone','side-pyramid-clear':'removed a pyramid stone','side-claim':'claimed a challenge treasure',move:'entered a chamber',rotate:'rotated a chamber',stairs:'entered a portal',ascend:'returned to a previous level',
   attack:'attacked an enemy','subdue-enemy':'attempted to subdue an enemy','guard-attack':'fought a guard','guard-withdraw':'walked away from a guard','guard-bribe':'attempted to bribe a guard','guard-offer':'offered a guard a bribe',
   'submit-jail':'submitted to arrest','spare-guard':'spared a guard','finish-guard':'finished a fight','spare':'spared a defeated enemy','finish':'finished a fight',
   'use-room-item':'used a room item','swap-room-item':'swapped a carried and room item','give-room-item':'gave an item to an ally','cargo-room-item':'paid a courier to carry an item','grab-item':'grabbed a selected item',collect:'collected room loot','collect-bag':'picked up a bag','eat-here':'ate food','drink-here':'drank a flask',
@@ -547,23 +603,33 @@ export function publicMove(s,id,a){
 
 export function viewFor(s,id){
   const p=s.players.find(x=>x.id===id);
-  const result=structuredClone(s);result.levelNames=s.forest?[...LEVEL_NAMES,"Enchanted Forest"]:LEVEL_NAMES;result.forest=s.forest?{level:FOREST_LEVEL,quest:!!p.forestQuest,...publicTrial(s,p),sigilGate:publicSigilGate(s,p,neighbors)}:null;result.castleStart=CASTLE_START;result.dragonLevel=DRAGON_LEVEL;
+  const result=structuredClone(s);result.log=s.log.filter((_,i)=>s.logOwners?.[i]===id);delete result.logOwners;delete result.privateLogActor;delete result.consultationResponses;
+  if(result.aiTrace){const {actor,engine,evaluations,capacity,pruned}=result.aiTrace;result.aiTrace={actor,engine,evaluations,capacity,pruned};}delete result.lastTurnWatch;delete result.turnWatchSerial;result.turnWatch=publicTurnWatch(s);result.levelNames=s.forest?[...LEVEL_NAMES,"Enchanted Forest"]:LEVEL_NAMES;result.forest=s.forest?{level:FOREST_LEVEL,quest:!!p.forestQuest,...publicTrial(s,p),sigilGate:publicSigilGate(s,p,neighbors)}:null;result.castleStart=CASTLE_START;result.dragonLevel=DRAGON_LEVEL;
   const startLevel=s.forest?FOREST_LEVEL:0;const opening=p.level===startLevel&&p.pos===p.spawn&&p.explored[startLevel].length===1?(passableNeighbors(s,startLevel,p.spawn)[0]??neighbors(s,startLevel,p.spawn)[0]):null;
   result.openingHex=Number.isInteger(opening)?opening:null;
   const map=sharedMap(s,p),visited=(level,pos)=>map[level]?.includes(pos)??false;
+  result.nextPassage=nextPassageCredential(s,p);result.magicGlimpse=visibleGlimpse(p);result.ankhWarnings=ankhWarnings(s,p,adjacentDanger);result.players.forEach(other=>delete other.magicGlimpse);
   const sight=(level,pos)=>p.seerStone&&level===p.level&&p.vision?.level===level&&p.vision.pos===pos;
-  const clueOnly=(level,pos)=>!visited(level,pos)&&(sight(level,pos)||(p.revealedClues||[]).some(x=>x.level===level&&x.pos===pos));
+  const clueOnly=(level,pos)=>!visited(level,pos)&&(sight(level,pos)||(p.revealedClues||[]).some(x=>x.source==='eye'&&x.level===level&&x.pos===pos));
   const known=(level,pos)=>visited(level,pos)||clueOnly(level,pos);
   const goal=p.paidDirection;
-  const onward=goal&&goal.level===p.level&&goal.pos!==p.pos?nextClueStep(s,p,goal):null;
-  result.paidDirection=onward==null?null:{level:p.level,from:p.pos,to:onward, ...(p.level===FOREST_LEVEL?{}:{destination:goal.pos}),...(!passableNeighbors(s,p.level,p.pos).includes(onward)?{blocked:true}:{})};
-  if(p.level===CASTLE_START+1&&(!p.mask||p.declinedGuests?.length===6)){
+  const onward=goal&&goal.level===p.level&&goal.from===p.pos&&goal.pos!==p.pos?goal.pos:null;
+  result.paidDirection=onward==null?null:{level:p.level,from:p.pos,to:onward,...(!passableNeighbors(s,p.level,p.pos).includes(onward)?{blocked:true}:{})};
+  if(p.level===CASTLE_START+1&&courtNeedsMask(p,s)){
     const seller=s.merchants.find(n=>n.maskSeller);
-    result.ballHint=p.pos===STAIRS?'Find the mask seller one room '+heading(STAIRS,seller.pos).name+' of the stairs.':p.pos===seller.pos?'Mask seller � 2 relics':'Masquerade � No entry without a mask.';
+    result.ballHint=p.pos===STAIRS?'Find the mask seller one room '+heading(STAIRS,seller.pos).name+' of the stairs.':p.pos===seller.pos?'Mask seller · 2 relics':'Masquerade · No entry without a mask.';
   }
   result.seerCell=p.level===DRAGON_LEVEL&&coCellmates(s,p).some(n=>n.seer);
-  delete result.sideChallenges;result.sideChallenge=publicSide(currentSide(s,p),mayClaimSide(s,p,currentSide(s,p)));
-  delete result.guests;delete result.diceState;delete result.lock;delete result.seed;delete result.awards;delete result.sounds;result.players.forEach(player=>delete player.acquiredKinds);
+  delete result.questMembers;delete result.activities;result.activity=publicActivity(s,p);delete result.fishing;result.riverFishing=publicFishing(s,p,{canReceive});delete result.sideChallenges;result.sideChallenge=publicSide(currentSide(s,p),mayClaimSide(s,p,currentSide(s,p)));
+  if(result.activity)result.activity.party=publicQuestParty(s,p,questKey('activity',result.activity));
+  if(result.riverFishing?.atRiver)result.riverFishing.party=publicQuestParty(s,p,'fish:'+result.riverFishing.site);
+  if(result.sideChallenge)result.sideChallenge.party=publicQuestParty(s,p,questKey('puzzle',result.sideChallenge));
+  if(isRemoteQuest(s,p)){const type=questByKey(s,questMembership(s,p.id)).type;result.remoteQuest=type;
+   if(result.activity)result.activity.id='remote-activity';
+   if(result.riverFishing)result.riverFishing.site='remote-fish';
+   if(result.sideChallenge)result.sideChallenge.id='remote-puzzle';
+  }
+  if(p.level===CASTLE_START+1&&p.pos===EXIT&&p.mask)result.court=publicCourt(s,p);delete result.guests;delete result.diceState;delete result.lock;delete result.seed;delete result.awards;delete result.sounds;result.players.forEach(player=>delete player.acquiredKinds);
   const trial=availableTrial(s,p);
   result.equipmentTrial=trial?{title:trial.title,clue:trial.clue,pattern:trial.pattern,choices:trial.choices,
    solved:trial.solved,reward:{kind:trial.reward.kind,rank:trial.reward.rank},canCarry:canReceive(p,trial.reward),blocked:receiveBlock(p,trial.reward),requiredStrength:trial.reward.kind==='weapon'?weaponStrength(trial.reward.rank):null}:null;
@@ -571,24 +637,25 @@ export function viewFor(s,id){
   result.unlockedLevel=unlockedLevel(s);
   result.enemiesRemaining=s.monsters.filter(m=>!progressDefeated(m)&&m.id!=='boss'&&m.level===p.level).length;
   result.kingProtected=!royalGuardsCleared(s,id);result.royalSupport=royalSupport(s,id);
-  const dragon=s.monsters.find(m=>m.appearance==='dragon');result.dragonHits=dragon.lanceHits;result.dragonStatus=known(dragon.level,dragon.pos)||dragon.defeated?{hp:dragon.hp,maxHp:dragon.maxHp,hits:dragon.lanceHits,defeated:!!dragon.defeated}:null;
+  const dragon=s.monsters.find(m=>m.appearance==='dragon');result.dragonHits=dragon.lanceHits;result.dragonStatus=known(dragon.level,dragon.pos)||dragon.defeated?{hp:dragon.hp,maxHp:dragon.maxHp,hits:dragon.lanceHits,fireBreath:dragon.fireBreath??DRAGON_BREATH_MAX,defeated:!!dragon.defeated}:null;
   result.company=followers(s,p).map(n=>n.name||'Royal guard');
+ result.companyDetails=followers(s,p).map(n=>({name:n.name||'Royal guard',kind:companyKind(n,p.id),stance:willFight(n,s.monsters.find(m=>m.level===p.level&&m.pos===p.pos&&hostileGuard(m)))?'ready to defend':'watching',...(companyKind(n,p.id)==='barter'?{remaining:n.companyContract.remaining}:{})}));
   result.boards=s.boards.map((board,level)=>board.map(t=>{
     const visible=known(level,t.id);
     if(clueOnly(level,t.id))return {id:t.id,mask:t.mask,rotation:t.rotation,discovered:true,clueOnly:true,frontier:false,
-      gold:t.gold,weapon:t.weapon,spell:t.spell,armor:t.armor,food:!!t.food,flask:!!t.flask,key:!!t.key,
-      portal:false,bags:(t.bags||[]).map(b=>({capacity:b.capacity})),stash:(t.stash||[]).map(publicItem),
+      gold:t.gold,...projectChestGear(t,p),food:!!t.food,flask:!!t.flask,key:!!t.key,
+      portal:false,bags:(t.bags||[]).map(b=>({capacity:b.capacity})),stash:(t.stash||[]).filter(item=>eligibleReward(p,item)).map(publicItem),
       waterFeature:t.waterFeature,habitatTheme:t.habitatTheme,ambientLight:roomLight(s,level,t.id),chestCount:chestCount(s,p,t,level),
       trap:sight(level,t.id)?t.trap:undefined,grandChamber:t.grandChamber,shared:false};
     if(t.void)return {id:t.id,void:true,mask:0,rotation:0,gold:0,discovered:false,frontier:false};
     const frontier=!visible&&((level===startLevel&&t.id===opening)||map[level].some(pos=>(t.sigilSeal?neighbors(s,level,pos):passableNeighbors(s,level,pos)).includes(t.id)));
-    return visible?{...t,sealActive:!!sealedObstacle(s,level,t.id),sealWardenName:sealedObstacle(s,level,t.id)?.name,alliedChests:t.alliedChests?.map(c=>({owner:c.owner,unopened:!!c.items.length})),chestCount:chestCount(s,p,t,level),questChest:!!t.runeGate,ambientLight:roomLight(s,level,t.id),lootLocked:(lootItems(t).length>0||chestCount(s,p,t,level)>0)&&lootGuarded(s,level,t.id),trap:t.trap?.sprung?{kind:t.trap.kind,spent:true}:null,portal:level===FOREST_LEVEL?!!p.ankh&&t.forestGate:level<LEVELS-1&&portalPosition(s,level)===t.id,shared:!explored(p,level,t.id),flask:!!t.flask,bags:t.bags.map(b=>({capacity:b.capacity,...(b.revealed?{revealed:true,contents:b.contents.map(({contents,source,...item})=>item)}:{})})),stash:t.stash.map(({contents,source,...item})=>item),discovered:true,frontier:false}:{id:t.id,mask:0,rotation:0,gold:0,flask:false,weapon:0,spell:0,armor:0,food:false,key:false,prisoner:null,bags:[],stash:[],trap:null,discovered:false,portal:false,shared:false,frontier,...(frontier&&t.sigilSeal?{sigilSeal:{...t.sigilSeal}}:{})};
+    return visible?{...t,hiddenGold:undefined,...projectChestGear(t,p),sealActive:!!sealedObstacle(s,level,t.id),sealWardenName:sealedObstacle(s,level,t.id)?.name,alliedChests:t.alliedChests?.filter(c=>c.owner===id).map(c=>({owner:c.owner,unopened:!!c.items.length})),chestCount:chestCount(s,p,t,level),questChest:!!t.runeGate,ambientLight:roomLight(s,level,t.id),lootLocked:(lootItems(t,p).length>0||chestCount(s,p,t,level)>0)&&lootGuarded(s,level,t.id),trap:t.trap?.sprung?{kind:t.trap.kind,spent:true}:null,portal:level===FOREST_LEVEL?!!p.ankh&&t.forestGate:level<LEVELS-1&&portalPosition(s,level)===t.id,shared:!explored(p,level,t.id),flask:!!t.flask,bags:t.bags.map(b=>({capacity:b.capacity,...(b.revealed?{revealed:true,contents:b.contents.filter(item=>eligibleReward(p,item)).map(publicItem)}:{})})),stash:t.stash.filter(item=>eligibleReward(p,item)).map(publicItem),discovered:true,frontier:false}:{id:t.id,mask:0,rotation:0,gold:0,flask:false,weapon:0,spell:0,armor:0,food:false,key:false,prisoner:null,bags:[],stash:[],trap:null,discovered:false,portal:false,shared:false,frontier,...(frontier&&t.sigilSeal?{sigilSeal:{...t.sigilSeal}}:{})};
   }));
-  result.monsters=result.monsters.filter(m=>known(m.level,m.pos)).map(({defectBias,inventory,mercyLoyal,mercyConsidered,mercyTo,departure,betrayal,cargo,cargoOwner,courierFor,cunning,intelligence,social,mischief,lastMagicRound,consideredDeeds,theftVictims,engagedAdventurers,victoryShown,habitat,...visible})=>visible);
-  result.merchants=result.merchants.filter(m=>known(m.level,m.pos)).map(({inventory,...visible})=>({...visible,tradeOffer:sameRoom(visible,p)&&!occupied(s,p.level,p.pos)&&!p.tradedMerchants.includes(visible.id)&&trustOf(s,visible.id,p.id)>2&&inventory?.bags.some(b=>b.contents.some(i=>i.kind==='spell'))?{kind:'spell',rank:visible.rank,relics:visible.level===FOREST_LEVEL?0:merchantPrice(visible),mushrooms:visible.level===FOREST_LEVEL?merchantPrice(visible):0,barter:'weapon'}:null}));
-  result.guards=result.guards.filter(g=>!g.fled).filter(g=>g.id===p.arrestGuard||((known(g.level,g.a)||known(g.level,g.b))&&(g.a===g.b||g.level>=CASTLE_START||neighbors(s,g.level,g.a).includes(g.b)))).map(({loyal,merciful,loyalty,defectBias,inventory,mercyTo,departure,betrayal,cargo,cargoOwner,courierFor,...visible})=>({...visible,loyalty:visible.disposition==='allied'?'adventurers':visible.disposition==='deserted'?'self':visible.refused?'crown':'unknown'}));
+  result.monsters=result.monsters.filter(m=>known(m.level,m.pos)).map(({companyContract,companyGifts,companyReactions,companyConsultations,protestCargo,rewardParticipants,defectBias,inventory,mercyLoyal,mercyConsidered,mercyTo,departure,betrayal,cargo,cargoOwner,courierFor,cunning,intelligence,social,mischief,lastMagicRound,consideredDeeds,theftVictims,engagedAdventurers,victoryShown,habitat,...visible})=>visible);
+  result.merchants=result.merchants.filter(m=>known(m.level,m.pos)).map(({inventory,marketGreed,...visible})=>({...visible,tradeOffer:sameRoom(visible,p)&&!occupied(s,p.level,p.pos)&&!p.tradedMerchants.includes(visible.id)&&trustOf(s,visible.id,p.id)>2&&inventory?.bags.some(b=>b.contents.some(i=>i.kind==='spell'))?{kind:'spell',rank:visible.rank,relics:visible.level===FOREST_LEVEL?0:merchantPrice(visible),mushrooms:visible.level===FOREST_LEVEL?merchantPrice(visible):0,barter:'weapon'}:null}));
+  result.guards=result.guards.filter(g=>!g.fled).filter(g=>g.id===p.arrestGuard||((known(g.level,g.a)||known(g.level,g.b))&&(g.a===g.b||g.level>=CASTLE_START||neighbors(s,g.level,g.a).includes(g.b)))).map(({companyContract,companyGifts,companyReactions,rewardParticipants,loyal,merciful,loyalty,defectBias,inventory,mercyTo,departure,betrayal,cargo,cargoOwner,courierFor,...visible})=>({...visible,loyalty:visible.disposition==='allied'?'adventurers':visible.disposition==='deserted'?'self':visible.refused?'crown':'unknown'}));
   result.ownedCargo=allNpc(s).filter(n=>n.disposition!=='killed'&&n.status!=='lost'&&(hiredTo(n,id)||n.cargoOwner===id)).map(n=>({id:n.id,cargoCount:(n.cargo||[]).length,cargoBag:courierSlots(n),travelCredit:n.courierCredit||0,active:hiredTo(n,id),name:n.name||n.role||'Courier',level:n.level,pos:n.pos??n.a,cargoItems:(n.cargo||[]).map(({contents,source,...item})=>item)}));
-  result.prisoners=result.prisoners.filter(n=>n.status!=='lost'&&(!n.jailCell||p.jailTurns>0&&sameRoom(n,p))&&known(n.level,n.pos)).map(({temperament,preferredRole,cargo,inventory,supplies,departure,betrayal,cargoOwner,...visible})=>({...visible,cargoCount:cargo.length,cargoWeight:cargoWeight({cargo}),cargoItems:visible.loyalty===id?cargo.map(({contents,source,...item})=>item):undefined,tradeOffer:visible.role==='courier'&&visible.status==='free'&&visible.loyalty===id&&trustOf(s,visible.id,p.id)>2&&sameRoom(visible,p)&&!occupied(s,p.level,p.pos)&&supplies>0?{kind:'food',relics:1}:null}));
+  result.prisoners=result.prisoners.filter(n=>n.status!=='lost'&&(!n.jailCell||p.jailTurns>0&&sameRoom(n,p))&&known(n.level,n.pos)).map(({companyContract,companyGifts,companyReactions,companyConsultations,protestCargo,temperament,preferredRole,cargo,inventory,supplies,departure,betrayal,cargoOwner,...visible})=>({...visible,cargoCount:cargo.length,cargoWeight:cargoWeight({cargo}),cargoItems:visible.loyalty===id?cargo.map(({contents,source,...item})=>item):undefined,tradeOffer:visible.role==='courier'&&visible.status==='free'&&visible.loyalty===id&&trustOf(s,visible.id,p.id)>2&&sameRoom(visible,p)&&!occupied(s,p.level,p.pos)&&supplies>0?{kind:'food',relics:1}:null}));
   result.companions=[...s.monsters,...s.prisoners,...s.guards].filter(n=>n.hp>0&&pledgedTo(n,id)&&sharingRoom(n,p)).map(n=>({id:n.id,name:n.name||'Companion',role:n.role==='guide'?'Guide':hiredTo(n,id)?'Courier':'Companion'}));
   const roomLoot=tile(s,p);
   result.lootChoices=roomLoot?lootChoices(s,p,roomLoot).map(({key,item,displayKind,count,blocked})=>
@@ -598,13 +665,14 @@ export function viewFor(s,id){
   result.allianceOffers=result.allianceOffers.filter(x=>(x.from===id||x.to===id)&&allianceValid(s,x));
   result.allianceDepartures=s.allianceDepartures.filter(x=>x.left===id||x.affected===id);
   result.trust=s.trust.filter(x=>x.observer===id).map(({points,...record})=>record);
-  result.disclosureRequests=s.disclosureRequests.filter(x=>x.from===id||x.to===id);
-  result.disclosures=s.disclosures.filter(x=>x.to===id);
-  result.tradeOffers=s.tradeOffers.filter(x=>(x.from===id||x.to===id)&&tradeValid(s,x)).map(({offered,requested,...x})=>({...x,offered:publicItem(offered),...(x.to===id&&requested?{requested:publicItem(requested)}:{})}));
-  result.players=result.players.map(other=>{const {acquiredKinds,explored:knowledge,flasks,mushrooms,foodQuality,hints,paidPrisoners,paidDirections,tradedMerchants,jailOrigin,followPath,npcOffer,...rest}=other;rest.flasks=flasks.length;rest.mushrooms=mushrooms?.length||0;rest.currencyMushrooms=currencyMushrooms(other);rest.fineFood=(foodQuality||[]).filter(x=>x==='fine').length;rest.load=inventoryStats(other);return other.id===id?{...rest,identifiedSupplies:[...flasks.filter(x=>x?.known===true).map(x=>x.contents),...(mushrooms||[]).filter(x=>x?.known===true).map(x=>x.contents)],explored:knowledge,hints,paidPrisoners,paidDirections,tradedMerchants,jailOrigin,followPath:followPath||[],npcOffer:npcOffer&&validNpcOffer(s,other,npcOffer)?{target:npcOffer.target,give:npcOffer.give,item:publicItem(npcOffer.item)}:null} :{id:rest.id,name:rest.name,role:rest.role,race:rest.race,sex:rest.sex,bot:rest.bot,color:rest.color,riverVoyage:known(other.level,other.pos)&&!!rest.riverVoyage,dance:known(other.level,other.pos)?rest.dance:undefined,level:rest.level,pos:known(other.level,other.pos)?other.pos:null,hp:rest.hp,maxHp:rest.maxHp,rank:rest.rank,xp:rest.xp,strength:rest.strength,maxStrength:rest.maxStrength,energy:rest.energy,jailTurns:rest.jailTurns,...(allied(s,id,rest.id)?{gold:rest.gold}:{})};});
+  result.disclosureRequests=[];
+  result.disclosures=[];
+  result.tradeOffers=s.tradeOffers.filter(x=>(x.from===id||x.to===id)&&tradeValid(s,x)).map(({offered,requested,...x})=>({...x,offered:publicItem(offered)}));
+  result.merchantMarket=marketView(s,p,marketDeps(s));result.players.forEach(other=>delete other.marketQuote);
+  result.players=result.players.map(other=>{const {acquiredKinds,explored:knowledge,flasks,mushrooms,foodQuality,hints,paidPrisoners,paidDirections,paidDirection:rawDirection,paidClueKeys:rawClueKeys,revealedClues:rawClues,tradedMerchants,jailOrigin,followPath,npcOffer,...rest}=other;rest.flasks=flasks.length;rest.mushrooms=mushrooms?.length||0;rest.currencyMushrooms=currencyMushrooms(other);rest.fineFood=(foodQuality||[]).filter(x=>x==='fine').length;rest.load=inventoryStats(other);return other.id===id?{...rest,identifiedSupplies:[...flasks.filter(x=>x?.known===true).map(x=>x.contents),...(mushrooms||[]).filter(x=>x?.known===true).map(x=>x.contents)],explored:knowledge,hints,paidPrisoners,paidDirections,tradedMerchants,jailOrigin,followPath:followPath||[],npcOffer:npcOffer&&validNpcOffer(s,other,npcOffer)?{target:npcOffer.target,give:npcOffer.give,item:{...publicItem(npcOffer.item),...(npcOffer.item.known===true?{contents:npcOffer.item.contents}:{})}}:null} :{id:rest.id,name:rest.name,role:rest.role,race:rest.race,sex:rest.sex,appearance:rest.appearance,bot:rest.bot,color:rest.color,...(known(other.level,other.pos)?{armor:rest.armor,helmet:rest.helmet,mask:rest.mask,weapon:rest.weapon,shield:rest.shield,shieldIntegrity:rest.shieldIntegrity,spell:rest.spell}:{}),riverVoyage:known(other.level,other.pos)&&!!rest.riverVoyage,dance:known(other.level,other.pos)?rest.dance:undefined,level:rest.level,pos:known(other.level,other.pos)?other.pos:null,hp:rest.hp,maxHp:rest.maxHp,rank:rest.rank,xp:rest.xp,strength:rest.strength,maxStrength:rest.maxStrength,energy:rest.energy,jailTurns:rest.jailTurns,custody:rest.custody};});
   const visibleActors=new Set([...result.players.filter(n=>Number.isInteger(n.pos)),...result.monsters,...result.guards,...result.merchants,...result.prisoners].map(n=>n.id));
   result.interactionEvents=(s.interactionEvents||[]).filter(e=>visibleActors.has(e.from)&&visibleActors.has(e.to));
-  result.dragonPuzzle=dragonGateVisible(s,p)?{level:s.dragonPuzzle.level,pos:s.dragonPuzzle.pos,dials:s.dragonPuzzle.dials.slice(),clues:s.dragonPuzzle.target.map(i=>RUNE_CLUES[i]),solved:s.dragonPuzzle.solved,questSigilHolder:s.dragonPuzzle.questSigilHolder,remaining:s.dragonPuzzle.solved?cacheRemaining(s,p):[]}:null;
+  result.dragonPuzzle=dragonGateVisible(s,p)?{level:s.dragonPuzzle.level,pos:s.dragonPuzzle.pos,dials:s.dragonPuzzle.dials.slice(),clues:s.dragonPuzzle.target.map(i=>RUNE_CLUES[i]),solved:s.dragonPuzzle.solved,questSigilHolder:s.dragonPuzzle.questSigilHolder===id?id:null,remaining:s.dragonPuzzle.solved?cacheRemaining(s,p):[]}:null;
   return result;
 }
 export function pathDistance(s,from,to,max=60,respectGuards=false){
@@ -624,6 +692,8 @@ export function pathDistance(s,from,to,max=60,respectGuards=false){
   return Infinity;
 }
 function reachable(s,a,b,range){return a.level===b.level&&pathDistance(s,a,b,range,true)<=range;}
+function groundManaIndex(s,p){return s.boards[p.level]?.[p.pos]?.stash?.findIndex(item=>item.kind==='mana-crystal'&&item.groundStash===true&&eligibleReward(p,item))??-1;}
+function adjacentDanger(s,p,to){const t=s.boards[p.level]?.[to];return !!(t?.trap&&!t.trap.sprung||s.monsters.some(m=>m.level===p.level&&m.pos===to&&hostileGuard(m))||s.guards.some(g=>g.level===p.level&&hostileGuard(g)&&[g.a,g.b].includes(to)));}
 function occupied(s,level,pos){return s.monsters.some(m=>hostileGuard(m)&&m.level===level&&m.pos===pos);}
 export function magicUser(p){return p.role==='mage'||p.role==='healer';}
 function wearWeapon(s,p){if(!magicUser(p)&&p.weapon){p.weaponIntegrity=Math.max(0,weaponCondition(p)-1);if(!p.weaponIntegrity){log(s,p.name+' lost a broken weapon. Equip a spare or obtain a replacement.');p.weapon=0;}}}
@@ -664,9 +734,11 @@ function goblinTruce(s,p,n){n.disposition='friendly';n.truceUntil=s.round+2+Math
 function attackingMonster(s,p,n){
  return n.type!=='boss'&&!hiredTo(n,p.id)&&!n.courierFor&&hostileGuard(n)&&p.monsterThreats?.includes(n.id)&&reachable(s,p,n,CLASSES[p.role].range);
 }
+function healingActions(s,p){if(!healReserve(p))return [];return [...s.players,...s.monsters,...s.prisoners,...s.guards].filter(n=>n.hp>0&&n.hp<n.maxHp&&!n.jailTurns&&n.status!=='lost'&&sameRoom(p,n)).map(n=>({kind:'heal',target:n.id}));}
 function restorativeChoices(p){
- if(!p.venom&&p.hp>=p.maxHp&&p.strength>=p.maxStrength&&p.energy>=12&&(p.healthMeter??48)>=48)return [];
- const items=[];
+ const manaNeeded=magicUser(p)&&p.mana<p.maxMana,healingNeeded=p.role==='healer'&&healReserve(p)<HEALING_MAX;
+ if(!manaNeeded&&!healingNeeded&&!p.venom&&p.hp>=p.maxHp&&p.strength>=p.maxStrength&&p.energy>=12&&(p.healthMeter??48)>=48)return [];
+ const items=[];if(manaNeeded&&p.manaCrystals>0)items.push({kind:'combat-recover',give:'mana-crystal'});
  if(p.food>0)items.push({kind:'combat-recover',give:'ration'});
  if(p.flasks.some(x=>x?.known===true&&x.contents==='healing-potion'))items.push({kind:'combat-recover',give:'potion'});
  if(p.mushrooms?.some(x=>x?.known===true&&x.contents==='revival'))items.push({kind:'combat-recover',give:'mushroom'});
@@ -683,9 +755,9 @@ function monsterResponseActions(s,p,n){
  if(goblinParley(n)&&sameRoom(n,p))actions.push({kind:'talk-creature',target});
  return actions;
 }
-function healingPotion(s,p){restore(p,8,8,10);if(magicUser(p))p.mana=p.maxMana||12;if(p.venom){p.venom=false;log(s,p.name+' cured the snake venom with a healing potion.');}if(magicUser(p))p.mushroomBuff={kind:'power',turns:4};}
+function healingPotion(s,p){restore(p,8,8,10);restoreHealing(p,HEALING_MAX);if(magicUser(p))restoreMana(p,p.maxMana);if(p.venom){p.venom=false;log(s,p.name+' cured the snake venom with a healing potion.');}if(magicUser(p))p.mushroomBuff={kind:'power',turns:4};}
 function standingOnce(p,n,key,delta){const deeds=p.standingDeeds??=[];if(deeds.includes(key))return false;deeds.push(key);reputationAggression(p,n,delta);return true;}
-function recordVictory(s,p,n){const gain=reputationVictory(p,n);if(gain){log(s,p.name+' gained '+gain+' renown for victory over '+(n.name||faction(n))+'.');if(n.level<CASTLE_START&&!isGuardActor(n)&&!isMagical(n)){reputationAggression(p,{id:'guard-standing'},1);log(s,'Dungeon guards respect the defeat of a dungeon monster.');}}}
+function recordVictory(s,p,n){const gain=reputationVictory(p,n);if(gain){log(s,p.name+' gained '+gain+' renown for victory over '+(n.name||faction(n))+'.');if(!isGuardActor(n)&&!isMagical(n))reactCompany(s,p,'monster-victory',n);if(n.level<CASTLE_START&&!isGuardActor(n)&&!isMagical(n)){reputationAggression(p,{id:'guard-standing'},1);log(s,'Dungeon guards respect the defeat of a dungeon monster.');}}}
 function poisonPlayer(p){p.hp=Math.max(1,p.hp-3);p.strength=Math.max(0,p.strength-4);p.energy=Math.max(0,p.energy-5);}
 function drinkEnemyFlask(s,n,contents){
   n.maxStrength??=n.strength??n.damage??1;n.strength??=n.maxStrength;n.energy??=12;
@@ -700,7 +772,7 @@ function drinkEnemyFlask(s,n,contents){
     n.hp=Math.max(1,n.hp-3);
     log(s,(n.name||'Guard')+' drank poison and lost health, strength and energy.');
   }else{
-    const potion=contents==='healing-potion';
+    const potion=contents==='healing-potion';if(potion)restoreMana(n,n.maxMana||0);
     n.hp=Math.min(n.maxHp,n.hp+(potion?8:3));n.strength=Math.min(n.maxStrength,n.strength+(potion?8:6));n.energy=Math.min(12,n.energy+(potion?10:8));
     log(s,(n.name||'Guard')+' drank '+(potion?'a healing potion':'water')+' and recovered.');
   }
@@ -715,43 +787,106 @@ export function hostileGuard(n){return !isMagical(n)&&n.hp>0&&!['allied','desert
 export function progressDefeated(m){return m.defeated||!hostileGuard(m);}
 function royalSideIds(s,id){return new Set((s.mode==='cooperative'?s.players:allianceMembers(s,id)).map(p=>p.id));}
 function royalDefenders(s){return [...s.guards.filter(g=>g.level===LEVELS-1),...s.monsters.filter(m=>(m.level===LEVELS-1||m.level>=CASTLE_START&&m.miniBoss)&&m.id!=='boss'&&isGuardActor(m))];}
-// Hired swords and sworn companions share one payroll. Alliance partners are never employees.
+// Paid, loyal and barter contracts have separate commitments. Only local active helpers can support.
+function localCompany(s,p){return allNpc(s).filter(n=>n.hp>0&&!n.departure&&n.betrayal!==p.id&&!n.courierFor&&!n.courierRetired&&n.role!=='courier'&&sharingRoom(n,p)&&(n.allyTo===p.id||n.loyalty===p.id&&n.status==='free'));}
 export function followers(s,p){
- if(!p.gold)return [];
- return [...(p.swords||[]),...allNpc(s).filter(n=>n.hp>0&&!n.departure&&
-   !n.courierFor&&!n.courierRetired&&n.role!=='courier'&&(n.allyTo===p.id||n.loyalty===p.id&&n.status==='free'))];
+ return [...(p.gold>0?(p.swords||[]):[]),...localCompany(s,p).filter(n=>activeContract(n,p,trustOf(s,n.id,p.id)))];
 }
 export function payCompany(s,p){
- const crew=followers(s,{...p,gold:1});
- if(!crew.length){p.payTurns=0;return;}
- if(p.gold&&++p.payTurns>=6){
-   const bill=Math.min(p.gold,crew.length);p.gold-=bill;p.payTurns=0;
-   log(s,p.name+' paid '+bill+' relics in wages.');
- }
- if(p.gold)return;
+ const crew=localCompany(s,p);
  for(const n of crew){
-   if(n.hireling)continue;
-   if(n.courierFor===p.id){tile(s,p).stash.push(...(n.cargo||[]));n.cargo=[];delete n.courierFor;}
-   delete n.allyTo;delete n.mercyTo;n.loyalty='self';
-   if(n.status==='free')n.role='wanderer';
-   else n.disposition='deserted';
+  if(companyKind(n,p.id)==='barter'){
+   if(--n.companyContract.remaining<=0){log(s,(n.name||'Companion')+' completed the agreed barter service.');endNpcRelationship(s,n,p);}
+  }else if(companyKind(n,p.id)==='loyal'&&trustOf(s,n.id,p.id)<3){
+   n.departure={partner:p.id,choice:'wants-leave',reason:'protest'};log(s,(n.name||'Companion')+' no longer wishes to follow.');
+  }
  }
- p.swords=[];p.payTurns=0;log(s,p.name+' ran out of relics. The entourage departed.');
+ const paid=[...(p.swords||[]),...crew.filter(n=>companyKind(n,p.id)==='paid')];
+ if(!paid.length){p.payTurns=0;return;}
+ if(p.gold>0&&++p.payTurns>=6){
+  const bill=Math.min(p.gold,paid.length);p.gold-=bill;p.payTurns=0;
+  for(const n of paid.slice(0,bill))npcPay(n,1);
+  log(s,p.name+' paid '+bill+' relics in wages.');
+ }
+ if(p.gold>0)return;
+ for(const n of paid.filter(n=>!n.hireling))endNpcRelationship(s,n,p);
+ p.swords=[];p.payTurns=0;log(s,p.name+' ran out of relics. Paid entourage members departed; loyal and prepaid barter companions remain.');
+}
+function companyCandidates(s,p){return allNpc(s).filter(n=>companyEligible(n)&&n.hp>0&&sharingRoom(n,p)&&!n.departure&&!n.courierFor&&!n.courierRetired&&!n.jailCell&&(!n.cargoOwner||n.cargoOwner===p.id)&&!s.players.some(q=>q.id!==p.id&&pledgedTo(n,q.id))&&(n.status==='free'&&n.role!=='hostile'||isGuardActor(n)&&!hostileGuard(n)));}
+const companyGoods=['food','mushroom','gem','flask','ale'];
+function companyOptions(s,p){
+ const out=[];
+ for(const [to,n] of (p.swords||[]).entries()){out.push({kind:'entourage-dismiss-hireling',to});if(p.payTurns>=5)out.push({kind:'entourage-refuse-hireling',to});}
+ for(const n of localCompany(s,p).filter(n=>companyKind(n,p.id)==='paid'))if(p.payTurns>=5)out.push({kind:'entourage-refuse-wages',target:n.id});
+ for(const n of companyCandidates(s,p)){
+  const pledged=pledgedTo(n,p.id),renew=companyKind(n,p.id)==='barter'&&n.companyContract.remaining<=3;
+  for(const give of companyGoods){const item=peekDrop(p,give);if(!barterAffinity(n,item)||!addNpcGood(structuredClone(n),item))continue;
+   if(!pledged||renew)out.push({kind:'entourage-barter',target:n.id,give});
+   else if(!(n.companyGifts?.[p.id]||[]).includes(give))out.push({kind:'entourage-gift',target:n.id,give});
+  }
+ }
+ return out;
+}
+function dismissEntourage(s,p,a){
+ if(!companyOptions(s,p).some(x=>x.kind===a.kind&&x.to===a.to&&x.target===a.target))throw Error('Invalid entourage dismissal.');
+ if(a.kind==='entourage-dismiss-hireling'||a.kind==='entourage-refuse-hireling'){const [n]=p.swords.splice(a.to,1);log(s,n.name+(a.kind==='entourage-refuse-hireling'?' protests the refused wages and leaves.':' accepts dismissal and leaves.'));return;}
+ const n=localCompany(s,p).find(x=>x.id===a.target);const prior=trustOf(s,n.id,p.id);trustChange(s,n.id,p.id,-3,'Refused agreed wages');
+ if(refusesWages(n,prior)){n.departure={partner:p.id,choice:'wants-leave',reason:'protest'};log(s,(n.name||'Companion')+' protests unpaid wages and asks to depart.');}
+ else{companyContract(n,p.id,'loyal');log(s,(n.name||'Companion')+' is disappointed but freely volunteers to stay without wages.');}
+}
+function companyOffer(s,p,a){
+ const n=companyCandidates(s,p).find(x=>x.id===a.target),item=peekDrop(p,a.give);
+ if(!n||!item||!companyOptions(s,p).some(x=>x.kind===a.kind&&x.target===a.target&&x.give===a.give))throw Error('Invalid entourage offer.');
+ const decision=barterDecision(n,item,trustOf(s,n.id,p.id),reputationRecruitment(p,n));
+ if(!decision.accepted||!addNpcGood(n,fromGiver(item,p.id))){log(s,(n.name||'Companion')+' declined your offer. Keep your item.');return;}
+ removeItem(p,a.give);trustChange(s,n.id,p.id,1,a.kind==='entourage-gift'?'Received a companion gift':'Agreed to barter service');
+ if(a.kind==='entourage-gift'){((n.companyGifts??={})[p.id]??=[]).push(a.give);log(s,(n.name||'Companion')+' accepted your thoughtful gift, without owing service.');return;}
+ const old=companyKind(n,p.id)==='barter'?n.companyContract.remaining:0;
+ companyContract(n,p.id,'barter',old+decision.turns);n.allyTo=p.id;n.loyalty=p.id;
+ if(n.status==='free')n.role='companion';else n.disposition='allied';
+ log(s,(n.name||'Companion')+' accepted '+decision.turns+' turns of entourage service for '+itemLabel(item)+'.');
+}
+function consultOptions(s,p){
+ const companions=localCompany(s,p).filter(n=>activeContract(n,p,trustOf(s,n.id,p.id)));
+ const opponents=[...s.monsters.filter(n=>n.id!=='boss'&&n.hp>0&&n.level===p.level&&(hostileGuard(n)||isMagical(n))&&reachable(s,p,n,1)),...s.guards.filter(g=>g.hp>0&&hostileGuard(g)&&sharingRoom(g,p))];
+ return companions.flatMap(n=>opponents.length?opponents.map(foe=>({kind:'entourage-consult',target:n.id,want:foe.id})):[{kind:'entourage-consult',target:n.id}]);
+}
+function consultCompany(s,p,a){
+ if(!consultOptions(s,p).some(x=>x.target===a.target&&x.want===a.want))throw Error('Invalid companion consultation.');
+ const n=localCompany(s,p).find(x=>x.id===a.target),foe=allNpc(s).find(x=>x.id===a.want),trust=trustOf(s,n.id,p.id);
+ const against=foe&&(isMagical(foe)&&(n.aggression??.5)<.7||foe.status==='captive'&&n.status==='free'||!willFight(n,foe)&&(n.courage??.5)<.35);
+ const response=against?'against':trust>=3&&willFight(n,foe)?'fight':'neutral';
+ (n.companyConsultations??={})[p.id]={target:foe?.id,response,round:s.round};
+ (s.consultationResponses??=[]).push({actor:p.id,npc:n.id,response});
+ log(s,(n.name||'Companion')+': '+(response==='against'?'I advise against this confrontation.':response==='fight'?'I am willing to fight alongside you.':'I prefer to watch and stay neutral.'));
+}
+function reactConsulted(s,p,target){
+ for(const n of localCompany(s,p)){const advice=n.companyConsultations?.[p.id];if(!advice||advice.target!==target.id||advice.response!=='against'||advice.acted||s.round-advice.round>6)continue;advice.acted=true;trustChange(s,n.id,p.id,-2,'Ignored companion advice');log(s,(n.name||'Companion')+' objects to the chosen confrontation.');if(trustOf(s,n.id,p.id)<=2){n.departure={partner:p.id,choice:'wants-leave',reason:'protest'};log(s,(n.name||'Companion')+' refuses to continue.');}}
+}
+function reactCompany(s,p,event,subject){
+ for(const n of relationshipNPCs(s,p).filter(n=>n!==subject&&!n.departure&&!n.courierFor&&!n.courierRetired)){
+  const delta=companionReaction(n,event,!!subject&&isGuardActor(subject));if(!delta)continue;
+  const key=event+':'+(subject?.id||'unknown');const seen=(n.companyReactions??={})[p.id]??=[];if(seen.includes(key))continue;seen.push(key);
+  trustChange(s,n.id,p.id,delta,delta>0?'Approved '+event:'Objected to '+event);
+  log(s,(n.name||'Companion')+(delta>0?' approves your decision.':' protests your decision.'));
+  if(delta<0&&trustOf(s,n.id,p.id)<=2){n.departure={partner:p.id,choice:'wants-leave',reason:'protest'};log(s,(n.name||'Companion')+' refuses to continue and asks to leave.');}
+ }
 }
 export function royalSupport(s,id){
  const side=royalSideIds(s,id),defenders=royalDefenders(s).filter(n=>n.level===LEVELS-1);
  const rival=defenders.filter(n=>n.hp>0&&n.disposition==='allied'&&n.allyTo&&!side.has(n.allyTo));
  const hostile=defenders.filter(hostileGuard);
  const p=s.players.find(q=>q.id===id);
+ const political=s.prisoners.filter(n=>noble(n)&&n.hp>0&&side.has(n.politicalAlly)&&trustOf(s,n.id,n.politicalAlly)>=3).length;
  const count=s.players.filter(q=>side.has(q.id)&&!q.jailTurns&&q.level===LEVELS-1&&sameRoom(q,p)).reduce((sum,q)=>sum+followers(s,q).length,0);
  const secured=defenders.length-rival.length-hostile.length;
  const king=s.monsters.find(m=>m.id==='boss')
  const resistance=hostile.reduce((sum,n)=>sum+readiness(n),0)+rival.length*1.3
  const allegiance=defenders.filter(n=>n.hp>0&&n.allyTo&&side.has(n.allyTo)).length
- const pressure=count*(.65+king.judgment*.55)+allegiance*.55+secured*.18
+ const pressure=political*1.15+count*(.65+king.judgment*.55)+allegiance*.55+secured*.18
  const resolve=resistance*(.65+king.courage)+king.courage*.8+king.strength*.08
- const ready=count>0&&pressure>=resolve
- return {total:defenders.length,secured,rival:rival.length,hostile:hostile.length,followers:count,ready}
+ const ready=(count>0||political>0)&&pressure>=resolve
+ return {total:defenders.length,secured,rival:rival.length,hostile:hostile.length,followers:count,political,ready}
 }
 // Only the King can end the siege. A living ruler never becomes a combat target.
 export function kingDecision(s,p){
@@ -759,7 +894,7 @@ export function kingDecision(s,p){
  if(!king||s.phase!=='playing'||!p||!sameRoom(p,king)||p.jailTurns||p.arrestGuard)return 'wait'
  const support=royalSupport(s,p.id)
  if(!support.hostile&&!support.rival)return 'surrender'
- if(!support.followers)return 'hold'
+ if(!support.followers&&!support.political)return 'hold'
  return support.ready?'surrender':'hold'
 }
 export function assessThrone(s,actor){
@@ -810,9 +945,10 @@ function courtAction(s,p,a){
  if(price){p.gold-=4;npcPay(n,4);}
  const join=price||n.defectBias>.6;
  n.disposition=join?'allied':'surrendered';n.loyalty=join?p.id:'self';n.allyTo=join?p.id:null;
+ if(join){companyContract(n,p.id,price?'paid':'loyal');if(!price)trustChange(s,n.id,p.id,1,'Rallied to the cause');}
  if(p.guardEncounter?.target===n.id)delete p.guardEncounter;
  p.monsterThreats=p.monsterThreats?.filter(id=>id!==n.id);
- log(s,join?'A guard joins the paid entourage.':'A guard lowers their weapon and stands aside.');
+ log(s,join?(price?'A guard joins the paid entourage.':'A guard voluntarily joins your cause.'):'A guard lowers their weapon and stands aside.');
 }
 export function resolvePendingGuardCounter(s,p){const id=p.pendingGuardCounter;delete p.pendingGuardCounter;if(!id)return;const g=s.guards.find(x=>x.id===id);if(!g||!hostileGuard(g)||p.jailTurns||g.level!==p.level||!sharingRoom(g,p))return;damagePlayer(s,p,incomingDamage(s,g,p),false);log(s,'The surviving guard responded after your bonus turn.');}
 function guardEncounterAt(s,p){
@@ -944,6 +1080,13 @@ const INFORMATION_FEE=1;
 function speakingInformants(s,p){
  return [...s.merchants.filter(n=>sameRoom(n,p)),...s.prisoners.filter(n=>n.status!=='lost'&&!n.jailCell&&sameRoom(n,p)),...s.guards.filter(n=>n.hp>0&&sharingRoom(n,p)&&!p.guardWithdrawn?.[n.id]),...s.monsters.filter(n=>n.hp>0&&n.type!=='boss'&&!noBarterMonster(n)&&sameRoom(n,p))].filter(n=>n.inventory);
 }
+// A purchased direction is a one-step hint, never stored as the undiscovered destination.
+export function grantDirection(s,p,goal,source){
+ const step=nextClueStep(s,p,goal),direction=heading(p.pos,step)?.name||oneDirection(s,p,goal);
+ if(Number.isInteger(step))p.paidDirection={level:p.level,from:p.pos,pos:step,...(source?{source}:{})};
+ else delete p.paidDirection;
+ return direction;
+}
 function nextClueStep(s,p,goal){
  if(p.level!==goal.level||p.pos===goal.pos)return null;
  const distance=pathDistance(s,p,goal,60,true);
@@ -1015,6 +1158,10 @@ function dragonGateVisible(s,p){return s.dragonPuzzle&&knownTo(s,p,s.dragonPuzzl
 function dragonGateReady(s,p){const d=s.dragonPuzzle;return d&&p.level===d.level&&p.pos===d.pos&&progressDefeated(s.monsters.find(m=>m.level===d.level&&m.type==='boss'))&&!lootGuarded(s,p.level,p.pos);}
 function cacheItems(p){return [magicUser(p)?{kind:'spell',rank:DRAGON_LEVEL+1}:{kind:'weapon',rank:DRAGON_LEVEL+1},{kind:'armor',rank:DRAGON_LEVEL+1},{kind:'shield',rank:DRAGON_LEVEL+1}];}
 function cacheRemaining(s,p){return cacheItems(p).filter(i=>!(s.dragonPuzzle.claimed[p.id]||[]).includes(i.kind));}
+export function nextPassageCredential(s,p){
+ const level=p.level,open=level===FOREST_LEVEL?!!p.ankh&&!!p.forestQuest&&trialsComplete(p):level===0?!!s.hexOpen&&!!p.blade:level===1?portalPosition(s,1)!==null:level===2?portalPosition(s,2)!==null&&(!s.forest||!!s.castleAnkhOpened||!!p.ankh):level===3?portalPosition(s,3)!==null:level===4?portalPosition(s,4)!==null&&courtPassage(s,p):level===5?kingDecision(s,p)==='surrender':false;
+ return passageCredential(level,open,p.passageHistory||[]);
+}
 export function portalPosition(s,level){
   if(level===0)return s.hexOpen?STAIRS:null;
   if(level<0||level>=LEVELS-1)return null;
@@ -1033,7 +1180,7 @@ export function goalGold(s,p){
   return group.reduce((sum,x)=>sum+x.gold+cargoFor(s,x.id).flatMap(n=>n.cargo).filter(i=>i.kind==='relic').reduce((total,i)=>total+(i.qty??1),0),0)>=target;
 }
 export function canEscape(s,p){return p.level===LEVELS-1&&p.pos===EXIT&&!bossAlive(s);}
-function mayClaimSide(s,p,q){return !!q&&q.solved&&!q.claimed&&(q.solver===p.id||allied(s,p.id,q.solver))&&canReceive(p,q.reward);}
+function mayClaimSide(s,p,q){if(!q||!q.solved||q.claimed||!(q.solver===p.id||q.contributors?.includes(p.id)))return false;const copy=structuredClone(p);return receive(copy,q.reward)&&receive(copy,{kind:'turn-token'});}
 function availableTrial(s,p){
  if(p.level>=DRAGON_LEVEL||p.pos!==(p.level===0?p.spawn:STAIRS)||p.equipmentCaches?.[p.level]==='claimed')return null;
  return {...equipmentTrial(s.seed,p.level),solved:p.equipmentCaches?.[p.level]==='solved',reward:{kind:magicUser(p)?'spell':'weapon',rank:p.level+1}};
@@ -1054,12 +1201,37 @@ function matchingChoice(s,p,q,choice){
  if(choice.kind==='rotate-rune')return dragonGateReady(s,q)&&!s.dragonPuzzle.solved;
  return !q.hex.wish&&q.level===0&&q.hex.turns.join()===p.hex.turns.join()&&lockActions(s,q).some(a=>actionId(a)===actionId(choice));
 }
+export function canEnterRemoteQuest(s,p){return !!p&&!p.bot&&!p.jailTurns&&!p.arrestGuard&&!p.dance&&s.dialogueTurn!==p.id&&!lootGuarded(s,p.level,p.pos);}
+// Pure public action annotation. Clients see the required chance check BEFORE choosing;
+// the server still resolves the actual authorized action and its random result.
+export function rollRequirement(s,id,a){
+ const p=s.players.find(x=>x.id===id);if(!p||!a)return null;
+ if(['attack','attack-magic','subdue-enemy','cast-relic','guard-attack','guard-cast-relic'].includes(a.kind))return 'd20 + weapon damage die';
+ if(a.kind==='sneak-guard'||a.kind==='move'&&!p.mask&&p.level>=CASTLE_START&&guardBetween(s,p.level,p.pos,a.to))return 'd20';
+ if(a.kind==='activity-chance-roll')return 'd6';
+ if(a.kind==='activity-chance-coin')return 'coin toss';
+ if(['fish-cast','fish-reel','activity-dart-throw','activity-hunt-follow'].includes(a.kind))return 'chance check';
+ return null;
+}
+export function annotatedLegalActions(s,id){return legalActions(s,id).map(a=>{const roll=rollRequirement(s,id,a);return roll?{...a,rollRequirement:roll}:a;});}
 export function legalActions(s,id){
+ const remote=active(s);if(remote.id===id&&isRemoteQuest(s,remote)){
+  if(s.phase!=='playing'||s.ap!==1||s.dialogueTurn||remote.jailTurns)return [];
+  const target=questByKey(s,questMembership(s,id)),out=[{kind:'end'}];
+  if(!target||!canEnterRemoteQuest(s,remote)||lootGuarded(s,target.q.level,target.q.pos))return out;
+  if(target.type==='activity')out.push(...activityActions(s,remote,{canReceive}));
+  if(target.type==='fish')out.push(...fishActions(s,remote,{canReceive}).filter(a=>!a.kind.startsWith('fish-buy-')));
+  if(target.type==='puzzle'){const q=currentSide(s,remote);out.push(...sideChoices(q));if(mayClaimSide(s,remote,q))out.push({kind:'side-claim'});}
+  return out;
+ }
+
  const actions=individualActions(s,id),p=active(s);
+ if(p.id===id&&actions.length&&s.ap===1&&!p.jailTurns&&!p.arrestGuard&&!p.dance&&magicUser(p)&&p.mana<p.maxMana&&!occupied(s,p.level,p.pos)&&groundManaIndex(s,p)>=0)actions.push({kind:'use-mana-crystal-here'});
  if(p.id===id&&s.phase==='playing'&&s.ap>0&&!s.dialogueTurn&&p.level===LEVELS-1&&(p.pos!==STAIRS||p.crossedGears||s.gearsStopped)){
   actions.push(...courtOptions(s,p));
  }
  if(p.id!==id||p.bot||p.jailTurns||!actions.length)return actions;
+ if(!p.dance&&!s.dialogueTurn)actions.push(...consultOptions(s,p));
  const choices=actions.filter(a=>['turn-lock','open-hex','rotate-rune'].includes(a.kind));
  for(const q of s.players){
   if(q===p)continue;
@@ -1080,7 +1252,7 @@ function individualActions(s,id){
   if(s.phase!=='playing'||active(s).id!==id)return [];
   const p=active(s),role=CLASSES[p.role],a=[{kind:'end'}];
   if(s.ap!==1)return [];
-  if(p.jailTurns>0){if(p.keys>0)a.push({kind:'jail-break'});return a;}
+  if(p.jailTurns>0){if(p.keys>0&&p.custody!=='rack')a.push({kind:'jail-break'});return a;}
   if(p.level===LEVELS-1&&p.pos===STAIRS&&!s.gearsStopped&&!p.crossedGears){
     if(p.jewel)a.push({kind:'jam-gears'});
     a.push({kind:'dash-gears'});
@@ -1089,25 +1261,25 @@ function individualActions(s,id){
   const ring=lockActions(s,p);
   if(p.level===CASTLE_START+1&&p.pos===EXIT&&p.mask){
     if(p.dance)return [{kind:'finish-dance'}];
-    if(!p.danced)dancers.forEach((name,to)=>{if(!s.players.some(q=>q.dance?.partner===to))a.push({kind:'ask-dance',to})});
-    if(p.danced&&portalPosition(s,p.level)===EXIT)a.push({kind:'stairs'});
+    a.push(...courtChoices(s,p));
+    if(courtPassage(s,p)&&portalPosition(s,p.level)===EXIT&&nextPassageCredential(s,p)?.earned)a.push({kind:'stairs'});
     for(const to of neighbors(s,p.level,p.pos))a.push({kind:'move',to});
     return a;
   }
   if(p.level===0&&p.pos===STAIRS){
     if(!p.hex.wish&&!p.bot)allianceActions(s,p,ring);
-    if(p.blade&&!p.hex.wish&&!p.hex.turns.some(Boolean))ring.push({kind:'stairs'});
+    if(p.blade&&!p.hex.wish&&!p.hex.turns.some(Boolean)&&nextPassageCredential(s,p)?.earned)ring.push({kind:'stairs'});
     if(p.gold&&!p.hex.tip&&!p.hex.wish)ring.push({kind:'buy-information',target:s.guards.find(g=>g.level===0).id});
-    return [...a,...ring];
+    return [...a,...ring,...healingActions(s,p)];
   }
-  if(ring.length)return [...a,...ring];
+  if(ring.length)return [...a,...ring,...healingActions(s,p)];
   const arrest=s.guards.find(g=>g.id===p.arrestGuard&&hostileGuard(g));
   const focused=guardEncounterAt(s,p);
   if(arrest)return [...(focused?.phase==='bribe'?[]:[{kind:'guard-attack',target:arrest.id}]),{kind:'submit-jail',target:arrest.id}];
   if(focused){
     const {g,phase}=focused, target=g.id;
     const fight={kind:'guard-attack',target}, withdraw={kind:'guard-withdraw',target};
-    if(phase==='fight')return [fight,...(canRelicCast(p)?[{kind:'guard-cast-relic',target}]:[]),{kind:'submit-jail',target},...restorativeChoices(p).map(a=>({...a,target}))];
+    if(phase==='fight')return [fight,...(canRelicCast(p)?[{kind:'guard-cast-relic',target}]:[]),{kind:'submit-jail',target},...restorativeChoices(p).map(a=>({...a,target})),...healingActions(s,p)];
     const offers=rivalDefender(s,p,g)?[]:guardOffers(p,g);
     if(phase==='bribe')return [...offers,withdraw];
     return [fight,...offers,withdraw,...(p.gold>=INFORMATION_FEE&&speakingInformants(s,p).includes(g)?[{kind:'buy-information',target}]:[])];
@@ -1115,7 +1287,7 @@ function individualActions(s,id){
   const threats=p.mask&&p.level===CASTLE_START+1&&p.pos===EXIT?[]:s.monsters.filter(n=>attackingMonster(s,p,n));
   if(threats.length){
     const responses=threats.flatMap(n=>monsterResponseActions(s,p,n));
-    responses.push(...restorativeChoices(p).map(a=>({...a,target:threats[0].id})));
+    responses.push(...restorativeChoices(p).map(a=>({...a,target:threats[0].id})),...healingActions(s,p));
     // Defensive preparation spends a turn and never disengages a speaking humanoid foe.
     for(const to of passableNeighbors(s,p.level,p.pos))if(!occupied(s,p.level,to)&&!(p.level===FOREST_LEVEL&&s.boards[p.level][to].terrain==='river'&&!p.riverVoyage))responses.push({kind:'move',to});
     if(threats.every(n=>!noBarterMonster(n))){
@@ -1127,7 +1299,11 @@ function individualActions(s,id){
     return responses;
   }
   if(p.level!==FOREST_LEVEL)a.push(...armorActions(s,p));
+  if(p.spareHelmets?.some(rank=>p.race!=='Halfling'||rank<=1))a.push({kind:'equip-spare-helmet'});
+  if(!p.bot&&!tile(s,p).searchedCache&&!lootGuarded(s,p.level,p.pos))a.push({kind:'search-cache'});
+  if(tile(s,p).keyedPassage&&!tile(s,p).keyedPassage.open&&p.keys>0&&!lootGuarded(s,p.level,p.pos))a.push({kind:'unlock-keyed-passage'});
   if(!p.bot&&!lootGuarded(s,p.level,p.pos)){
+   a.push(...fishActions(s,p,{canReceive}),...activityActions(s,p,{canReceive}));
    const side=currentSide(s,p);
    if(side){a.push(...sideChoices(side));if(mayClaimSide(s,p,side))a.push({kind:'side-claim'});}
   }
@@ -1138,6 +1314,8 @@ function individualActions(s,id){
   if(p.level===1&&p.pos===s.dragonPuzzle.pos&&s.dragonPuzzle.solved&&(!p.shield||shieldCondition(p)<13))a.push({kind:'reforge-shield'});
   if(tile(s,p).fireMail&&!p.fireMail)a.push({kind:'take-fire-mail'});
   if(p.keys>0&&coCellmates(s,p).some(n=>n.seer))a.push({kind:'free-seer'});
+  if(!p.bot)a.push(...scryActions(s,p));
+  if(magicUser(p)&&p.mana<p.maxMana&&p.manaCrystals>0)a.push({kind:'use-mana-crystal'});
   if(p.seerStone&&!p.bot)for(const t of s.boards[p.level])if(!t.void&&t.id!==p.pos)a.push({kind:'scry',to:t.id});
   const trial=availableTrial(s,p);
   if(trial&&!p.bot){if(trial.solved){if(canReceive(p,trial.reward))a.push({kind:'trial-claim'});}else trial.choices.forEach((_,to)=>a.push({kind:'trial-answer',to}));}
@@ -1153,7 +1331,7 @@ function individualActions(s,id){
   }
   for(const n of s.monsters.filter(n=>canGuideResource(s,p,n))){
     if(eligibleDeeds(p,n).length)a.push({kind:'ask-magic-reward',target:n.id});
-    for(const give of ['food','flask','mushroom','spell','gem',...(p.sigils||[]).map(symbol=>'sigil:'+symbol)])if(goodieKind(n,peekDrop(p,give))&&!(p.deeds??[]).some(d=>d.key==='goodie:'+n.id+':'+give))a.push({kind:'magic-gift',target:n.id,give});
+    for(const give of magicalOfferKinds(p))if(goodieKind(n,peekDrop(p,give))&&!(p.deeds??[]).some(d=>d.key==='goodie:'+n.id+':'+give))a.push({kind:'magic-gift',target:n.id,give});
     const to=guideRotation(s,p,n);if(to!==null)a.push({kind:'guide-passage',target:n.id,to,dir:1});
   }
   for(const guard of s.guards)if(guard.disposition==='subdued'&&guard.defeatedBy===p.id&&guard.level===p.level&&(guard.a===p.pos||guard.b===p.pos))a.push({kind:'spare-guard',target:guard.id},{kind:'request-guard-loyalty',target:guard.id},{kind:'finish-guard',target:guard.id});
@@ -1168,6 +1346,7 @@ function individualActions(s,id){
   if(p.spareShields?.length)a.push({kind:'equip-spare-shield'});
   for(const merchant of s.merchants)if(sameRoom(merchant,p)&&!occupied(s,p.level,p.pos)){
     a.push({kind:'talk-merchant',target:merchant.id});
+    if(!p.bot&&!merchant.maskSeller)a.push(...marketActions(s,p,merchant,marketDeps(s)));
     if(trustOf(s,merchant.id,p.id)<=2||p.tradedMerchants.includes(merchant.id)||!npcItems(merchant).some(i=>i.kind==='spell'))continue;
     if((p.level===FOREST_LEVEL?currencyMushrooms(p):p.gold)>=merchantPrice(merchant)&&canReceive(p,{kind:'spell',rank:merchant.rank}))a.push({kind:'buy-spell',target:merchant.id});
     if(p.spareWeapons.length&&p.spareWeapons[0]>=Math.max(1,merchant.rank-1)&&canReceive({...p,spareWeapons:p.spareWeapons.slice(1)},{kind:'spell',rank:merchant.rank}))a.push({kind:'trade-spell',target:merchant.id});
@@ -1188,27 +1367,27 @@ function individualActions(s,id){
       }
       for(const q of s.players)if(q.id!==id&&allied(s,id,q.id)&&sameRoom(q,p)&&!q.jailTurns&&!q.arrestGuard&&canReceive(q,loot.item))
         a.push({kind:'give-room-item',target:loot.key,give:q.id});
-      for(const n of allNpc(s))if(hiredTo(n,id)&&sharingRoom(n,p)&&n.hp>0&&!n.departure&&(!n.cargoOwner||n.cargoOwner===id)&&
+      for(const n of allNpc(s))if(hiredTo(n,id)&&(n.courierCredit||0)>0&&sharingRoom(n,p)&&n.hp>0&&!n.departure&&(!n.cargoOwner||n.cargoOwner===id)&&
         trustOf(s,n.id,p.id)>2&&!occupied(s,p.level,p.pos)&&courierCanCarry({...n,cargo:n.cargo??[]},loot.item))
         a.push({kind:'cargo-room-item',target:loot.key,give:n.id});
     }
     if(current.bags.some(b=>canReceive(p,{kind:'bag',capacity:b.capacity})))a.push({kind:'collect-bag'});
-    if(current.food||current.stash.some(x=>x.kind==='food'))a.push({kind:'eat-here'});
-    if(current.flask||current.stash.some(x=>x.kind==='flask'))a.push({kind:'drink-here'});
-    if(current.stash.some(x=>x.kind==='mushroom'))a.push({kind:'eat-mushroom-here'});
+    if(current.food||current.stash.some(x=>x.kind==='food'&&eligibleReward(p,x)))a.push({kind:'eat-here'});
+    if(current.flask||current.stash.some(x=>x.kind==='flask'&&eligibleReward(p,x)))a.push({kind:'drink-here'});
+    if(current.stash.some(x=>x.kind==='mushroom'&&eligibleReward(p,x)))a.push({kind:'eat-mushroom-here'});
   }
   for(const kind of [...dropKinds,'small-bag','large-bag'])if(peekDrop(p,kind))a.push({kind:'drop-'+kind});
   for(const npc of allNpc(s))if(hiredTo(npc,id)&&sharingRoom(npc,p)&&npc.hp>0&&!npc.departure){
     npc.cargo??=[];
 
-    for(const kind of TRADE_KINDS){const item=peekDrop(p,kind);if(npc.cargoOwner&&npc.cargoOwner!==id)continue;if(trustOf(s,npc.id,p.id)>2&&item&&courierCanCarry(npc,item))a.push({kind:'cargo-'+kind,target:npc.id});}
+    for(const kind of TRADE_KINDS){const item=peekDrop(p,kind);if(npc.cargoOwner&&npc.cargoOwner!==id)continue;if((npc.courierCredit||0)>0&&trustOf(s,npc.id,p.id)>2&&item&&courierCanCarry(npc,item))a.push({kind:'cargo-'+kind,target:npc.id});}
     if(npc.cargo.length&&(!npc.cargoOwner||npc.cargoOwner===id)&&canReceive(p,npc.cargo[0]))a.push({kind:'cargo-request',target:npc.id});
     if(p.gold>=1&&trustOf(s,npc.id,p.id)>2&&npc.supplies>0&&canReceive(p,{kind:'food'})&&!occupied(s,p.level,p.pos))a.push({kind:'hire-courier-food',target:npc.id});
   }
   if(!p.bot&&canPayCourier(p)){for(const n of courierCandidates(s,p))a.push({kind:'hire-courier',target:n.id});for(const n of allNpc(s).filter(n=>hiredTo(n,id)&&sharingRoom(n,p)&&n.hp>0&&!n.departure))if((n.courierCredit||0)<=9)a.push({kind:'renew-courier',target:n.id});}
   for(const n of allNpc(s).filter(n=>hiredTo(n,id)&&sharingRoom(n,p)&&n.hp>0))a.push({kind:'dismiss-courier',target:n.id});
-  for(const n of allNpc(s).filter(n=>!hiredTo(n,id)&&n.cargoOwner===id&&sharingRoom(n,p)&&n.hp>0))if(n.cargo?.length&&canReceive(p,n.cargo[0]))a.push({kind:'cargo-request',target:n.id});
-  for(const n of s.prisoners)if(n.status==='free'&&sameRoom(n,p)&&!occupied(s,p.level,p.pos)){a.push({kind:'talk-prisoner',target:n.id});if(n.releaseUntil>=s.round)a.push({kind:'release-cellmate',target:n.id});}
+  for(const n of allNpc(s).filter(n=>!hiredTo(n,id)&&!n.protestCargo&&n.cargoOwner===id&&sharingRoom(n,p)&&n.hp>0))if(n.cargo?.length&&canReceive(p,n.cargo[0]))a.push({kind:'cargo-request',target:n.id});
+  for(const n of s.prisoners)if(n.status==='free'&&sameRoom(n,p)&&!occupied(s,p.level,p.pos)){a.push({kind:courtResident(n)?'talk-court-resident':'talk-prisoner',target:n.id});if(noble(n)&&!n.politicalAlly)a.push({kind:'enlist-noble',target:n.id});if(n.releaseUntil>=s.round)a.push({kind:'release-cellmate',target:n.id});}
   for(const npc of s.prisoners)if(npc.status==='free'&&npc.role==='guide'&&sameRoom(npc,p)&&p.gold>=1&&!occupied(s,p.level,p.pos)&&s.round-npc.lastClueRound>=1)a.push({kind:'hire-guide',target:npc.id});
   if(current.prisoner&&!occupied(s,p.level,p.pos)){
     a.push({kind:'talk-prisoner',target:current.prisoner});
@@ -1226,6 +1405,7 @@ function individualActions(s,id){
   }
   for(const m of s.monsters)if(m.disposition==='subdued'&&m.subduedBy===p.id&&reachable(s,p,m,role.range)){a.push({kind:'spare',target:m.id});if(isGuardActor(m)&&!m.miniBoss)a.push({kind:'request-loyalty',target:m.id});if(!isImmortal(m))a.push({kind:'finish',target:m.id});}
   if(!p.bot){
+    a.push(...companyOptions(s,p));
     for(const n of relationshipNPCs(s,p)){
       if(n.mercyTo===p.id&&pledgedTo(n,p.id)&&!n.departure){if(s.monsters.includes(n))a.push({kind:'mercy-release',target:n.id});if(!noBarterMonster(n))a.push({kind:'mercy-clue',target:n.id});}
       if(!n.departure){a.push({kind:'npc-sever',target:n.id});if(n.betrayal===p.id)a.push({kind:'npc-fight',target:n.id});}
@@ -1241,14 +1421,14 @@ function individualActions(s,id){
     if(offer&&validNpcOffer(s,p,offer)){
       a.push({kind:'npc-trade-decline',target:offer.target});
       if(exchangeNpc(s,p,offer,false))a.push({kind:'npc-trade-accept',target:offer.target});
-    }else for(const n of tradeNpcCandidates(s,p))for(const give of TRADE_KINDS)if((p.level!==FOREST_LEVEL||give!=='relic')&&peekDrop(p,give))a.push({kind:'npc-trade-request',target:n.id,give});
+    }else for(const n of tradeNpcCandidates(s,p))for(const give of isMagical(n)?magicalOfferKinds(p):TRADE_KINDS)if(isMagical(n)?goodieKind(n,peekDrop(p,give)):(p.level!==FOREST_LEVEL||give!=='relic'||merchantCourier(n))&&peekDrop(p,give))a.push({kind:'npc-trade-request',target:n.id,give});
   }
   const sealed=sealedObstacle(s,p.level,p.pos);
   const gateTrial=currentTrial(s,p);
   if(!sealed)for(const to of neighbors(s,p.level,p.pos)){
     if(gateTrial&&!p.forestTrials[gateTrial.id].done&&to!==p.forestEntry)continue;
     if(lockedSigil(s,p.level,to)){const symbol=s.boards[p.level][to].sigilSeal.symbol;if((p.sigils||[]).includes(symbol))a.push({kind:'unlock-sigil',to,give:symbol});continue;}
-    if(s.boards[p.level][to].grandChamber==='Masquerade Ball'&&!p.mask)continue;
+    if(s.boards[p.level][to].grandChamber==='Masquerade Ball'&&!p.mask){if(!p.bot)a.push({kind:'attempt-unmasked-ball',to});continue;}
     const guard=guardBetween(s,p.level,p.pos,to);
     if(guard&&p.race==='Halfling'&&!p.guardWithdrawn?.[guard.id]){a.push({kind:'sneak-guard',target:guard.id,to});continue;}
     if(!guard||p.level>=CASTLE_START&&p.level<LEVELS-1&&(p.mask||(s.round+p.pos+to)%2===0)){
@@ -1271,9 +1451,6 @@ function individualActions(s,id){
   }
   allianceActions(s,p,a);
   for(const other of s.players)if(other.id!==id&&sameRoom(p,other)&&!other.jailTurns&&!other.arrestGuard){
-    const request=s.disclosureRequests.find(x=>x.from===other.id&&x.to===id);
-    if(request)a.push({kind:'player-disclose-share',target:other.id},{kind:'player-disclose-decline',target:other.id});
-    else if(!p.bot&&!s.disclosureRequests.some(x=>x.from===id&&x.to===other.id))a.push({kind:'player-disclose-request',target:other.id});
     const incoming=s.tradeOffers.find(x=>x.from===other.id&&x.to===id&&tradeValid(s,x));
     const sent=s.tradeOffers.find(x=>x.from===id&&x.to===other.id&&tradeValid(s,x));
     if(incoming){a.push({kind:'player-trade-decline',target:other.id});if(tradeExchange(s,incoming))a.push({kind:'player-trade-accept',target:other.id});}
@@ -1297,37 +1474,24 @@ function individualActions(s,id){
   for(const m of s.monsters)if(goblinParley(m)&&hostileGuard(m)&&sameRoom(p,m)){if(p.gold>0)a.push({kind:'pacify-monster',target:m.id,give:'relic'});if(p.food>0)a.push({kind:'pacify-monster',target:m.id,give:'food'});}
   for(const m of s.monsters)if(m.species==='crocodile'&&m.hp>0&&hostileGuard(m)&&sameRoom(p,m)&&p.food>0)a.push({kind:'feed-crocodile',target:m.id});
   if(!p.bot)for(const m of s.monsters)if(isMagical(m)&&m.id!=='fairy-queen'&&m.hp>0&&sameRoom(m,p))a.push({kind:'attack-magic',target:m.id});
-  if(p.role==='healer'&&(p.mana??12)>0)for(const other of s.players){
-    if(other.hp<other.maxHp&&reachable(s,p,other,1))a.push({kind:'heal',target:other.id});
-  }
-  if(dragonGateReady(s,p)){if(!s.dragonPuzzle.solved)for(let i=0;i<3;i++)a.push({kind:'rotate-rune',to:i,dir:1});else if(!s.dragonPuzzle.questSigilHolder||cacheRemaining(s,p).some(i=>canReceive(p,i)))a.push({kind:'claim-dragon-cache'});}
-  if(p.level===FOREST_LEVEL&&s.forest){a.push(...trialActions(s,p));if(p.pos===s.forest.queen&&!p.ankh)a.push({kind:'talk-queen',target:'fairy-queen'});if(p.ankh&&p.pos===s.forest.gate)a.push({kind:'stairs'});}
-  if(p.level<LEVELS-1&&portalPosition(s,p.level)===p.pos)a.push({kind:'stairs'});if(p.pos===STAIRS&&p.level>1&&(p.level===DRAGON_LEVEL||portalPosition(s,p.level)!==null)&&portalPosition(s,p.level-1)!==null)a.push({kind:'ascend'});
+  a.push(...healingActions(s,p));
+  if(dragonGateReady(s,p)){if(!s.dragonPuzzle.solved)for(let i=0;i<3;i++)a.push({kind:'rotate-rune',to:i,dir:1});else if(!s.dragonPuzzle.questSigilHolder&&(!s.dragonPuzzle.contributors?.length||s.dragonPuzzle.contributors.includes(p.id))||cacheRemaining(s,p).some(i=>canReceive(p,i)))a.push({kind:'claim-dragon-cache'});}
+  if(p.level===FOREST_LEVEL&&s.forest){a.push(...trialActions(s,p));if(p.pos===s.forest.queen&&!p.ankh)a.push({kind:'talk-queen',target:'fairy-queen'});if(p.ankh&&p.pos===s.forest.gate&&nextPassageCredential(s,p)?.earned)a.push({kind:'stairs'});}
+  if(p.level<LEVELS-1&&portalPosition(s,p.level)===p.pos&&nextPassageCredential(s,p)?.earned)a.push({kind:'stairs'});if(p.pos===STAIRS&&p.level>1&&(p.level===DRAGON_LEVEL||portalPosition(s,p.level)!==null)&&portalPosition(s,p.level-1)!==null)a.push({kind:'ascend'});
   const king=s.monsters.find(m=>m.id==='boss');
+  if(king&&sameRoom(p,king)&&kingDecision(s,p)==='hold')a.push({kind:'petition-crown',target:king.id});
   return a;
 }
 export function actionId(a){return [a.kind,a.to??'',a.dir??'',a.target??'',a.give??'',a.want??''].join(':');}
-function lootItems(t){
+function lootItems(t,p=null){
+  const gear=item=>p?chestEquipment(t,p,item):item;
   return [...(t.gold?[{kind:'relic',qty:1}]:[]),
-    ...(t.weapon?[{kind:'weapon',rank:t.weapon}]:[]),...(t.spell?[{kind:'spell',rank:t.spell}]:[]),
-    ...(t.armor?[{kind:'armor',rank:t.armor}]:[]),...(t.food?[{kind:'food'}]:[]),
-    ...(t.flask?[{kind:'flask',contents:t.flask}]:[]),...(t.key?[{kind:'key'}]:[]),...t.stash];
+    ...(t.weapon?[gear({kind:'weapon',rank:t.weapon})]:[]),...(t.spell?[gear({kind:'spell',rank:t.spell})]:[]),
+    ...(t.armor?[gear({kind:'armor',rank:t.armor})]:[]),...(t.food?[{kind:'food'}]:[]),
+    ...(t.flask?[{kind:'flask',contents:t.flask}]:[]),...(t.key?[{kind:'key'}]:[]),...t.stash.filter(item=>!p||eligibleReward(p,item))];
 }
-function ordinaryChest(t){return !!(t.gold||t.weapon||t.spell||t.armor||t.key||t.bags?.length||t.stash?.length);}
-function chestParty(s,p){return allianceMembers(s,p.id).filter(q=>sameRoom(q,p));}
-function chestCount(s,p,t,level){const extras=t.alliedChests?.filter(c=>c.items.length).length??(ordinaryChest(t)&&level===p.level&&t.id===p.pos?Math.max(0,chestParty(s,p).length-1):0);return Number(ordinaryChest(t))+extras;}
-function prepareAllianceChests(s,p,t){
-  if(t.alliedChests||!ordinaryChest(t))return;
-  const members=chestParty(s,p).filter(q=>q.id!==p.id);
-  if(!members.length)return;
-  t.alliedChests=members.map(q=>{
-    const random=rng(npcRoll(s.seed,'chest:'+p.level+':'+p.pos+':'+q.id));
-    const kinds=[{kind:'relic',qty:1+Math.floor(random()*2)},{kind:'food',quality:random()<.35?'fine':'plain'},{kind:'flask',contents:random()<.20?'poison':'water'},{kind:magicUser(q)?'spell':'weapon',rank:1+p.level},{kind:'shield',rank:1+p.level},{kind:'bag',capacity:6+6*Math.floor(random()*2)},{kind:'key'}];
-    const items=[kinds.splice(Math.floor(random()*kinds.length),1)[0],kinds.splice(Math.floor(random()*kinds.length),1)[0]];
-    return {owner:q.id,items};
-  });
-  log(s,'The alliance discovered '+(members.length+1)+' treasure chests. Each adventurer has a separate roll of loot.');
-}
+function ordinaryChest(t,p){return !!(t.gold||t.weapon||t.spell||t.armor||t.key||t.bags?.length||t.stash?.some(item=>p?eligibleReward(p,item):!item.rewardOwners));}
+function chestCount(s,p,t,level){return Number(t.stash?.some(item=>item.rewardOwners&&eligibleReward(p,item)))+(t.alliedChests?.filter(c=>c.owner===p.id&&c.items.length).length??0);}
 function ownedChest(t,p){return t.alliedChests?.find(c=>c.owner===p.id&&c.items.length);}
 function canCollectRoom(p,t){const chest=ownedChest(t,p);return chest?chest.items.some(i=>canReceive(p,i)):hasReceivableLoot(p,t);}
 // Each key names an exact source within the current authoritative room/revision.
@@ -1345,16 +1509,17 @@ function lootChoices(s,p,t){
  }
  if(t.gold)add('field-gold',{kind:'relic',qty:1},'relic',t.gold);
  for(const [field,item] of [['weapon',{kind:'weapon',rank:t.weapon}],['spell',{kind:'spell',rank:t.spell}],['armor',{kind:'armor',rank:t.armor}],
-   ['food',{kind:'food'}],['flask',{kind:'flask',contents:t.flask}],['key',{kind:'key'}]])if(t[field])add('field-'+field,item);
- t.stash.forEach((item,index)=>add('stash-'+index,item));
+   ['food',{kind:'food'}],['flask',{kind:'flask',contents:t.flask}],['key',{kind:'key'}]])if(t[field])add('field-'+field,chestEquipment(t,p,item));
+ t.stash.forEach((item,index)=>{if(eligibleReward(p,item))add('stash-'+index,item);});
  t.bags.forEach((bag,index)=>add('bag-'+index,{kind:'bag',capacity:bag.capacity}));
  return list;
 }
 function takeRoomLoot(s,p,key){
- const t=tile(s,p);prepareAllianceChests(s,p,t);
+ const t=tile(s,p);
  const chosen=lootChoices(s,p,t).find(x=>x.key===key);
  if(!chosen||p.jailTurns||lootGuarded(s,p.level,p.pos))throw new Error('That selected item is not accessible right now.');
  const [source,slot]=key.split('-');
+ if(source==='field'||source==='stash'&&!t.stash[Number(slot)]?.groundStash||source==='bag')sealChestProfile(t,p);
  if(source==='field'){
   if(slot==='gold')t.gold--;
   else t[slot]=slot==='flask'?null:['weapon','spell','armor'].includes(slot)?0:false;
@@ -1365,7 +1530,7 @@ function takeRoomLoot(s,p,key){
   else pool.splice(index,1);
   if(source==='bag'||chosen.item.kind==='bag')for(const item of entry.contents||[])t.stash.push(item);
  }
- return {...chosen,fromChest:source==='private'||source==='field'&&['gold','weapon','spell','armor','key'].includes(slot),privateLoot:source==='private'};
+ return {...chosen,fromChest:source==='private'||!!chosen.item.rewardOwners,privateLoot:source==='private'||!!chosen.item.rewardOwners};
 }
 function grabLoot(s,p,key){
  const chosen=lootChoices(s,p,tile(s,p)).find(x=>x.key===key);
@@ -1409,8 +1574,10 @@ function roomItemAction(s,p,a){
    else{restore(p,3,6,8);log(s,p.name+' drank fresh water and recovered health, strength and energy.');}
  }
 }
-function soundCue(s,p,cue,privateCue=false){(s.sounds??=[]).push({cue,at:s.revision,actor:p.id,level:p.level,pos:p.pos,privateCue});}
-export function noteAcquisition(s,p,item,fromChest=false,privateLoot=false){
+function soundCue(s,p,cue,privateCue=false){(s.sounds??=[]).push({cue,at:s.revision,actor:p.id,level:p.level,pos:p.pos,privateCue:privateCue||['loot','chest','magic'].includes(cue)});}
+export function noteAcquisition(s,p,item,fromChest=false,privateLoot=true){
+ privateLoot=true;
+ if(!(s.sounds||[]).some(e=>e.actor===p.id&&e.cue==='loot'))soundCue(s,p,'loot',privateLoot);
  const seen=p.acquiredKinds??=[];
  if(seen.includes(item.kind))return;
  seen.push(item.kind);
@@ -1419,17 +1586,17 @@ export function noteAcquisition(s,p,item,fromChest=false,privateLoot=false){
 }
 function pickupSnapshot(p){
  return {relic:p.gold,weapon:p.spareWeapons.length+Number(p.weapon>0),spell:p.spareSpells.length+Number(p.spell>0),
-  armor:p.spareArmor.length+Number(p.armor>0),shield:(p.spareShields?.length||0)+Number(p.shield>0),
-  food:p.food,ale:p.ale||0,sigil:p.sigils?.length||0,'turn-token':p.turnTokens||0,flask:p.flasks.length,key:p.keys,torch:(p.torches?.length||0)+Number(!!p.activeTorch),
-  flint:p.flint||0,mushroom:p.mushrooms?.length||0,bag:p.bags.length};
+  armor:p.spareArmor.length+Number(p.armor>0),helmet:(p.spareHelmets?.length||0)+Number(p.helmet>0),shield:(p.spareShields?.length||0)+Number(p.shield>0),
+  food:p.food,ale:p.ale||0,sigil:p.sigils?.length||0,'turn-token':p.turnTokens||0,'scry-relic':p.scryRelics||0,'mana-crystal':p.manaCrystals||0,flask:p.flasks.length,key:p.keys,torch:(p.torches?.length||0)+Number(!!p.activeTorch),
+  flint:p.flint||0,mushroom:p.mushrooms?.length||0,bag:p.bags.length,'fishing-rod':p.fishingRods||0,'fishing-bait':p.fishingBait||0};
 }
 function capturePickup(s,p,fromChest,privateLoot,perform){
  const before=pickupSnapshot(p);perform();const after=pickupSnapshot(p);
  if(fromChest&&Object.entries(after).some(([kind,count])=>count>before[kind]))soundCue(s,p,'chest',privateLoot);
  for(const [kind,count] of Object.entries(after))if(count>before[kind])noteAcquisition(s,p,{kind},fromChest,privateLoot);
 }
-function hasReceivableLoot(p,t){return lootItems(t).some(item=>canReceive(p,item));}
-function itemLabel(item){if(item.kind==='armor')return armorNames[item.rank];return item.kind==='turn-token'?'a turn token':item.kind==='sigil'?((item.symbol||'Forest')+' sigil'):item.kind==='gem'?'a forest gem':item.kind==='mushroom'?(item.known&&item.contents==='common'?'a common mushroom':'an unidentified enchanted mushroom'):item.kind==='food'&&item.quality==='fine'?'fine rations':item.kind==='flask'?'an unidentified flask':item.kind==='bag'?(item.capacity?(bagSize(item.capacity)===12?'a large bag (12 slots)':'a small bag (6 slots)'):'a bag'):item.rank?'rank '+item.rank+' '+item.kind:item.kind;}
+function hasReceivableLoot(p,t){return lootItems(t,p).some(item=>(!p.bot||!['fishing-rod','fishing-bait','scry-relic'].includes(item.kind)&&(magicUser(p)||item.kind!=='mana-crystal'))&&canReceive(p,item));}
+function itemLabel(item){if(item.kind==='helmet')return 'a protective helmet';if(item.kind==='mana-crystal')return 'a mana crystal';if(item.kind==='scry-relic')return 'a one-use scry relic';if(item.kind==='fishing-rod')return 'a fishing rod';if(item.kind==='fishing-bait')return 'fishing bait';if(item.kind==='armor')return armorNames[item.rank];return item.kind==='turn-token'?'a turn token':item.kind==='sigil'?((item.symbol||'Forest')+' sigil'):item.kind==='gem'?'a forest gem':item.kind==='mushroom'?(item.known&&item.contents==='common'?'a common mushroom':'an unidentified enchanted mushroom'):item.kind==='food'&&item.quality==='fine'?'fine rations':item.kind==='flask'?'an unidentified flask':item.kind==='bag'?(item.capacity?(bagSize(item.capacity)===12?'a large bag (12 slots)':'a small bag (6 slots)'):'a bag'):item.rank?'rank '+item.rank+' '+item.kind:item.kind;}
 function openBag(s,p,t,bag){
   if(!receive(p,{kind:'bag',capacity:bag.capacity}))return false;
   log(s,p.name+' collected '+itemLabel({kind:'bag',capacity:bag.capacity})+'.');
@@ -1438,7 +1605,6 @@ function openBag(s,p,t,bag){
 }
 export function pickup(s,p){
   const t=tile(s,p);if(p.jailTurns||lootGuarded(s,p.level,p.pos))return;
-  prepareAllianceChests(s,p,t);
   const chest=ownedChest(t,p);
   if(chest){
     const remaining=[];
@@ -1447,6 +1613,7 @@ export function pickup(s,p){
     if(remaining.length)log(s,'Some chest loot remains: insufficient strength or bag space.');
     return;
   }
+  if(ordinaryChest(t,p))sealChestProfile(t,p);
   t.bags=t.bags.filter(b=>{
     const load=inventoryStats(p);
     if(load.slots>=load.slotLimit-2||!p.bags.length){if(openBag(s,p,t,b))return false;}
@@ -1456,13 +1623,18 @@ export function pickup(s,p){
   let recovered=0;
   while(t.gold&&receive(p,{kind:'relic',qty:1})){t.gold--;recovered++;}
   if(recovered)log(s,p.name+' recovered '+recovered+' relic(s).');
-  if(t.weapon&&collectWeapon(s,p,t.weapon))t.weapon=0;
-  if(t.spell&&collectSpell(s,p,t.spell))t.spell=0;
+  for(const field of ['weapon','spell']){
+    if(!t[field])continue;
+    const item=chestEquipment(t,p,{kind:field,rank:t[field]});
+    if(item.kind==='weapon'?collectWeapon(s,p,item.rank):collectSpell(s,p,item.rank))t[field]=0;
+  }
   for(const [field,item] of [['armor',{kind:'armor',rank:t.armor}],['food',{kind:'food'}],['flask',{kind:'flask',contents:t.flask}],['key',{kind:'key'}]]){
-    if(t[field]&&receive(p,item)){t[field]=field==='armor'?0:field==='flask'?null:false;log(s,p.name+' collected '+itemLabel(item)+'.');}
+    if(t[field]&&receive(p,chestEquipment(t,p,item))){t[field]=field==='armor'?0:field==='flask'?null:false;log(s,p.name+' collected '+itemLabel(chestEquipment(t,p,item))+'.');}
   }
   const remains=[];
   for(const item of t.stash){
+    if(!eligibleReward(p,item)){remains.push(item);continue;}
+    if(p.bot&&(['fishing-rod','fishing-bait','scry-relic'].includes(item.kind)||!magicUser(p)&&item.kind==='mana-crystal')){remains.push(item);continue;}
     if(item.kind==='bag'){if(!openBag(s,p,t,item))remains.push(item);}
     else if(receive(p,item))log(s,p.name+' collected '+itemLabel(item)+'.');
     else remains.push(item);
@@ -1520,11 +1692,11 @@ function takeNpcItem(n,kind){
 }
 function npcPay(n,qty){if(n?.inventory)n.inventory.wallet+=qty;}
 function allNpc(s){return [...s.monsters,...s.guards,...s.prisoners,...s.merchants];}
-function cargoFor(s,id){return allNpc(s).filter(n=>n.cargo?.length&&(n.cargoOwner===id||!n.cargoOwner&&(n.courierFor===id||n.loyalty===id))&&n.disposition!=='killed'&&n.status!=='lost');}
+function cargoFor(s,id){const p=s.players.find(x=>x.id===id);return allNpc(s).filter(n=>p&&sharingRoom(n,p)&&n.cargo?.length&&(n.cargoOwner===id||!n.cargoOwner&&(n.courierFor===id||n.loyalty===id))&&n.disposition!=='killed'&&n.status!=='lost');}
 function sharingRoom(n,p){return n.level===p.level&&(n.pos===p.pos||n.a===p.pos||n.b===p.pos);}
 function hiredTo(n,id){return n.courierFor===id;}
 function tradeNpcCandidates(s,p){
- return [...s.monsters.filter(n=>!isMagical(n)&&!noBarterMonster(n)&&((n.disposition==='subdued'&&n.subduedBy===p.id)||n.disposition==='allied'||n.disposition==='friendly')&&sameRoom(n,p)),
+ return [...s.monsters.filter(n=>isMagical(n)&&canGuideResource(s,p,n)&&n.disposition==='friendly'),...s.monsters.filter(n=>!isMagical(n)&&!noBarterMonster(n)&&((n.disposition==='subdued'&&n.subduedBy===p.id)||n.disposition==='allied'||n.disposition==='friendly')&&sameRoom(n,p)),
  ...s.guards.filter(n=>['subdued','allied','bribed'].includes(n.disposition)&&n.level===p.level&&(n.a===p.pos||n.b===p.pos)),
  ...s.prisoners.filter(n=>n.status!=='lost'&&!n.jailCell&&n.role!=='hostile'&&sameRoom(n,p)),
  ...s.merchants.filter(n=>sameRoom(n,p))].filter(n=>n.inventory);
@@ -1551,6 +1723,7 @@ function addNpcGood(n,item){
  if(!bag)return false;
  bag.contents.push(item);return true;
 }
+function marketDeps(s){return {forest:FOREST_LEVEL,sameRoom,occupied,trustOf:(n,p)=>trustOf(s,n.id,p.id),peekDrop,removeItem,canReceive,receive,addNpcGood,removeNpcGood,payMushrooms,currencyMushrooms,npcPay,fromGiver,log:(text)=>log(s,text),trustGain:(n,p)=>trustChange(s,n.id,p.id,1,'Completed market trade'),acquired:(p,item)=>noteAcquisition(s,p,item,true,true)};}
 function validNpcOffer(s,p,o){
  const n=tradeNpcCandidates(s,p).find(n=>n.id===o.target);
  return !!n&&sameGood(peekDrop(p,o.give),o.payment)&&npcGoods(n).some(x=>sameGood(x,o.item));
@@ -1571,8 +1744,9 @@ function npcTrade(s,p,a){
  const n=tradeNpcCandidates(s,p).find(n=>n.id===a.target),payment=peekDrop(p,a.give),trust=trustOf(s,n.id,p.id);
  // A low-trust subdued character may choose a useful transaction, but may also refuse.
  const chance=reluctance(n);
- if(chance>=Math.min(95,25+7*trust+(n.species==='fairy'?12:n.species==='gnome'?-8:0))||n.temperament==='hostile'){log(s,(n.name||'Guard')+' refused to barter.');return;}
- const goods=npcGoods(n).filter(x=>(x.kind!=='relic'||payment.kind!=='relic')&&itemValue(x)<=itemValue(payment)+Math.floor(trust/5));
+ if(isMagical(n)?!acceptsGoodie(n,reputationTrust(p,n,trust),payment):chance>=Math.min(95,25+7*trust+(n.species==='fairy'?12:n.species==='gnome'?-8:0))||n.temperament==='hostile'){log(s,(n.name||'Guard')+' refused to barter.');return;}
+ const goods=npcGoods(n).filter(x=>(x.kind!=='relic'||payment.kind!=='relic')&&itemValue(x)<=itemValue(payment)+Math.floor(trust/5)+(merchantCourier(n)?payment.kind==='relic'?1:-1:0)&&(!isMagical(n)||(x.kind==='relic'||goodieKind(n,x))&&!sameGood(payment,x)));
+ if(isMagical(n))goods.sort((a,b)=>magicalValue(n,a)-magicalValue(n,b)||a.kind.localeCompare(b.kind));
  for(const item of goods){
   const offer={target:n.id,give:a.give,payment,item};
   if(exchangeNpc(s,p,offer,false)){p.npcOffer=offer;log(s,(n.name||'Guard')+' offers '+itemLabel(item)+' for '+itemLabel(payment)+'.');return;}
@@ -1603,12 +1777,12 @@ function dropLoot(s,enemy){
  const inv=enemy.inventory??enemyInventory(s.seed,enemy)
  const supplies=[...inv.bags.flatMap(b=>b.contents),...(enemy.cargo||[])].filter(i=>provisions.has(i.kind))
  if(inv.wallet)supplies.push({kind:'relic',qty:inv.wallet})
- t.stash.push(...supplies)
+ t.stash.push(...earnedItems(enemy,active(s),supplies))
  enemy.cargo=[];enemy.courierFor=null;enemy.inventory={bags:[],wallet:0}
  if(supplies.length)log(s,'Supplies remain in the room.')
 }
 function willingCompanion(s,n,p){
- return n.hp>0&&!n.departure&&n.betrayal!==p.id&&pledgedTo(n,p.id)&&trustOf(s,n.id,p.id)>=3&&
+ return n.hp>0&&!n.departure&&n.betrayal!==p.id&&pledgedTo(n,p.id)&&activeContract(n,p,trustOf(s,n.id,p.id))&&
  (n.status==='free'&&n.role!=='hostile'||n.disposition==='allied');
 }
 function travelParty(s,p,level,pos){
@@ -1617,16 +1791,18 @@ function travelParty(s,p,level,pos){
   if(s.boards[level][pos].grandChamber==='Masquerade Ball')log(s,p.name+' blended into the masquerade unnoticed.');
   delete p.npcOffer;
   for(const n of s.monsters.filter(m=>m.defensiveAgainst?.includes(p.id)&&sameRoom(m,p)))n.defensiveAgainst=n.defensiveAgainst.filter(id=>id!==p.id);
-  const companions=[...s.monsters,...s.prisoners,...s.guards].filter(n=>courierEligible(n)&&sharingRoom(n,p)&&willingCompanion(s,n,p)&&!n.courierRetired&&!n.courierFor&&n.role!=='courier'&&!s.guards.includes(n));
+  const companions=[...s.monsters,...s.prisoners,...s.guards].filter(n=>companyEligible(n)&&sharingRoom(n,p)&&willingCompanion(s,n,p)&&!n.courierRetired&&!n.courierFor&&n.role!=='courier');
   const courier=allNpc(s).find(n=>hiredTo(n,p.id)&&sharingRoom(n,p)&&n.hp>0&&!n.departure);
   const actualStep=level===p.level&&pos!==p.pos;
 
-  if(p.paidDirection&&(p.paidDirection.level!==level||p.paidDirection.pos===pos))delete p.paidDirection;
+  if(p.paidDirection&&(p.paidDirection.level!==level||p.pos!==pos))delete p.paidDirection;
   const from={level:p.level,pos:p.pos},expected=p.followPath?.[0];
   const matching=expected&&expected.level===level&&expected.pos===pos;
   if(expected&&!matching){
-    const member=allianceMembers(s,p.id).find(q=>q.id!==p.id);
-    if(member)allianceAction(s,p.id,{kind:'leave',target:member.id});
+    // An ally can deliberately scout a separate branch without ending the relationship.
+    // Private maps become shared again only upon meeting in the same chamber.
+    p.followPath=[];for(const ally of allianceMembers(s,p.id))if(ally.id!==p.id&&ally.followPath)ally.followPath=ally.followPath.filter(step=>step.leader!==p.id);
+    log(s,p.name+' took a separate exploration route. Meet the party again to share maps.');
   }else if(matching)p.followPath.shift();
   const followers=allianceMembers(s,p.id).filter(q=>q.id!==p.id&&!q.jailTurns&&!q.arrestGuard);
   for(const q of followers){
@@ -1638,13 +1814,13 @@ function travelParty(s,p,level,pos){
   exert(p);p.level=level;p.pos=pos;if(level!==FOREST_LEVEL||s.boards[level][pos].terrain!=='river')p.riverVoyage=false;reawaken(s,p);discover(s,p);triggerTrap(s,p);
   if(courier&&p.level===level&&p.pos===pos&&!p.jailTurns){if((courier.courierCredit||0)>0){courier.level=level;courier.pos=pos;if(s.guards.includes(courier)){courier.a=pos;courier.b=pos;}if(actualStep&&--courier.courierCredit===0)log(s,(courier.name||'Courier')+' completed the prepaid journey. Renew before the next move.');}else stopCourier(s,courier,p,'stayed behind because the travel credit expired.');}
   // Companions may follow a normal journey; they are not combatants or teleporting slaves.
-  if(p.level===level&&p.pos===pos&&!p.jailTurns)for(const n of companions){if(n.habitat&&(n.habitat.level!==level||!withinHabitat(n,pos))){log(s,n.name+' stayed in its habitat.');continue;}if(n.species==='fairy'&&fairyWaterDistance(s,level,pos)>1&&(n.waterReserve??0)<2){log(s,n.name+' needs water and stopped following.');continue;}n.level=level;n.pos=pos;}
+  if(p.level===level&&p.pos===pos&&!p.jailTurns)for(const n of companions){if(n.habitat&&(n.habitat.level!==level||!withinHabitat(n,pos))){log(s,n.name+' stayed in its habitat.');continue;}if(n.species==='fairy'&&fairyWaterDistance(s,level,pos)>1&&(n.waterReserve??0)<2){log(s,n.name+' needs water and stopped following.');continue;}n.level=level;n.pos=pos;if(s.guards.includes(n)){n.a=pos;n.b=pos;}}
 
   pruneTrades(s);
   if(matching)log(s,p.name+' followed an ally into the chamber.');
 }
 function exert(p){const cost=inventoryStats(p).overweight?2:1;if(p.energy>=cost)p.energy-=cost;else{p.energy=0;p.strength=Math.max(0,p.strength-1);}}
-function performStrike(s,p,target,relic=false){let rank=0,usesPower=false;if(relic){if(!canRelicCast(p))throw Error('A magical relic is required.');usesPower=!p.spareSpells?.length;rank=usesPower?1:p.spareSpells.shift();}const result=attackRoll(s,p,target,supportPower(s,p,followers(s,p)),{relicRank:rank});if(result.magic&&magicUser(p)){p.mana=Math.max(0,(p.mana??12)-1);p.castThisTurn=true;}if(usesPower&&p.mushroomBuff?.kind==='power')p.mushroomBuff=null;return result;}
+function performStrike(s,p,target,relic=false){reactConsulted(s,p,target);let rank=0,usesPower=false;if(relic){if(!canRelicCast(p))throw Error('A magical relic is required.');usesPower=!p.spareSpells?.length;rank=usesPower?1:p.spareSpells.shift();}const result=attackRoll(s,p,target,supportPower(s,p,followers(s,p).filter(n=>{const advice=n.companyConsultations?.[p.id];return !advice||advice.target!==target.id||s.round-advice.round>6||advice.response==='fight';})),{relicRank:rank});if(result.magic&&magicUser(p)){p.mana=Math.max(0,(p.mana??12)-1);p.castThisTurn=true;}if(usesPower&&p.mushroomBuff?.kind==='power')p.mushroomBuff=null;return result;}
 function restore(p,hp,strength,energy){
   p.hp=Math.min(p.maxHp,p.hp+hp);p.strength=Math.min(p.maxStrength,p.strength+strength);p.energy=Math.min(12,p.energy+energy);
 }
@@ -1666,6 +1842,7 @@ function win(s,p){
   s.winnerIds=[crowned.id];
   s.supportingIds=group.filter(x=>x.id!==crowned.id).map(x=>x.id);
   s.crownedId=crowned.id;
+  redeemPassage(crowned,passageCredential(5,true,crowned.passageHistory||[]),s.round);
   log(s,'The living King surrendered and awarded the crown to '+crowned.name+(group.length>1?' (highest experience among the supporting adventurers).':'!'));
 }
 export function triggerTrap(s,p){
@@ -1687,10 +1864,17 @@ function resolveDeedLock(s,p,a){
  return result;
 }
 export function applyCore(s,id,action){
+ const p=active(s);const result=applyCoreInternal(s,id,action);if(!s.preview)rememberTurnAction(s,p,result.kind);return result;
+}
+function applyCoreInternal(s,id,action){
   const legal=legalActions(s,id).find(a=>actionId(a)===actionId(action));
   if(!legal)throw new Error('Illegal action '+actionId(action));
-  const p=active(s);s.awards=[];s.sounds=[];
-  const forestTrial=applyForestTrial(s,p,legal);if(forestTrial){log(s,forestTrial.message);if(forestTrial.completed){p.xp+=2;levelUp(s,p);recordDeed(p,'clever','forest-'+forestTrial.id);standingOnce(p,{species:forestTrial.id},'trial:'+forestTrial.id,2);const symbol=speciesSigil(forestTrial.id);tile(s,p).stash.push({kind:'sigil',symbol});log(s,'The domain guardian awarded the '+symbol+' sigil. Collect the token from this chamber.');soundCue(s,p,'loot');}s.ap--;return legal;}
+  const p=active(s);s.awards=[];s.sounds=[];s.consultationResponses=[];delete p.magicGlimpse;
+  // Dice describe only this uncertain outcome, never an unrelated subsequent deterministic action.
+  delete p.lastRoll;delete p.lastSneak;delete p.lastIncoming;delete p.mitigation;
+  if(ACTIVITY_ACTIONS.has(legal.kind)){const r=applyActivity(s,p,legal,{canReceive,receive});if(r.item){noteAcquisition(s,p,r.item,false,isRemoteQuest(s,p));soundCue(s,p,'loot',isRemoteQuest(s,p));}log(s,p.name+': '+r.message);s.ap--;return legal;}
+  if(FISH_ACTIONS.has(legal.kind)){const r=applyFishing(s,p,legal,{canReceive,receive,removeItem,eat:(player,item)=>eatRation(s,player,item)});if(r.clue){const anchor=isRemoteQuest(s,p)?questByKey(s,questMembership(s,p.id))?.q:null;const from=anchor?{...p,level:anchor.level,pos:anchor.pos}:p;const goal={level:FOREST_LEVEL,pos:p.forestQuest?s.forest.gate:s.forest.queen};saveClue(s,p,'Whisper carp','From the river, try '+oneDirection(s,from,goal)+' for '+(p.forestQuest?'the dungeon entrance':'the Fairy Queen')+'.');log(s,p.name+' released a fish.');}else log(s,p.name+': '+r.message);if(r.acquired&&r.item){noteAcquisition(s,p,r.item,false,isRemoteQuest(s,p));soundCue(s,p,'loot',isRemoteQuest(s,p));}s.ap--;return legal;}
+  const forestTrial=applyForestTrial(s,p,legal);if(forestTrial){log(s,forestTrial.message);if(forestTrial.completed){p.xp+=2;levelUp(s,p);recordDeed(p,forestTrial.id==='fairy'?'wisdom':forestTrial.id==='imp'?'trick':'clever','forest-'+forestTrial.id);standingOnce(p,{species:forestTrial.id},'trial:'+forestTrial.id,2);const symbol=speciesSigil(forestTrial.id);tile(s,p).stash.push({kind:'sigil',symbol,rewardOwners:[p.id]});log(s,'The domain guardian awarded the '+symbol+' sigil. Collect the token from this chamber.');soundCue(s,p,'loot');}s.ap--;return legal;}
   if(['buy-armor','sell-armor','trade-armor'].includes(legal.kind)){
     dealArmor(p,legal);log(s,p.name+' '+(legal.kind==='sell-armor'?'sold ':'acquired ')+legal.label+' for '+legal.price+' relics.');s.ap--;return legal;
   }
@@ -1711,7 +1895,6 @@ export function applyCore(s,id,action){
   }
   if(resolveDeedLock(s,p,legal))return legal;
   if(s.interactionEvents&&legal.target&&[...s.players,...s.guards,...s.monsters,...s.merchants,...s.prisoners].some(n=>n.id===legal.target))s.interactionEvents.push({from:id,to:legal.target,kind:legal.kind});
-  if(legal.kind.startsWith('player-disclose-')){disclose(s,p,legal);s.ap--;return legal;}
   if(legal.kind.startsWith('player-trade-')){playerTrade(s,p,legal);s.ap--;return legal;}
   if(legal.kind.startsWith('npc-trade-')){npcTrade(s,p,legal);s.ap--;return legal;}
   if(['npc-sever','npc-let-go','npc-keep','npc-plead','npc-fight'].includes(legal.kind)){relationshipAction(s,p,legal);s.ap--;return legal;}
@@ -1755,11 +1938,13 @@ export function applyCore(s,id,action){
       log(s,p.name+' shifted a chamber.');break;}
     case 'talk-queen':if(!trialsComplete(p)){log(s,'Fairy Queen: Complete all three domain trials, then return for the Ankh.');break;}p.forestQuest=true;p.ankh=true;log(s,queenWords+' I bestow the Ankh, your sacred key.');soundCue(s,p,'passage');break;
     case 'stairs':case 'ascend':{
+      if(legal.kind==='stairs'){const token=redeemPassage(p,nextPassageCredential(s,p),s.round);log(s,p.name+' redeemed the '+token+' passage credential.');}
       if(p.level===FOREST_LEVEL){if(!p.ankh||!p.forestQuest||!trialsComplete(p))throw Error('The Fairy Queen must grant the Ankh.');travelParty(s,p,0,STAIRS);soundCue(s,p,'passage');log(s,p.name+' entered the dungeon on the Fairy Queen’s quest.');break;}
-      if(p.level===1&&legal.kind==='stairs'&&!p.lance){p.lance=true;log(s,p.name+' collected a Dragon Lance at the defeated Warden�s gate.');}
-      const destination=p.level+(legal.kind==='stairs'?1:-1);travelParty(s,p,destination,legal.kind==='stairs'?STAIRS:portalPosition(s,destination));soundCue(s,p,'passage');log(s,p.name+' took the stairs to '+LEVEL_NAMES[p.level]+'.');break;}
+      if(p.level===1&&legal.kind==='stairs'&&!p.lance){p.lance=true;log(s,p.name+' collected a Dragon Lance at the defeated Warden·s gate.');}
+      const destination=p.level+(legal.kind==='stairs'?1:-1);if(p.level===DRAGON_LEVEL&&destination===CASTLE_START&&s.forest){if(!s.castleAnkhOpened&&!p.ankh)throw Error('The Ankh opens the entrance to the castle.');if(p.ankh){s.castleAnkhOpened=true;p.ankh=false;log(s,p.name+' placed the Ankh in the castle gate. It remains behind.');}}travelParty(s,p,destination,legal.kind==='stairs'?STAIRS:portalPosition(s,destination));soundCue(s,p,'passage');log(s,p.name+' took the stairs to '+LEVEL_NAMES[p.level]+'.');break;}
     case 'cast-relic':case 'attack-magic':case 'subdue-enemy':case 'attack':{
       const m=s.monsters.find(x=>x.id===legal.target);
+      participate(m,p);
       if(legal.kind!=='attack-magic'&&!canStrike(p,m))throw Error('Required quest equipment missing.');
       const magical=isMagical(m);if(magical){m.defensiveAgainst??=[];if(!m.defensiveAgainst.includes(p.id))m.defensiveAgainst.push(p.id);const points=reputationAggression(p,m,-2);log(s,p.name+' loses standing with '+faction(m)+'s ('+points+').');}else reputationAggression(p,m,-1);
       distrust(s,m.id,p.id);
@@ -1781,7 +1966,7 @@ export function applyCore(s,id,action){
       if(m.hp===0){
         const first=!m.defeated;m.defeated=true;
         if(first&&m.type==='boss'&&m.level===1){p.lance=true;log(s,p.name+' won the Dragon Lance. Strike the dragon with it.');}
-        if(first){p.xp+=m.type==='boss'?3:1;levelUp(s,p);recordVictory(s,p,m);if(dragon){const hoard=s.boards[m.level][m.pos];hoard.dragonHoard=true;hoard.stash.push({kind:'relic',qty:18},{kind:'gem'},{kind:'gem'},{kind:'food',quality:'fine'},{kind:'food',quality:'fine'},{kind:'flask',contents:'healing-potion'},{kind:'turn-token'},{kind:'bag',capacity:12});log(s,'The defeated Red Dragon left an optional hoard. Carry only what fits, or use a paid courier; the castle route does not require taking it.');}if(!magical)recordDeed(p,'bravery','defeated:'+m.id);else{const reward={kind:'spell',rank:1};tile(s,p).stash.push(reward);log(s,m.name+' released a small magic essence (rank 1 spell). It remains here for collection.');}}
+        if(first){p.xp+=m.type==='boss'?3:1;levelUp(s,p);recordVictory(s,p,m);if(dragon){const hoard=s.boards[m.level][m.pos];hoard.dragonHoard=true;hoard.stash.push(...earnedItems(m,p,[{kind:'relic',qty:18},{kind:'gem'},{kind:'gem'},{kind:'food',quality:'fine'},{kind:'food',quality:'fine'},{kind:'flask',contents:'healing-potion'},{kind:'turn-token'},{kind:'bag',capacity:12}]));log(s,'The defeated Red Dragon left an optional hoard. Carry only what fits, or use a paid courier; the castle route does not require taking it.');}if(!magical)recordDeed(p,'bravery','defeated:'+m.id);else{const reward={kind:'spell',rank:1};tile(s,p).stash.push(...earnedItems(m,p,[reward]));log(s,m.name+' released a small magic essence (rank 1 spell). It remains here for collection.');}}
         if(m.type!=='boss'||legal.kind==='subdue-enemy'){m.disposition='subdued';m.subduedBy=p.id;m.mercyConsidered=legal.kind==='subdue-enemy';log(s,m.name+(isImmortal(m)?' is immortal and temporarily stunned. It cannot be killed.':' is subdued. Spare it or finish the fight.'));}
         else {m.disposition='vanquished';log(s,m.name+' was defeated.');}
         
@@ -1790,14 +1975,14 @@ export function applyCore(s,id,action){
       }
       break;}
     case 'rotate-rune':{
-      const d=s.dragonPuzzle;d.dials[legal.to]=(d.dials[legal.to]+1)%DRAGON_RUNES.length;
+      const d=s.dragonPuzzle;d.contributors??=[];if(!d.contributors.includes(p.id))d.contributors.push(p.id);d.dials[legal.to]=(d.dials[legal.to]+1)%DRAGON_RUNES.length;
       log(s,p.name+' rotated rune '+(legal.to+1)+' to '+DRAGON_RUNES[d.dials[legal.to]]+'.');
-      if(!d.solved&&d.dials.every((n,i)=>n===d.target[i])){recordDeed(p,'clever','rune-gate');d.solved=true;p.xp+=3;levelUp(s,p);log(s,'The three runes resonate. '+p.name+' earned 3 XP. Open the unique quest chest and take its Dragon Sigil to unlock the dragon portal.');}
+      if(!d.solved&&d.dials.every((n,i)=>n===d.target[i])){recordDeed(p,'clever','rune-gate');d.solved=true;d.solver=p.id;p.xp+=3;levelUp(s,p);log(s,'The three runes resonate. '+p.name+' earned 3 XP. Open the unique quest chest and take its Dragon Sigil to unlock the dragon portal.');}
       break;
     }
     case 'claim-dragon-cache':{
       const d=s.dragonPuzzle;d.claimed[p.id]??=[];
-      if(!d.questSigilHolder){d.questSigilHolder=p.id;log(s,p.name+' uncovered the unique Dragon Sigil in the large quest chest. The unlocked route is shared.');}
+      if(!d.questSigilHolder&&(!d.contributors?.length||d.contributors.includes(p.id))){d.questSigilHolder=p.id;log(s,p.name+' uncovered the unique Dragon Sigil in the large quest chest. The unlocked route is shared.');}
       for(const item of cacheRemaining(s,p))if(receive(p,item)){d.claimed[p.id].push(item.kind);log(s,p.name+' claimed '+itemLabel(item)+' from the dragon gate cache.');}
       if(cacheRemaining(s,p).length)log(s,'Some cache equipment requires more strength or bag capacity. It remains available.');
       break;
@@ -1851,21 +2036,18 @@ export function applyCore(s,id,action){
       if(!clue){log(s,name+': I have no useful directions to sell here. Keep your relic.');break;}
       if(barter){if(legal.give==='mushroom'&&p.level===FOREST_LEVEL){if(!payMushrooms(p,n,1)){log(s,name+': I cannot accept that payment.');break;}}else{const item=peekDrop(p,legal.give);if(!item||!addNpcGood(n,item)){log(s,name+': I cannot accept that payment.');break;}removeItem(p,legal.give);}}else{p.gold-=INFORMATION_FEE;npcPay(n,INFORMATION_FEE);}
       (p.paidClueKeys??=[]).push(clue.key);trustChange(s,n.id,p.id,1,'Paid for a clue service');
-      const revealed=p.revealedClues??=[];if(p.level!==FOREST_LEVEL&&!revealed.some(x=>x.level===clue.goal.level&&x.pos===clue.goal.pos)){revealed.push({...clue.goal});if(revealed.length>24)revealed.shift();}
-      p.paidDirection={...clue.goal,...(topic?{source:n.id}:{})};
-      const step=nextClueStep(s,p,clue.goal);
-      const direction=heading(p.pos,step)?.name||oneDirection(s,p,clue.goal);
+      const direction=grantDirection(s,p,clue.goal,topic?n.id:undefined);
       saveClue(s,p,name,'For '+clue.label+', try '+direction+'.');
       const lead=topic==='water'?'Follow the sound of fresh water.':topic==='light'?'A little light goes a long way.':topic==='weapons'?'A good blade is worth getting your boots dirty.':topic==='food'?'My nose says there is food that way.': 'This will get you started in the right direction.';
-      log(s,name+': '+lead+' Try '+direction+'.'+(!passableNeighbors(s,p.level,p.pos).includes(step)?' You may need to rotate a room.':'')+' Check your private clues.');break;
+      log(s,name+': '+lead+' Check your private clues.');break;
     }
-    case 'side-eye-turn':case 'side-pyramid-place':case 'side-pyramid-clear':{
+    case 'side-totem-turn':case 'side-totem-swap':case 'side-mosaic-turn':case 'side-memory-reveal':case 'side-eye-turn':case 'side-pyramid-place':case 'side-pyramid-clear':{
       const q=currentSide(s,p);if(!q)throw Error('You are not in this challenge chamber.');
-      const solved=applySide(q,legal);soundCue(s,p,'rotate');
-      if(solved){q.solver=p.id;p.xp+=2;levelUp(s,p);recordDeed(p,'clever','side:'+q.id);
-        if(q.kind==='eye'){
+      const solved=applySide(q,legal);q.contributors??=[];if(!q.contributors.includes(p.id))q.contributors.push(p.id);soundCue(s,p,'rotate');
+      if(solved){q.solver=p.id;p.xp+=2;levelUp(s,p);recordDeed(p,'clever','side:'+q.id);for(const ally of s.players){if(ally.id!==p.id&&q.contributors.includes(ally.id)){ally.xp+=1;levelUp(s,ally);recordDeed(ally,'clever','side:'+q.id);}}
+        if(q.kind==='eye'&&!isRemoteQuest(s,p)){
           const board=s.boards[p.level],goal=DIRECTIONS.map(d=>chamberNeighbor(board,p.pos,d)).find(id=>Number.isInteger(id)&&!board[id].void&&!knownTo(s,p,p.level,id));
-          if(Number.isInteger(goal)){const dest={level:p.level,pos:goal};(p.revealedClues??=[]).push(dest);p.paidDirection=dest;saveClue(s,p,'Eye of Horus','The completed eye reveals the hidden chamber '+oneDirection(s,p,dest)+'.');}
+          if(Number.isInteger(goal)){const dest={level:p.level,pos:goal};(p.revealedClues??=[]).push({...dest,source:'eye'});grantDirection(s,p,dest);saveClue(s,p,'Eye of Horus','The completed eye reveals the hidden chamber '+oneDirection(s,p,dest)+'.');}
           else saveClue(s,p,'Eye of Horus','The eye sees no unrevealed adjacent chamber.');
         }
         soundCue(s,p,'magic');log(s,p.name+' solved '+q.title+' and earned 2 XP. The unique treasure cache is open.');
@@ -1873,7 +2055,7 @@ export function applyCore(s,id,action){
     }
     case 'side-claim':{
       const q=currentSide(s,p);if(!mayClaimSide(s,p,q)||!receive(p,q.reward))throw Error('The cache is not yours or your bag is full.');
-      q.claimed=true;tile(s,p).stash.push({kind:'turn-token'});noteAcquisition(s,p,q.reward,true,true);log(s,p.name+' claimed the '+q.title+' treasure.');break;
+      q.claimed=true;receive(p,{kind:'turn-token'});tile(s,p).stash.push(...chestBonus(q.kind,p).map(item=>({...item,rewardOwners:[p.id]})));noteAcquisition(s,p,q.reward,true,true);if(q.kind==='totem')soundCue(s,p,'victory');log(s,p.name+' claimed the '+q.title+' treasure.');break;
     }
     case 'trial-answer':{
       const trial=availableTrial(s,p);
@@ -1891,7 +2073,8 @@ export function applyCore(s,id,action){
       log(s,p.name+' identified a carried supply.');break;
     }
     case 'combat-recover':{
-      if(legal.give==='ration')eatRation(s,p,removeItem(p,'food'));
+      if(legal.give==='mana-crystal'){if(!removeItem(p,'mana-crystal'))throw Error('Missing mana crystal.');restoreMana(p,MANA_CRYSTAL_RESTORE);log(s,p.name+' consumed a mana crystal while fighting.');}
+      else if(legal.give==='ration')eatRation(s,p,removeItem(p,'food'));
       else if(legal.give==='potion'){
         const i=p.flasks.findIndex(x=>x?.known===true&&x.contents==='healing-potion');p.flasks.splice(i,1);healingPotion(s,p);log(s,p.name+' used a known healing potion while fighting.');
       }else {
@@ -1930,9 +2113,9 @@ export function applyCore(s,id,action){
     }
     case 'magic-gift':{
       const n=s.monsters.find(x=>x.id===legal.target),item=peekDrop(p,legal.give);
-      if(!goodieKind(n,item)||!acceptsGoodie(n,reputationTrust(p,n,trustOf(s,n.id,p.id)))||!addNpcGood(n,item)){log(s,n.name+': No thank you. Keep your goodie.');break;}
+      if(!goodieKind(n,item)||!acceptsGoodie(n,reputationTrust(p,n,trustOf(s,n.id,p.id)),item)||!addNpcGood(n,item)){log(s,n.name+': No thank you. Keep your goodie.');break;}
       removeItem(p,legal.give);recordDeed(p,'goodie',n.id+':'+legal.give);standingOnce(p,n,'gift:'+n.id+':'+legal.give,1);trustChange(s,n.id,p.id,1,'An appropriate gift');
-      if(item.kind==='flask')n.waterReserve=Math.min(6,(n.waterReserve??0)+4);
+      if(item.kind==='flask'&&item.contents==='water')n.waterReserve=Math.min(6,(n.waterReserve??0)+4);
       log(s,n.name+': A thoughtful gift! Ask me what you have earned.');break;
     }
     case 'ask-magic-reward':{
@@ -1941,19 +2124,30 @@ export function applyCore(s,id,action){
       markConsidered(p,n,decision.deed,decision.accepted);
       if(!decision.accepted){log(s,n.name+': I value deeds differently. Show me something else.');break;}standingOnce(p,n,'honored:'+n.species+':'+decision.deed.key,1);
       const symbol=speciesSigil(n.species);const awarded=p.sigilDeedAwards??=[];if(symbol&&decision.deed.kind!=='goodie'&&!awarded.includes(symbol)){awarded.push(symbol);const item={kind:'sigil',symbol};if(receive(p,item)){noteAcquisition(s,p,item);log(s,n.name+': Your deed earned a '+symbol+' sigil.');}else{tile(s,p).stash.push(item);log(s,n.name+': Your deed earned a '+symbol+' sigil. Your bag is full; collect it here.');}soundCue(s,p,'magic');break;}
+      const goods=magicalRewardGoods(n,npcGoods(n));
+      // A gift is transferred from the creature's actual inventory. Full bags leave an owned cache.
+      const reward=goods[0];
+      if(reward&&(decision.deed.kind==='goodie'||(n.social??.5)>.65)){
+        if(!removeNpcGood(n.inventory,reward))throw Error('Deed reward no longer available.');
+        if(receive(p,fromGiver(reward,n.id))){noteAcquisition(s,p,reward);log(s,n.name+': Your deed earned '+itemLabel(reward)+'.');}
+        else{tile(s,p).stash.push({...reward,rewardOwners:[p.id]});log(s,n.name+': Your deed earned '+itemLabel(reward)+'. Collect it here when you have room.');}
+        soundCue(s,p,'magic');break;
+      }
       const clue=(RESOURCE_TOPICS[n.species]??[]).map(topic=>resourceInformation(s,p,n,topic)).find(Boolean);
+      if(magicUser(p)&&p.mana<=p.maxMana-3&&(n.mana||0)>=2){n.mana-=2;restoreMana(p,5);soundCue(s,p,'magic',true);log(s,n.name+': Your deed earned a mana blessing.');break;}
       if(clue&&decision.deed.kind!=='bravery'){
-        (p.paidClueKeys??=[]).push(clue.key);if(p.level!==FOREST_LEVEL)(p.revealedClues??=[]).push({...clue.goal});p.paidDirection={...clue.goal,source:n.id};
-        saveClue(s,p,n.name,'For '+clue.label+', try '+oneDirection(s,p,clue.goal)+'.');
+        (p.paidClueKeys??=[]).push(clue.key);const direction=grantDirection(s,p,clue.goal,n.id);
+        saveClue(s,p,n.name,'For '+clue.label+', try '+direction+'.');
         log(s,n.name+': Your deed earned this direction.');
       }else if(p.hp<p.maxHp||p.strength<p.maxStrength||p.energy<12){restore(p,3,2,3);soundCue(s,p,'magic');log(s,n.name+': Your deed earned a restorative blessing.');}
-      else{const token={kind:'relic',qty:1};if(!receive(p,token))tile(s,p).stash.push(token);log(s,n.name+': Your deed earned a token.');}
+      else if(reward&&removeNpcGood(n.inventory,reward)){if(!receive(p,fromGiver(reward,n.id)))tile(s,p).stash.push({...reward,rewardOwners:[p.id]});else noteAcquisition(s,p,reward);soundCue(s,p,'magic');log(s,n.name+': Your deed earned '+itemLabel(reward)+'.');}
+      else log(s,n.name+': Your deed is remembered. I have nothing to spare today.');
       break;
     }
     case 'talk-creature':{
       const n=s.monsters.find(x=>x.id===legal.target),trust=trustOf(s,n.id,p.id),roll=reluctance(n);
       let words;
-      if(isMagical(n))words=n.species==='fairy'?'Kindness and courage speak louder than gold.':n.species==='gnome'?'Show me clever work, or bring a useful goodie.':'A clever trick or tasty morsel earns my attention.';
+      if(isMagical(n))words=n.species==='fairy'?'Wisdom, kindness, water, healing elixirs, magic and shiny jewels are dear to me.':n.species==='gnome'?'Show me ingenuity or strength. I treasure mushrooms, coins and jewels.':'I prize cunning riddles, mushrooms and magical objects.';
       else if(n.disposition==='friendly')words=n.species==='fairy'?'You tread lightly enough. What is it you seek?':n.species==='gnome'?'Mind the mushrooms and we can talk.':'We can talk. My belongings stay with me.';
       else if(goblinParley(n)&&roll<25+trust*6+(n.social??.5)*15+(1-n.hp/n.maxHp)*20){goblinTruce(s,p,n);trustChange(s,n.id,p.id,1,'Cunning negotiation');words='Fine. We have a temporary truce. No promises beyond that.';}
       else if(goblinParley(n))words='I owe you nothing. Make a better offer, or go away.';
@@ -1966,6 +2160,7 @@ export function applyCore(s,id,action){
       else words='I have nothing to say to you.';
       log(s,n.name+': '+words);break;
     }
+    case 'market-ask':case 'market-ask-gold':case 'market-sell':case 'market-counter':case 'market-cancel':case 'market-commit':{applyMarket(s,p,legal,marketDeps(s));break;}
     case 'talk-merchant':{
       const merchant=s.merchants.find(m=>m.id===legal.target);
       const offer=p.tradedMerchants.includes(merchant.id)?'I have already traded my magic with you. Try another merchant.':
@@ -1984,6 +2179,8 @@ export function applyCore(s,id,action){
     }
     case 'give-weapon':{receive(s.players.find(x=>x.id===legal.target),removeItem(p,'weapon'));break;}
     case 'give-spell':{collectSpell(s,s.players.find(x=>x.id===legal.target),p.spareSpells.shift());break;}
+    case 'talk-court-resident':{const n=s.prisoners.find(n=>n.id===legal.target);log(s,n.name+(noble(n)?': I value an honorable claimant and respect achievements.':': I know these halls and may carry supplies for fair wages.'));break;}
+    case 'enlist-noble':{const n=s.prisoners.find(n=>n.id===legal.target),support=royalSupport(s,p.id);if(politicalConsent(n,trustOf(s,n.id,p.id),p.reputation?.renown??0,support.secured)){n.politicalAlly=p.id;log(s,n.name+' pledged political support for '+p.name+'.');}else log(s,n.name+' declined to endorse you. Earn more respect through deeds.');break;}
     case 'talk-prisoner':{
       const npc=s.prisoners.find(n=>n.id===legal.target);
       if(npc.status==='free'){
@@ -2005,12 +2202,11 @@ export function applyCore(s,id,action){
       break;
     }
     case 'earn-mask-fee':p.gold++;log(s,p.name+' earned a relic helping the mask seller.');break;
-    case 'buy-mask':p.gold-=masks[legal.to].price;p.mask=legal.to+1;p.invitations=0;p.declinedGuests=[];p.ballMessage='';log(s,p.name+' donned the '+masks[legal.to].name+' mask.');break;
+    case 'buy-mask':p.gold-=masks[legal.to].price;p.mask=legal.to+1;resetCourtAttempts(p);p.ballMessage='';log(s,p.name+' donned the '+masks[legal.to].name+' mask.');break;
     case 'ask-dance':invite(s,p,legal.to,s.clock??0);log(s,p.ballMessage);break;
     case 'finish-dance':{
       if(!p.bot&&(s.clock??0)-p.dance.start<duration)throw Error('The dance is still underway.');
-      p.ballMessage=dancers[p.dance.partner]+' gives you a jewel. Fit it into the exposed gauntlet gears.';
-      delete p.dance;p.jewel=true;p.danced=true;recordDeed(p,'kindness','masquerade-dance');log(s,p.ballMessage);break;
+      if(!finishCourtDance(s,p,s.clock??0))throw Error('The dance is still underway.');recordDeed(p,'kindness','masquerade-dance');log(s,p.ballMessage);break;
     }
     case 'jam-gears':{
       if(aligned(s.clock??0)){recordDeed(p,'clever','stopped-gauntlet');p.jewel=false;s.gearsStopped=true;log(s,'The jewel jams the gears. The gauntlet stops for everyone.');}
@@ -2023,23 +2219,30 @@ export function applyCore(s,id,action){
       log(s,p.name+' risked a dash through the moving gears.');break;
     }
     case 'reforge-shield':p.shield=Math.max(2,p.shield);delete p.shieldIntegrity;log(s,'The Warden forge restored your shield.');break;
-    case 'take-fire-mail':p.fireMail=true;log(s,p.name+' equipped fire-resistant armor. Dragon fire damage is halved.');break;
+    case 'take-fire-mail':p.fireMail=true;p.fireMailCondition=FIRE_ARMOR_MAX;log(s,p.name+' equipped fire-resistant armor with finite heat protection.');break;
     case 'free-seer':{
       const seer=coCellmates(s,p).find(n=>n.seer);
       p.keys--;releaseCaptive(s,seer,p);break;
     }
+    case 'scry-mana':case 'scry-relic':{
+      if(!scryActions(s,p).some(a=>a.kind===legal.kind&&a.to===legal.to))throw Error('Only adjacent scry is available.');
+      if(legal.kind==='scry-mana')p.mana-=SCRY_COST;else if(!removeItem(p,'scry-relic'))throw Error('Scry relic missing.');
+      p.magicGlimpse=makeGlimpse(s,p,legal.to,adjacentDanger);soundCue(s,p,'magic',true);log(s,p.name+' glimpsed an adjacent chamber in private.');break;
+    }
+    case 'use-mana-crystal-here':{const i=groundManaIndex(s,p);if(i<0||!magicUser(p)||p.mana>=p.maxMana)throw Error('No loose mana crystal available.');tile(s,p).stash.splice(i,1);restoreMana(p,MANA_CRYSTAL_RESTORE);soundCue(s,p,'magic',true);log(s,p.name+' consumed one visible mana crystal in this chamber.');const encounter=guardEncounterAt(s,p);if(encounter?.phase==='fight'){if(p.pendingGuardCounter===encounter.g.id)delete p.pendingGuardCounter;damagePlayer(s,p,incomingDamage(s,encounter.g,p),true);log(s,'The guard struck while '+p.name+' recovered.');}break;}
+    case 'use-mana-crystal':{if(!magicUser(p)||p.mana>=p.maxMana||!removeItem(p,'mana-crystal'))throw Error('Mana crystal cannot be used.');restoreMana(p,MANA_CRYSTAL_RESTORE);soundCue(s,p,'magic',true);log(s,p.name+' consumed a mana crystal.');break;}
     case 'scry':{
       p.vision={level:p.level,pos:legal.to};
       const tile=s.boards[p.level][legal.to];
       const features=[tile.grandChamber,tile.fireMail&&'fire-resistant armor',tile.trap&&!tile.trap.sprung&&'trap',tile.key&&'key',tile.weapon&&'weapon',tile.gold&&'gold',tile.food&&'food',tile.prisoner&&'prisoner',tile.waterFeature,tile.torch&&'torch',
         ...s.monsters.filter(m=>m.hp>0&&m.level===p.level&&m.pos===legal.to).map(m=>m.name),
         ...s.guards.filter(g=>g.level===p.level&&g.hp>0&&[g.a,g.b].includes(legal.to)).map(()=> 'guard')].filter(Boolean);
-      p.vision.text='Room '+(legal.to+1)+' � '+(features.join(', ')||'No visible threats or supplies');
+      p.vision.text='Room '+(legal.to+1)+' · '+(features.join(', ')||'No visible threats or supplies');
       saveClue(s,p,'Seer Stone',p.vision.text);break;
     }
     case 'jail-break':{
       const rescued=coCellmates(s,p);
-      p.keys--;p.jailTurns=0;const origin=p.jailOrigin;p.jailOrigin=null;
+      p.keys--;p.jailTurns=0;delete p.custody;const origin=p.jailOrigin;p.jailOrigin=null;
       p.level=origin.level;p.pos=origin.pos;reawaken(s,p);discover(s,p);s.ap=0;
       for(const n of rescued)releaseCaptive(s,n,p,{escape:true});
       if(rescued.length)log(s,'The same jail key also freed '+rescued.length+' cellmate'+(rescued.length===1?'':'s')+'; they left the cell with you.');
@@ -2051,27 +2254,30 @@ export function applyCore(s,id,action){
       const n=s.prisoners.find(x=>x.id===legal.target);
       endNpcRelationship(s,n,p);break;
     }
+    case 'entourage-consult':{consultCompany(s,p,legal);break;}
+    case 'entourage-dismiss-hireling':case 'entourage-refuse-hireling':case 'entourage-refuse-wages':{dismissEntourage(s,p,legal);break;}
+    case 'entourage-barter':case 'entourage-gift':{companyOffer(s,p,legal);break;}
     case 'hire-courier':{
       const n=courierCandidates(s,p).find(n=>n.id===legal.target);
-      if(!courierConsent(s,n,p)){log(s,n.status==='free'?'Prisoner: I declined your courier offer. Keep your relic.':(n.name||'Companion')+' declined courier work.');break;}
+      if(!courierConsent(s,n,p)){log(s,n.status==='free'&&!courtResident(n)?'Prisoner: I declined your courier offer. Keep your relic.':(n.name||'Companion')+' declined courier work.');break;}
       if(!payCourier(p,n))throw Error('Courier payment unavailable');
       for(const old of allNpc(s).filter(x=>hiredTo(x,p.id)&&x.id!==n.id))stopCourier(s,old,p,'was dismissed when the new courier accepted.');
-      n.courierFor=p.id;n.courierCredit=3;n.courierRetired=false;if(n.status==='free'){n.allyTo=p.id;n.loyalty=p.id;n.role='courier';delete n.releaseUntil;}n.cargo??=[];n.carryLimit=n.status==='free'?Math.max(8,n.carryLimit||0):Math.max(4,(n.strength??4)*2);trustChange(s,n.id,p.id,1,'Hired as courier');log(s,(n.name||'Courier')+' accepted three prepaid hexes of courier travel.');break;
+      n.courierFor=p.id;n.courierCredit=3;n.courierRetired=false;delete n.protestCargo;if(n.status==='free'){n.allyTo=p.id;n.loyalty=p.id;n.role='courier';delete n.releaseUntil;}n.cargo??=[];n.carryLimit=n.status==='free'?Math.max(8,n.carryLimit||0):Math.max(4,(n.strength??4)*2);trustChange(s,n.id,p.id,1,'Hired as courier');log(s,(n.name||'Courier')+' accepted three prepaid hexes of courier travel.');break;
     }
     case 'renew-courier':{const n=allNpc(s).find(x=>x.id===legal.target);if(!courierConsent(s,n,p)){log(s,(n.name||'Courier')+' declined to renew.');break;}if(!payCourier(p,n))throw Error('Payment unavailable');n.courierCredit=(n.courierCredit||0)+3;log(s,(n.name||'Courier')+' accepted another three prepaid hexes.');break;}
     case 'dismiss-courier':{const n=allNpc(s).find(x=>x.id===legal.target);stopCourier(s,n,p,'was dismissed.');break;}
     case 'hire-guide':{const npc=s.prisoners.find(n=>n.id===legal.target);p.gold--;npc.earnings++;npcPay(npc,1);trustChange(s,npc.id,p.id,1,'Paid for guidance');npc.lastClueRound=s.round;provideHint(s,p,'Paid guide');break;}
     case 'hire-courier-food':{const npc=s.prisoners.find(n=>n.id===legal.target);p.gold--;npc.earnings++;npcPay(npc,1);trustChange(s,npc.id,p.id,1,'Paid for supplies');npc.supplies--;takeNpcItem(npc,'food');receive(p,{kind:'food'});log(s,'A willing courier delivered food for one relic.');break;}
     case 'spare':case 'request-loyalty':{
-      const m=s.monsters.find(x=>x.id===legal.target);if(legal.kind==='spare'){mercyTip(s,p,m);recordDeed(p,'kindness','spared:'+m.id);}if(legal.kind==='request-loyalty')m.mercyConsidered=true;trustChange(s,m.id,p.id,3,'Spared');
+      const m=s.monsters.find(x=>x.id===legal.target);if(legal.kind==='spare'){mercyTip(s,p,m);recordDeed(p,'kindness','spared:'+m.id);reactCompany(s,p,'mercy',m);}if(legal.kind==='request-loyalty')m.mercyConsidered=true;trustChange(s,m.id,p.id,3,'Spared');
       const roll=reluctance(m)/100;
       // Different NPCs have different willingness. Deliberately subduing an enemy is a strong mercy signal.
       if(isGuardActor(m)&&!m.miniBoss&&m.mercyConsidered&&(m.mercyLoyal===true||m.mercyLoyal!==false&&roll<.25+.35*trustOf(s,m.id,p.id)/10)){
-        m.hp=Math.max(1,Math.floor(m.maxHp/2));m.disposition='allied';m.allyTo=p.id;m.mercyTo=p.id;m.loyalty=p.id;m.subduedBy=null;log(s,m.name+': I accept your mercy and offer my loyalty.');
+        m.hp=Math.max(1,Math.floor(m.maxHp/2));m.disposition='allied';m.allyTo=p.id;m.mercyTo=p.id;m.loyalty=p.id;companyContract(m,p.id,'loyal');m.subduedBy=null;log(s,m.name+': I accept your mercy and offer my loyalty.');
       }else if(legal.kind==='request-loyalty'){m.disposition='subdued';log(s,m.name+': I will not pledge loyalty.');}
       else{m.disposition='spared';log(s,p.name+' spared '+m.name+'. It may recover when you leave.');}
       break;}
-    case 'finish':{const m=s.monsters.find(x=>x.id===legal.target);if(isImmortal(m))throw new Error('Immortal creatures cannot be killed.');m.disposition='killed';m.subduedBy=null;dropLoot(s,m);log(s,p.name+' finished the defeated '+m.name+'.');break;}
+    case 'finish':{const m=s.monsters.find(x=>x.id===legal.target);if(isImmortal(m))throw new Error('Immortal creatures cannot be killed.');reactCompany(s,p,'cruelty',m);m.disposition='killed';m.subduedBy=null;dropLoot(s,m);log(s,p.name+' finished the defeated '+m.name+'.');break;}
     case 'talk-guard':{
       const guard=s.guards.find(g=>g.id===legal.target);
       p.guardEncounter={target:guard.id,phase:'challenge'};
@@ -2080,6 +2286,7 @@ export function applyCore(s,id,action){
     }
     case 'guard-cast-relic':case 'guard-attack':{
       const guard=s.guards.find(g=>g.id===legal.target);
+      participate(guard,p);
       const mercyAlready=p.guardEncounter?.target===guard.id&&p.guardEncounter.mercyOffered;
       p.guardEncounter={target:guard.id,phase:'fight',mercyOffered:!!mercyAlready};
       const roll=performStrike(s,p,guard,legal.kind==='guard-cast-relic'),damage=mitigateDamage(guard,roll.damage).lost;p.lastRoll.applied=damage;
@@ -2141,32 +2348,37 @@ export function applyCore(s,id,action){
       if(p.guardWarnings)delete p.guardWarnings[id];if(p.guardCounters)delete p.guardCounters[id];
       log(s,p.name+' walked away from the guarded doorway.');break;
     }
+    case 'equip-spare-helmet':{const i=p.spareHelmets.findIndex(rank=>p.race!=='Halfling'||rank<=1),rank=p.spareHelmets.splice(i,1)[0];if(p.helmet)p.spareHelmets.push(p.helmet);p.helmet=rank;break;}
+    case 'unlock-keyed-passage':{const room=tile(s,p);if(!room.keyedPassage||room.keyedPassage.open||!removeItem(p,'key'))throw Error('A key and unopened passage are required.');room.keyedPassage.open=true;room.stash.push(...keyedPassageLoot(p.level,p).map(item=>({...item,rewardOwners:[p.id]})));recordDeed(p,'clever','keyed-passage:'+p.level+':'+p.pos);soundCue(s,p,'chest',true);log(s,p.name+' opened the hidden keyed passage and earned a treasure chest.');break;}
+    case 'search-cache':{const room=tile(s,p);room.searchedCache=true;if(room.hiddenGold){room.gold=(room.gold||0)+room.hiddenGold;delete room.hiddenGold;log(s,p.name+' found concealed gold. It is available to whoever collects it first.');}else log(s,p.name+' searched the hex but found no hidden cache.');break;}
+    case 'attempt-unmasked-ball':{if(p.mask||s.boards[p.level][legal.to]?.grandChamber!=='Masquerade Ball')throw Error('Invalid masquerade entry.');log(s,'The ball guards caught '+p.name+' without a mask. To the rack!');capturePlayer(s,p,true,false);break;}
+    case 'petition-crown':log(s,'King: You have not earned my respect. To the rack!');capturePlayer(s,p,true,false);break;
     case 'submit-jail':soundCue(s,p,'surrender');capturePlayer(s,p,true,false);break;
     case 'spare-guard':case 'request-guard-loyalty':{
-      const guard=s.guards.find(g=>g.id===legal.target);if(legal.kind==='spare-guard'){mercyTip(s,p,guard);recordDeed(p,'kindness','spared:'+guard.id);}guard.mercyAttempted=true;trustChange(s,guard.id,p.id,3,'Spared guard');
-      if(guard.merciful){guard.loyal=false;guard.loyalty='adventurers';guard.mercyTo=p.id;guard.refused=false;guard.disposition='allied';if(legal.kind==='request-guard-loyalty'){guard.hp=Math.max(1,Math.floor(guard.maxHp/2));guard.allyTo=p.id;log(s,'Guard: I accept your mercy and offer my loyalty.');}else{log(s,'The spared guard changed loyalty and will let adventurers pass.');}}
+      const guard=s.guards.find(g=>g.id===legal.target);if(legal.kind==='spare-guard'){mercyTip(s,p,guard);recordDeed(p,'kindness','spared:'+guard.id);reactCompany(s,p,'mercy',guard);}guard.mercyAttempted=true;trustChange(s,guard.id,p.id,3,'Spared guard');
+      if(guard.merciful){guard.loyal=false;guard.loyalty='adventurers';guard.mercyTo=p.id;guard.refused=false;guard.disposition='allied';if(legal.kind==='request-guard-loyalty'){guard.hp=Math.max(1,Math.floor(guard.maxHp/2));guard.allyTo=p.id;companyContract(guard,p.id,'loyal');log(s,'Guard: I accept your mercy and offer my loyalty.');}else{log(s,'The spared guard changed loyalty and will let adventurers pass.');}}
       else if(legal.kind==='request-guard-loyalty'){guard.disposition='subdued';log(s,'Guard: I will not pledge loyalty.');}
       else{guard.disposition='spared-loyal';log(s,'The spared guard remains loyal and may recover.');}
       break;
     }
-    case 'finish-guard':{const guard=s.guards.find(g=>g.id===legal.target);guard.disposition='killed';guard.defeatedBy=null;dropLoot(s,guard);log(s,p.name+' finished the defeated guard.');break;}
+    case 'finish-guard':{const guard=s.guards.find(g=>g.id===legal.target);reactCompany(s,p,'cruelty',guard);guard.disposition='killed';guard.defeatedBy=null;dropLoot(s,guard);log(s,p.name+' finished the defeated guard.');break;}
     case 'alliance-offer':case 'alliance-accept':case 'alliance-decline':case 'alliance-leave':
       allianceAction(s,id,{kind:legal.kind.slice('alliance-'.length),target:legal.target});break;
     case 'give-food':{receive(s.players.find(x=>x.id===legal.target),removeItem(p,'food'));recordDeed(p,'kindness','shared-food:'+legal.target);log(s,p.name+' shared food with an ally.');break;}
     case 'give-flask':{receive(s.players.find(x=>x.id===legal.target),fromGiver(removeItem(p,'flask'),p.id));log(s,p.name+' shared an unidentified flask with an ally.');break;}
     case 'grab-item':grabLoot(s,p,legal.target);break;
-    case 'collect':{const t=tile(s,p);capturePickup(s,p,ordinaryChest(t),!!ownedChest(t,p),()=>pickup(s,p));break;}
+    case 'collect':{const t=tile(s,p);capturePickup(s,p,chestCount(s,p,t,p.level)>0,!!ownedChest(t,p),()=>pickup(s,p));break;}
     case 'collect-bag':{
       const t=tile(s,p),index=t.bags.findIndex(b=>canReceive(p,{kind:'bag',capacity:b.capacity}));
       if(index>=0){capturePickup(s,p,false,!!ownedChest(t,p),()=>{const bag=t.bags.splice(index,1)[0];openBag(s,p,t,bag);pickup(s,p);});}break;
     }
     case 'eat-here':{
-      const t=tile(s,p);let item;if(t.food){t.food=false;item={kind:'food'};}else [item]=t.stash.splice(t.stash.findIndex(x=>x.kind==='food'),1);
+      const t=tile(s,p);let item;if(t.food){t.food=false;item={kind:'food'};}else [item]=t.stash.splice(t.stash.findIndex(x=>x.kind==='food'&&eligibleReward(p,x)),1);
       eatRation(s,p,item);break;
     }
     case 'drink-here':{
       const t=tile(s,p);let contents,source;
-      if(t.flask){contents=t.flask;t.flask=null;}else ({contents,source}=t.stash.splice(t.stash.findIndex(x=>x.kind==='flask'),1)[0]);
+      if(t.flask){contents=t.flask;t.flask=null;}else ({contents,source}=t.stash.splice(t.stash.findIndex(x=>x.kind==='flask'&&eligibleReward(p,x)),1)[0]);
       if(contents==='poison'&&source)trustChange(s,p.id,source,-3,'Received poison');
       if(contents==='poison'){poisonPlayer(p);log(s,p.name+' drank a poisoned flask! Health, strength and energy fell.');}
       else if(contents==='healing-potion'){healingPotion(s,p);log(s,p.name+' drank a healing potion and recovered health, strength and energy.');}
@@ -2177,7 +2389,7 @@ export function applyCore(s,id,action){
     case 'eat':eatRation(s,p,removeItem(p,'food'));break;
     case 'drink-ale':removeItem(p,'ale');restore(p,0,0,4);log(s,p.name+' drank ale and regained energy.');break;
     case 'eat-mushroom':eatMushroom(s,p,removeItem(p,'mushroom'));break;
-    case 'eat-mushroom-here':{const t=tile(s,p),[item]=t.stash.splice(t.stash.findIndex(x=>x.kind==='mushroom'),1);eatMushroom(s,p,item);break;}
+    case 'eat-mushroom-here':{const t=tile(s,p),[item]=t.stash.splice(t.stash.findIndex(x=>x.kind==='mushroom'&&eligibleReward(p,x)),1);eatMushroom(s,p,item);break;}
     case 'drink':{
       const {contents,source}=removeItem(p,'flask');
       if(contents==='poison'&&source)trustChange(s,p.id,source,-3,'Received poison');
@@ -2185,8 +2397,8 @@ export function applyCore(s,id,action){
       else if(contents==='healing-potion'){healingPotion(s,p);log(s,p.name+' drank a healing potion and recovered health, strength and energy.');}
       else {restore(p,3,6,8);log(s,p.name+' drank fresh water and recovered health, strength and energy.');}break;
     }
-    case 'heal':{p.mana=Math.max(0,(p.mana??12)-1);p.castThisTurn=true;const ally=s.players.find(x=>x.id===legal.target);ally.hp=Math.min(ally.maxHp,ally.hp+3+(p.mushroomBuff?.kind==='power'?2:0));recordDeed(p,'kindness','healed:'+ally.id);log(s,p.name+' healed '+ally.name+'.');break;}
-    case 'end':if(p.jailTurns>0){p.jailTurns--;log(s,p.name+(p.jailTurns?' waits in jail; '+p.jailTurns+' lost turn(s) remain.':' served three turns and is released at the level entrance.'));if(!p.jailTurns)p.jailOrigin=null;}s.ap=0;break;
+    case 'heal':{const ally=[...s.players,...s.monsters,...s.prisoners,...s.guards].find(x=>x.id===legal.target);if(!spendHealing(p,ally))throw Error('Healing reserve or target unavailable.');for(const enemy of [...s.monsters,...s.guards])if(enemy.hp>0&&enemy.rewardParticipants?.includes(ally.id)&&enemy.level===ally.level&&((enemy.pos??enemy.a)===ally.pos||enemy.b===ally.pos))participate(enemy,p);recordDeed(p,'kindness','healed:'+ally.id);log(s,p.name+' healed '+ally.name+'.');break;}
+    case 'end':if(p.jailTurns>0){p.jailTurns--;log(s,p.name+(p.jailTurns?' waits in '+(p.custody==='rack'?'the rack':'jail')+'; '+p.jailTurns+' lost turn(s) remain.':' served three turns and is released at the level entrance.'));if(!p.jailTurns){p.jailOrigin=null;delete p.custody;}}s.ap=0;break;
   }
   forgetDepartedGuards(s,p);
   if(p.monsterThreats)p.monsterThreats=p.monsterThreats.filter(id=>s.monsters.some(n=>n.id===id&&attackingMonster(s,p,n)));
@@ -2202,29 +2414,29 @@ function eatMushroom(s,p,item){
  if(item.contents!=='poison'){restore(p,2,2,4);p.healthMeter=Math.min(48,(p.healthMeter??48)+12);}
  switch(item.contents){
   case 'common':log(s,p.name+' ate a nourishing mushroom.');break;
-  case 'power':case 'ward':p.mushroomBuff={kind:item.contents,turns:4};log(s,p.name+' gained a temporary '+item.contents+' enchantment.');break;
-  case 'revival':restore(p,p.maxHp,p.maxStrength,12);if(magicUser(p))p.mana=p.maxMana||12;log(s,p.name+' was revived to full health and strength by a mushroom.');break;
+  case 'power':case 'ward':p.mushroomBuff={kind:item.contents,turns:4};if(item.contents==='power')restoreMana(p,4);log(s,p.name+' gained a temporary '+item.contents+' enchantment.');break;
+  case 'revival':restore(p,p.maxHp,p.maxStrength,12);if(magicUser(p))restoreMana(p,p.maxMana);log(s,p.name+' was revived to full health and strength by a mushroom.');break;
   case 'poison':p.strength=Math.max(0,p.strength-3);p.energy=Math.max(0,p.energy-4);p.hp=Math.max(1,p.hp-1);if(item.source)trustChange(s,p.id,item.source,-3,'Received poison');log(s,p.name+' ate a poisoned mushroom.');break;
  }
 }
-function capturePlayer(s,p,duringAction=false,loseGold=true){
+function capturePlayer(s,p,duringAction=false,loseGold=true,defeatCause=null){
   const custody=p.guardEncounter?.target;
   if(custody){if(p.guardWarnings)delete p.guardWarnings[custody];if(p.guardCounters)delete p.guardCounters[custody];}
   delete p.guardEncounter;delete p.guardWithdrawn;delete p.monsterThreats;
   p.knockouts++;p.riverVoyage=false;if(loseGold)p.gold=Math.max(0,p.gold-2);
-  p.jailTurns=3;p.jailOrigin={level:p.level,pos:p.pos};p.arrestGuard=null;
-  p.pos=p.level===0||p.level===FOREST_LEVEL?p.spawn:STAIRS;if(p.level===FOREST_LEVEL)p.healthMeter=Math.max(24,p.healthMeter??0);reawaken(s,p);discover(s,p);p.hp=p.maxHp;p.strength=p.maxStrength;p.energy=12;if(magicUser(p))p.mana=p.maxMana||12;
+  p.custody=defeatCause==='dragon'||p.level===FOREST_LEVEL?'retreat':p.level>=CASTLE_START?'rack':'jail';p.jailTurns=p.custody==='retreat'?0:3;p.jailOrigin=p.jailTurns?{level:p.level,pos:p.pos}:null;p.arrestGuard=null;
+  p.pos=p.level===0||p.level===FOREST_LEVEL?p.spawn:STAIRS;if(p.level===FOREST_LEVEL)p.healthMeter=Math.max(24,p.healthMeter??0);reawaken(s,p);discover(s,p);p.hp=p.maxHp;p.strength=p.maxStrength;p.energy=12;delete p.magicGlimpse;
   if(duringAction&&active(s).id===p.id)s.ap=1;
-  log(s,p.name+' was captured and jailed at this level entrance. Three lost turns, or use a jail key.');
+  log(s,p.name+(p.custody==='retreat'?' was defeated and returned to the area entrance.':p.custody==='rack'?' was taken to the castle rack. Three lost turns.':' was captured and jailed at this level entrance. Three lost turns, or use a jail key.'));if(p.custody==='retreat')delete p.custody;
 }
-export function damagePlayer(s,p,damage,duringAction=false){
+export function damagePlayer(s,p,damage,duringAction=false,defeatCause=null){
   if(damage<=0)return;
   if(p.jailTurns>0)return;
   const hadShield=!!p.shield,m=mitigateDamage(p,damage);p.mitigation=m;
   if(m.shield)log(s,p.name+' shield blocked '+m.shield+' damage.');
   if(hadShield&&!p.shield)log(s,p.name+' shield broke.');
   p.hp=Math.max(0,p.hp-m.lost);
-  if(p.hp===0)capturePlayer(s,p,duringAction,true);
+  if(p.hp===0)capturePlayer(s,p,duringAction,true,defeatCause);
 }
 export function roomLight(s,level,pos){
  const room=s.boards[level]?.[pos];if(!room)return 0;
@@ -2286,11 +2498,14 @@ export function monsterActions(s,m){
   const a=[{kind:'wait'}];
   // Magical residents never initiate violence. Immediate defense is only against their aggressor.
   if(isMagical(m)){
+    if((m.mana||0)<(m.maxMana||0)-3&&npcItems(m).some(i=>i.kind==='mana-crystal'))a.push({kind:'recharge-magic'});
+    if(m.species==='fairy'&&(m.mana||0)>=2&&s.round-(m.lastMagicRound??-5)>=3)for(const p of s.players)if(!p.jailTurns&&sameRoom(m,p)&&(p.hp<p.maxHp||magicUser(p)&&p.mana<p.maxMana||p.role==='healer'&&healReserve(p)<HEALING_MAX)&&trustOf(s,m.id,p.id)>=5)a.push({kind:'bless',target:p.id});
     for(const p of s.players)if(!p.jailTurns&&sameRoom(m,p)&&m.defensiveAgainst?.includes(p.id))a.push({kind:'defend-magic',target:p.id});
     if(!m.stationed)for(const to of passableNeighbors(s,m.level,m.pos))if(withinHabitat(m,to)&&!occupied(s,m.level,to)&&(m.species!=='fairy'||fairyMayMove(s,m,to)))a.push({kind:'move',to});
     return a;
   }
   if(m.id==='boss'||m.disposition==='surrendered')return a;
+  if(m.appearance==='dragon'&&!breathReady(m))return a;
   if(m.disposition==='allied'){if(m.species==='fairy'&&(m.waterReserve??0)<2&&fairyWaterDistance(s,m.level,m.pos)>1)for(const to of passableNeighbors(s,m.level,m.pos))if(withinHabitat(m,to)&&fairyMayMove(s,m,to)&&!occupied(s,m.level,to))a.push({kind:'move',to});return a;}
   if(m.disposition==='friendly'){
     if(m.species==='fairy'&&s.round-(m.lastMagicRound??-5)>=3&&!occupied(s,m.level,m.pos))
@@ -2299,12 +2514,12 @@ export function monsterActions(s,m){
     return a;
   }
   if(m.disposition==='deserted'){for(const to of passableNeighbors(s,m.level,m.pos))if(!isGuardActor(m)&&withinHabitat(m,to)&&!occupied(s,m.level,to)&&(m.species!=='fairy'||fairyMayMove(s,m,to)))a.push({kind:'move',to});return a;}
-  if(!m.awake&&!s.players.some(p=>explored(p,m.level,m.pos))&&!s.prisoners.some(n=>n.status==='free'&&n.hp>0&&reachable(s,m,n,1))&&!(isWanderer(m)&&s.round>1&&s.players.some(p=>p.level===m.level&&!p.jailTurns)))return a;
+  if(!m.awake&&!s.players.some(p=>explored(p,m.level,m.pos))&&!s.prisoners.some(n=>n.status==='free'&&!courtResident(n)&&n.hp>0&&reachable(s,m,n,1))&&!(isWanderer(m)&&s.round>1&&s.players.some(p=>p.level===m.level&&!p.jailTurns)))return a;
   for(const p of s.players)if(!p.jailTurns&&!(p.level===LEVELS-1&&p.pos===STAIRS&&!s.gearsStopped&&!p.crossedGears)&&!(p.mask&&p.level===CASTLE_START+1&&(!m.miniBoss||p.pos===EXIT))&&knownTo(s,p,m.level,m.pos)&&reachable(s,m,p,m.species==='orc'&&roomLight(s,m.level,m.pos)<.3?0:1)){
     if(m.species==='thief'&&sameRoom(m,p)&&!m.theftVictims?.includes(p.id)&&canSteal(m,p))a.push({kind:'steal',target:p.id});
     a.push({kind:'attack',target:p.id});if(m.species==='imp'&&p.energy>0&&s.round-(m.lastMagicRound??-5)>=2)a.push({kind:'hex',target:p.id});
   }
-  for(const npc of s.prisoners)if(npc.status==='free'&&npc.hp>0&&reachable(s,m,npc,1))a.push({kind:'attack-npc',target:npc.id});
+  for(const npc of s.prisoners)if(npc.status==='free'&&!courtResident(npc)&&npc.hp>0&&reachable(s,m,npc,1))a.push({kind:'attack-npc',target:npc.id});
   if(m.species==='gnome'&&m.hp<m.maxHp*.65&&npcItems(m).some(i=>i.kind==='mushroom'))a.push({kind:'eat-mushroom'});
   if(m.type==='boss'||isGuardActor(m)||m.stationed||m.sealStationary||m.courierFor)return a;
   for(const to of passableNeighbors(s,m.level,m.pos)){
@@ -2317,7 +2532,7 @@ export function monsterActions(s,m){
 // Only actual abandoned player stashes are eligible. One item per entering NPC
 // per round, and never protected quest flags or entrusted cargo. The decision
 // depends on stable disposition, cunning and needs, not a hidden dice roll.
-const STASH_GOODS=new Set(['turn-token','sigil','ale','food','mushroom','gem','flask','relic','key','torch','flint','weapon','spell','armor','shield','bag']);
+const STASH_GOODS=new Set(['helmet','turn-token','mana-crystal','scry-relic','sigil','ale','food','mushroom','gem','flask','relic','key','torch','flint','weapon','spell','armor','shield','bag']);
 export function attemptStashTheft(s,n){
  if(!n||n.lastStashAttempt===s.round||n.hp<=0||n.courierFor||n.cargoOwner||n.disposition==='allied'||isMagical(n)||n.type==='boss')return false;
  const thief=n.species==='thief'||n.role==='thief',wanderer=isWanderer(n)&&['goblin','orc'].includes(n.species);
@@ -2337,7 +2552,7 @@ export function attemptStashTheft(s,n){
 export function applyMonster(s,id,action){
   const m=s.monsters.find(x=>x.id===id);
   const a=monsterActions(s,m).find(x=>actionId(x)===actionId(action));if(!a)throw new Error('Illegal monster action');
-  if(a.kind!=='wait')m.awake=true;else{m.energy=Math.min(12,(m.energy??12)+1);if(innateMagic(m))m.mana=Math.min(m.maxMana||8,(m.mana??8)+1);}
+  if(a.kind!=='wait')m.awake=true;else{if(m.appearance==='dragon')m.fireBreath=DRAGON_BREATH_MAX;m.energy=Math.min(12,(m.energy??12)+1);/* Mana does not regenerate on wait. */}
   if(a.kind==='move'){if(m.energy>0)m.energy--;else m.strength=Math.max(0,(m.strength??10)-1);m.lastRoamFrom=m.pos;m.pos=a.to;attemptStashTheft(s,m);}
   if(a.kind==='steal'){
     const p=s.players.find(n=>n.id===a.target);m.theftVictims??=[];m.theftVictims.push(p.id);
@@ -2355,10 +2570,12 @@ export function applyMonster(s,id,action){
     else if(item){m.mushroomBuff={kind:item.contents,turns:3};}
     log(s,m.name+' consumed an enchanted mushroom.');
   }
+  if(a.kind==='recharge-magic'&&takeNpcItem(m,'mana-crystal'))restoreMana(m,MANA_CRYSTAL_RESTORE);
   if(a.kind==='bless'||a.kind==='hex'){
+    m.mana=Math.max(0,(m.mana||0)-2);
     const p=s.players.find(x=>x.id===a.target);m.lastMagicRound=s.round;
     if(s.interactionEvents)s.interactionEvents.push({from:m.id,to:p.id,kind:a.kind});
-    if(a.kind==='bless'){restore(p,1,0,2);log(s,m.name+' offered a small restorative blessing.');}
+    if(a.kind==='bless'){restore(p,1,0,2);restoreMana(p,4);restoreHealing(p,3);log(s,m.name+' offered a small restorative blessing.');}
     else {p.energy=Math.max(0,p.energy-2);trustChange(s,p.id,m.id,-1,'Magical mischief');log(s,m.name+' cast a mischievous energy hex.');}
   }
   if(a.kind==='attack-npc'){
@@ -2370,10 +2587,10 @@ export function applyMonster(s,id,action){
   if(a.kind==='defend-magic'){const p=s.players.find(x=>x.id===a.target);const damage=incomingDamage(s,m,p);if(damage)damagePlayer(s,p,damage);p.energy=Math.max(0,p.energy-1);log(s,m.name+' defensively repelled its aggressor.');}
   if(a.kind==='attack'){
     if(s.interactionEvents)s.interactionEvents.push({from:m.id,to:a.target,kind:'attack'});
-    const p=s.players.find(x=>x.id===a.target);const dmg=incomingDamage(s,m,p);if(!dmg)return;
-    distrust(s,p.id,m.id);const fire=m.appearance==='dragon'&&p.fireMail;
-    const breath=m.weakened?Math.max(1,dmg-2):dmg;delete m.weakened;
-    damagePlayer(s,p,fire?Math.ceil(breath/2):breath);if(m.species==='snake'&&(p.mitigation?.lost||0)>0){if(!p.venom)log(s,p.name+' was bitten by a venomous snake. A healing potion is required.');p.venom=true;}if(fire)log(s,'Fire-resistant armor softened the dragon breath.');soundCue(s,p,'hit');if(!p.jailTurns&&m.type!=='boss'&&!m.courierFor&&!hiredTo(m,p.id)){const threats=p.monsterThreats??=[];if(!threats.includes(m.id))threats.push(m.id);const pursuit=m.engagedAdventurers??=[];if(!pursuit.includes(p.id))pursuit.push(p.id);}
+    const p=s.players.find(x=>x.id===a.target);const dragon=m.appearance==='dragon';if(dragon)m.fireBreath=0;const dmg=incomingDamage(s,m,p);if(!dmg)return;
+    distrust(s,p.id,m.id);const fire=dragon&&p.fireMail;
+    const breath=m.weakened?Math.max(1,dmg-2):dmg;delete m.weakened;const protection=fire?absorbFire(p,breath):{damage:breath,blocked:0};
+    damagePlayer(s,p,protection.damage,false,dragon?'dragon':null);if(m.species==='snake'&&(p.mitigation?.lost||0)>0){if(!p.venom)log(s,p.name+' was bitten by a venomous snake. A healing potion is required.');p.venom=true;}if(protection.blocked)log(s,'Fire armor absorbed '+protection.blocked+' heat; '+fireCondition(p)+' protection remains.');soundCue(s,p,'hit');if(!p.jailTurns&&m.type!=='boss'&&!m.courierFor&&!hiredTo(m,p.id)){const threats=p.monsterThreats??=[];if(!threats.includes(m.id))threats.push(m.id);const pursuit=m.engagedAdventurers??=[];if(!pursuit.includes(p.id))pursuit.push(p.id);}
     log(s,(m.name)+' struck '+p.name+' for '+dmg+'.');
   }
 }
@@ -2406,7 +2623,7 @@ export function endTurn(s,{retainActor=false}={}){
   const actor=active(s);payCompany(s,actor);if(actor.activeTorch?.lit&&--actor.activeTorch.fuel<=0){actor.activeTorch=null;log(s,actor.name+' s torch burned out.');}
   if(!retainActor&&s.turn===s.players.length-1){for(const [level,board] of s.boards.entries())for(const t of board)if(t.torch?.lit&&s.players.some(p=>knownTo(s,p,level,t.id))&&--t.torch.fuel<=0){t.torch.lit=false;t.torch.fuel=0;}for(const n of s.monsters)if(n.species==='fairy'){if(fairyWaterDistance(s,n.level,n.pos)<=1)n.waterReserve=6;else n.waterReserve=Math.max(0,(n.waterReserve??0)-2);}}
   if(!retainActor&&s.turn===s.players.length-1)for(const n of s.monsters)if(n.mushroomBuff&&--n.mushroomBuff.turns<=0)n.mushroomBuff=null;
-  const hungry=active(s);if(magicUser(hungry)){if(!hungry.castThisTurn)hungry.mana=Math.min(hungry.maxMana||12,(hungry.mana??12)+1);delete hungry.castThisTurn;}if(hungry.venom&&!hungry.jailTurns){hungry.hp=Math.max(1,hungry.hp-1);hungry.energy=Math.max(0,hungry.energy-1);log(s,hungry.name+' suffers snake venom. Only a healing potion clears it.');}if(hungry.mushroomBuff&&--hungry.mushroomBuff.turns<=0)hungry.mushroomBuff=null;
+  const hungry=active(s);if(magicUser(hungry))delete hungry.castThisTurn;if(hungry.venom&&!hungry.jailTurns){hungry.hp=Math.max(1,hungry.hp-1);hungry.energy=Math.max(0,hungry.energy-1);log(s,hungry.name+' suffers snake venom. Only a healing potion clears it.');}if(hungry.mushroomBuff&&--hungry.mushroomBuff.turns<=0)hungry.mushroomBuff=null;
   if(!hungry.jailTurns&&hungry.level!==0&&!(hungry.mask&&hungry.level===CASTLE_START+1&&hungry.pos===EXIT)){
     const before=hungry.healthMeter??48;
     hungry.healthMeter=Math.max(0,before-1);
@@ -2415,7 +2632,7 @@ export function endTurn(s,{retainActor=false}={}){
   for(const n of s.prisoners)if(n.status==='free'&&n.releaseUntil!==undefined&&n.releaseUntil<s.round){
     delete n.releaseUntil;if(!n.courierFor&&n.role==='wanderer')n.role=emancipatedRole(s,n);
   }
-  pruneTrades(s);for(const n of [...s.monsters,...s.guards,...s.prisoners,...s.merchants]){
+  pruneTrades(s);pruneQuestMembership(s);pruneFishing(s);for(const n of [...s.monsters,...s.guards,...s.prisoners,...s.merchants]){
   if(n.disposition==='friendly'&&goblinParley(n)&&n.truceUntil!=null&&s.round>=n.truceUntil){const trust=trustOf(s,n.id,n.trucePlayer);if(trust<6||(n.cunning??.5)>.75){n.disposition='active';delete n.truceUntil;log(s,n.name+' chose to end its temporary truce.');}else n.truceUntil=s.round+2;}
   if(n.disposition==='friendly'&&n.species==='crocodile'&&n.satedUntil!=null&&s.round>=n.satedUntil){n.disposition='active';delete n.satedUntil;log(s,'The crocodile is hungry and dangerous again.');}
   npcDrinkTraded(s,n);

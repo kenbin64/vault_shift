@@ -19,9 +19,14 @@ async function build(){
  const script='const embedded='+JSON.stringify(assets)+';document.getElementById("game-theme").src=embedded["./assets/vault-theme.ogg"];'+result.outputFiles[0].text
  const html=read('play.html').replace(/<script type="importmap">.*?<\/script>/s,'').replace('src="./assets/vault-theme.ogg"','').replace('<link rel="stylesheet" href="./style.css">',()=>'<style>'+read('style.css')+' #host,#join,#room-input{display:none!important}</style>').replace('<script type="module" src="./app.js"></script>',()=>'<script>'+script.replace(/<\/script/gi,'<\\/script')+'</script>')
  new Function(script)
- fs.writeFileSync('Vault-Shift-v106.html',html)
+ fs.writeFileSync('Vault-Shift-v119.html',html)
  console.log('Offline assets',Object.keys(assets).length,html.length)
 }
 build().catch(e=>{console.error(e.message);process.exitCode=1})
+
+
+
+
+
 
 

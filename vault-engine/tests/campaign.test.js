@@ -66,7 +66,7 @@ test('Warden drops lance and runes still block stairs',()=>{
 test('dragon demands lance and armor reduces breath',()=>{
  const s=newGame(),m=s.monsters.find(n=>n.appearance==='dragon'),p=place(s,2,m.pos)
  p.weapon=9;m.awake=true;assert.throws(()=>play(s,'attack',undefined,m.id))
- const hit=()=>applyMonster(s,m.id,{kind:'attack',target:p.id})
+ const hit=()=>{if(m.fireBreath===0)applyMonster(s,m.id,{kind:'wait'});applyMonster(s,m.id,{kind:'attack',target:p.id})}
  let start
  do{start=s.diceState;hit()}while(!p.lastIncoming.hit||p.lastIncoming.damage<2)
  const hurt=p.maxHp-p.hp;p.hp=p.maxHp;s.diceState=start
@@ -130,7 +130,7 @@ test('every guard has a room and every seller an accessible stall',()=>{
   assert.ok(s.boards[4][seller.pos].maskSeller&&!s.boards[4][seller.pos].void)
  }
 })
-import {acceptance,invite,aligned} from '../court.js'
+import {acceptance,invite,aligned,resetCourtAttempts} from '../court.js'
 test('every dancer can decline and premium masks increase acceptance',()=>{
  for(let i=0;i<6;i++){
   assert.ok(acceptance(1,i)<acceptance(2,i)&&acceptance(2,i)<acceptance(3,i))
@@ -138,17 +138,19 @@ test('every dancer can decline and premium masks increase acceptance',()=>{
   s.guests[i].energy=1;s.guests[i].courage=.05
   invite(s,p,i,100)
   assert.ok(!p.dance)
-  p.mask=3;s.guests[i].energy=12;s.guests[i].courage=.95;invite(s,p,i,200)
+  p.mask=3;resetCourtAttempts(p);s.guests[i].energy=12;s.guests[i].courage=.95;invite(s,p,i,200)
   assert.equal(p.dance.partner,i)
  }
 })
-test('dance must finish before the jewel can be collected and cannot be repeated',()=>{
- const s=newGame(),p=place(s,4,24);p.mask=3;s.clock=500
- for(let i=0;!p.dance&&i<20;i++)play(s,'ask-dance',i%6)
- assert.ok(p.dance);assert.ok(!p.jewel)
- assert.throws(()=>play(s,'finish-dance'),/underway/)
- s.clock+=6000;play(s,'finish-dance');assert.ok(p.jewel&&p.danced)
- assert.throws(()=>play(s,'ask-dance',1))
+test('dance must finish, only the correct guest awards the unique jewel, wrong accepted dances can continue the search',()=>{
+ const s=newGame(),p=place(s,4,24);p.mask=3;s.clock=500;
+ const holder=s.guests.findIndex(g=>g.jewelHolder),wrong=(holder+1)%6;
+ play(s,'ask-dance',wrong);assert.ok(p.dance);assert.ok(!p.jewel);
+ assert.throws(()=>play(s,'finish-dance'),/underway/);
+ s.clock+=6000;play(s,'finish-dance');assert.ok(!p.jewel&&!p.danced);
+ assert.throws(()=>play(s,'ask-dance',wrong));
+ play(s,'ask-dance',holder);s.clock+=6000;play(s,'finish-dance');assert.ok(p.jewel&&p.danced);
+ assert.equal(s.guests.filter(g=>g.jewelGiven).length,1);assert.throws(()=>play(s,'ask-dance',1));
 })
 test('gears punish a miss, keep the stone, then stop for everyone',()=>{
  const s=newGame(88,2),p=place(s,5);p.jewel=true;s.clock=0
@@ -183,7 +185,7 @@ test('same guard numbers, different Kings, no combat or player claim, inevitable
  const defenders=[...s.guards,...s.monsters].filter(n=>n.level===5&&n!==king)
  for(const n of defenders.slice(3))n.disposition='surrendered'
  assert.ok(!canStrike(p,king))
- assert.ok(!legalActions(s,p.id).some(a=>a.kind==='claim-crown'||a.target===king.id))
+ assert.ok(!legalActions(s,p.id).some(a=>a.kind==='claim-crown'||a.target===king.id&&a.kind!=='petition-crown'));assert.ok(legalActions(s,p.id).some(a=>a.kind==='petition-crown'&&a.target===king.id))
  play(s,'hire-sword');play(s,'hire-sword')
  king.courage=.18;king.judgment=.95;king.strength=3
  assert.equal(kingDecision(s,p),'surrender')
@@ -329,10 +331,10 @@ test('a risky patrol movement spends the turn on both failure and success',()=>{
  }
  assert.equal(outcomes.size,2)
 })
-test('incoming damage subtracts strength then armor and cannot heal the player',()=>{
+test('incoming damage subtracts armor, not body strength, and cannot heal the player',()=>{
  const s=newGame(),p=s.players[0];p.strength=14;p.armor=2
- damagePlayer(s,p,7);assert.equal(p.hp,p.maxHp-3)
- damagePlayer(s,p,3);assert.equal(p.hp,p.maxHp-3)
+ damagePlayer(s,p,7);assert.equal(p.hp,p.maxHp-5)
+ damagePlayer(s,p,3);assert.equal(p.hp,p.maxHp-6)
 })
 test('merchant buys, sells and trades armor and honors challenge unlocks',()=>{
  const s=newGame(),p=place(s,1);p.blade=true;p.gold=40
@@ -355,7 +357,7 @@ test('only finishing releases provisions and money, never gear, bags or a death 
  const spared=structuredClone(s);play(spared,'spare',undefined,m.id)
  assert.equal(spared.boards[1][m.pos].stash.length,before)
  play(s,'finish',undefined,m.id)
- assert.deepEqual(room.stash.slice(before),[...supplies,{kind:'relic',qty:4}])
+ assert.deepEqual(room.stash.slice(before).map(({rewardOwners,...item})=>{assert.deepEqual(rewardOwners,[p.id]);return item}),[...supplies,{kind:'relic',qty:4}])
  assert.equal(m.disposition,'killed');assert.equal(s.awards.length,0)
  assert.throws(()=>play(s,'finish',undefined,m.id))
 })

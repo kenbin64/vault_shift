@@ -1,0 +1,12 @@
+// Authoritative campaign lifecycle: freeze elapsed time and keep identities private.
+// Resume credentials are high-entropy bearer secrets. Only their hashes live in the room.
+const TOKEN=/^[0-9a-f]{64}$/;
+export const newResumeToken=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
+export async function tokenDigest(token){if(typeof token!=='string'||!TOKEN.test(token))return null;const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token));return Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,'0')).join('');}
+export async function issueResume(room,id){const token=newResumeToken();(room.resumeKeys??={})[id]=await tokenDigest(token);return token;}
+export async function identifyResume(room,code,token){if(!room?.game||code!==room.code)return null;const hash=await tokenDigest(token);if(!hash)return null;return Object.entries(room.resumeKeys||{}).find(([id,h])=>h===hash&&room.roster.some(p=>p.id===id))?.[0]||null;}
+export function missingParticipants(room,connectedIds){const live=new Set(connectedIds);return room.roster.filter(p=>Object.hasOwn(room.resumeKeys||{},p.id)&&!live.has(p.id));}
+export function pauseCampaign(room,now){if(!room.game||room.game.phase!=='playing'||room.paused)return false;const left=Math.max(0,room.deadline-now);if(left===0)return false;room.paused=true;room.pausedAt=now;room.remainingMs=left;room.deadline=null;room.game.revision++;room.game.awards=[];room.game.sounds=[];return true;}
+export function resumeCampaign(room,now){if(!room.paused||!room.game||room.game.phase!=='playing')return false;const delta=Math.max(0,now-room.pausedAt);for(const p of room.game.players)if(p.dance&&Number.isFinite(p.dance.start))p.dance.start+=delta;room.game.clock=now;room.deadline=now+room.remainingMs;room.paused=false;delete room.pausedAt;delete room.remainingMs;room.game.revision++;room.botBlocked=false;room.botBurst=0;return true;}
+export function setHumanPresence(room,id,present){if(!Object.hasOwn(room.resumeKeys||{},id))return;const p=room.roster.find(x=>x.id===id),g=room.game?.players.find(x=>x.id===id);if(p)p.bot=!present;if(g)g.bot=!present;}
+export function publicCampaign(room,connectedIds){return {paused:!!room.paused,remainingMs:room.paused?room.remainingMs:null,savedAt:room.paused?room.pausedAt:null,missing:missingParticipants(room,connectedIds).map(p=>({id:p.id,name:p.name}))};}

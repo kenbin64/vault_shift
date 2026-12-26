@@ -1,12 +1,17 @@
+import {questionDefinition,QUESTION_TTL_MS,SOCIAL_COOLDOWN_MS} from './portal/vault-shift/social-questions.js';
+import {setQuestMembership,questMembership,questMode,nearbyQuestKeys,pruneQuestMembership,isRemoteQuest} from './vault-engine/quest-parties.js';
+import {validReaction,REACTION_COOLDOWN_MS} from './portal/vault-shift/emoji-reactions.js';
+import {issueResume,identifyResume,missingParticipants,pauseCampaign,resumeCampaign,setHumanPresence,publicCampaign} from './vault-engine/campaign-save.js';
+import {normalizeAppearance} from './portal/vault-shift/character-profile.js';
 import {choosePlayerColor} from './portal/vault-shift/player-colors.js';
 import {validRaceRole,defaultRace} from './portal/vault-shift/races.js';
 import {interactionCategory} from './portal/vault-shift/interaction.js';
 import {DurableObject} from 'cloudflare:workers';
-import {active,CLASSES,clearProposalsFor,createGame,expireCampaign,focusedDoorwayGuard,guardPassageQuote,legalActions,log,viewFor} from './vault-engine/rules.js';
+import {active,CLASSES,clearProposalsFor,createGame,expireCampaign,focusedDoorwayGuard,guardPassageQuote,legalActions,log,lootGuarded,viewFor,heldTradeView,settleHeldTrade,trustOf,canEnterRemoteQuest,setMapSharing,annotatedLegalActions} from './vault-engine/rules.js';
 import {dismissDialogueTurn,executeBot,executeTurn} from './vault-engine/ai.js';
 const COUNT=4, LOBBY_MS=300000, GAME_MS=3600000, ROOM=/^[0-9A-F]{10}$/;
 const timers={bot:450, finished:60000};
-const NPC_RESPONSE_ACTIONS=new Set(['ask-magic-reward','magic-gift','offer-flask','guard-bribe','guard-offer','guard-supply','guard-attack','guard-cast-relic','request-loyalty','request-guard-loyalty','mercy-clue','npc-trade-request','npc-trade-accept','npc-trade-decline','hire-guide','hire-courier','hire-courier-food','buy-information','guide-passage','buy-spell','trade-spell']);
+const NPC_RESPONSE_ACTIONS=new Set(['entourage-consult','ask-magic-reward','magic-gift','offer-flask','guard-bribe','guard-offer','guard-supply','guard-attack','guard-cast-relic','request-loyalty','request-guard-loyalty','mercy-clue','npc-trade-request','npc-trade-accept','npc-trade-decline','hire-guide','hire-courier','hire-courier-food','buy-information','guide-passage','buy-spell','trade-spell']);
 function record(room,text,round=room.game?.round){
  if(typeof text!=='string'||!text.trim())return;
  const events=room.events??=[];
@@ -26,7 +31,7 @@ const player=(m,bot=false,roster=[])=>{const role=typeof m.role==='string'&&Obje
  id:crypto.randomUUID(),name:safeString(m.name,24)||'Adventurer',
  role,
  race,
- sex:['Female','Male','Other'].includes(m.sex)?m.sex:'',color:choosePlayerColor(m.color,roster),bot
+ sex:['Female','Male','Other'].includes(m.sex)?m.sex:'',color:choosePlayerColor(m.color,roster),appearance:normalizeAppearance(m.appearance,race),bot
 });};
 function addBots(room){
  const roles=Object.keys(CLASSES),names=['Bram','Lyra','Orin','Mira'];
@@ -43,6 +48,8 @@ const attachment=ws=>ws.deserializeAttachment()||{};
 function send(ws,value){try{ws.send(JSON.stringify(value));}catch{}}
 function close(ws,code=1000){try{ws.close(code);}catch{}}
 export class VaultRoom extends DurableObject {
+ reactionTimes=new Map();
+ socialTimes=new Map();
  queue=Promise.resolve();
  serial(fn){const task=this.queue.then(fn);this.queue=task.catch(()=>{});return task;}
  async fetch(request){return this.serial(async()=>{
@@ -62,34 +69,47 @@ export class VaultRoom extends DurableObject {
   room.game=createGame({seed,mode:room.mode,roster:room.roster});
   room.deadline=Date.now()+GAME_MS;record(room,'The adventure begins.',1);
  }
- async publish(room){await this.ctx.storage.put('room',room);await this.schedule(room);this.broadcast(room);}
+ async publish(room){if(room.game)pruneQuestMembership(room.game);await this.ctx.storage.put('room',room);await this.schedule(room);this.broadcast(room);}
  broadcast(room){
-  const view={code:room.code,host:room.host,max:room.max,mode:room.mode,roster:room.roster,started:!!room.game,deadline:room.deadline??null};
+  const view={code:room.code,host:room.host,max:room.max,mode:room.mode,roster:room.roster,started:!!room.game,socialWaiting:!!room.socialPending,deadline:room.deadline??null,...publicCampaign(room,this.sockets().map(ws=>attachment(ws).id))};
   for(const ws of this.sockets()){
    const {id}=attachment(ws);
    const game=room.game?viewFor(room.game,id):null;
    const viewer=game?.players.find(p=>p.id===id);
    const acquired=(room.game?.awards||[]).map((award,n)=>({award,n})).filter(({award})=>
-     award.actor===id||(!award.privateLoot&&viewer?.level===award.level&&viewer?.pos===award.pos))
+     award.actor===id)
      .map(({award,n})=>({id:(award.at??room.game.revision)+':'+n,actor:award.actor,name:award.name,role:award.role,kind:award.kind,scene:award.scene,label:award.label,fromChest:award.fromChest}));
    const sounds=(room.game?.sounds||[]).map((e,i)=>({...e,i})).filter(e=>e.actor===id||!e.privateCue&&viewer?.level===e.level&&viewer?.pos===e.pos).map(e=>({id:(e.at??room.game.revision)+':'+e.i,cue:e.cue}));
-   const response=room.speech;
-   const visible=game&&response&&[...game.players,...game.guards,...game.monsters,...game.prisoners,...game.merchants].some(x=>x.id===response.speaker)
+   const response=room.speech;const tradePrompt=heldTradeView(room.game,room.tradeHold,id);
+   const visible=id===room.game?.dialogueTurn&&game&&response&&[...game.players,...game.guards,...game.monsters,...game.prisoners,...game.merchants].some(x=>x.id===response.speaker)
       && game.log.includes(response.text);
    const focused=room.game&&focusedDoorwayGuard(room.game,id);
    const priorQuote=room.guardQuotes?.[id];
    const guardQuote=(focused||priorQuote)&&guardPassageQuote(room.game,id,focused||priorQuote.target);
-   send(ws,{type:'state',serverTime:Date.now(),you:id,room:view,game,acquired,sounds,guardQuote,events:room.events||[],speech:room.game?.dialogueTurn
+   send(ws,{type:'state',serverTime:Date.now(),you:id,room:view,game,acquired,sounds,consultations:(room.game?.consultationResponses||[]).filter(x=>x.actor===id).map(x=>({...x,key:room.game.revision+':'+x.npc})),guardQuote,tradePrompt,events:room.events||[],speech:room.game?.dialogueTurn&&!room.tradeHold
       ?{...response,actor:room.game.dialogueTurn,canDismiss:id===room.game.dialogueTurn,
         speaker:visible?response.speaker:null,text:visible?response.text:(id===room.game.dialogueTurn?response.summary:'An adventurer is reading a dialogue response.')}
-      :null,legal:room.game?legalActions(room.game,id):[]});
+      :null,legal:room.game&&!room.paused&&!room.socialPending?annotatedLegalActions(room.game,id):[]});
   }
+ }
+ // Complete one held asker turn; replying/declining never consumes recipient AP.
+ settleSocial(room,reason){
+  const q=room.socialPending;if(!q)return false;delete room.socialPending;
+  const g=room.game;if(g?.phase==='playing'&&g.ap===1&&active(g).id===q.from){
+   const round=g.round,name=active(g).name;g.clock=Date.now();room.game=executeTurn(g,q.from,{kind:'end'});
+   room.game.lastMove=name+' completed a question transaction.';record(room,room.game.lastMove,round);
+   room.speech=null;room.botBlocked=false;room.botBurst=0;if(room.game.phase!=='playing')room.finished=Date.now();
+  }
+  for(const peer of this.sockets())if([q.from,q.to].includes(attachment(peer).id))send(peer,{type:'social-closed',id:q.id,reason});
+  return true;
  }
  async schedule(room){
   const now=Date.now();
+  if(room.paused){const pending=this.ctx.getWebSockets().map(attachment).filter(a=>!a.id&&a.connected).map(a=>a.connected+60000);if(pending.length)await this.ctx.storage.setAlarm(Math.max(now+25,Math.min(...pending)));else await this.ctx.storage.deleteAlarm();return;}
   let alarm=room.deadline||room.created+LOBBY_MS;
-  if(room.finished)alarm=room.finished+timers.finished;
-  else if(room.game?.phase==='playing'&&!room.game.dialogueTurn&&!room.botBlocked){
+  if(room.socialPending)alarm=Math.min(alarm,room.socialPending.expires);
+  if(room.finished)alarm=room.finished+timers.finished;else if(room.tradeHold)alarm=Math.min(alarm,room.tradeHold.deadline);
+  else if(room.game?.phase==='playing'&&!room.socialPending&&!room.game.dialogueTurn&&!room.botBlocked){
    const actor=active(room.game);
    if(actor.bot||(actor.jailTurns>0&&!actor.keys))alarm=Math.min(alarm,now+timers.bot);
   }
@@ -101,8 +121,18 @@ export class VaultRoom extends DurableObject {
    if(typeof raw!=='string'||raw.length>8192||new TextEncoder().encode(raw).length>8192){close(ws,1009);return;}
    const m=JSON.parse(raw);if(!m||typeof m!=='object'||Array.isArray(m))throw new Error('Invalid room message.');
    let room=await this.saved();const a=attachment(ws);
-   if(Date.now()-(a.last||0)<80)return;
-   ws.serializeAttachment({...a,last:Date.now()});
+   if(m.type!=='quest-membership'&&m.type!=='trade-response'&&Date.now()-(a.last||0)<80)return;
+   if(m.type!=='quest-membership'&&m.type!=='trade-response')ws.serializeAttachment({...a,last:Date.now()});
+   if(m.type==='resume'){
+    if(a.id)throw Error('Already in a room.');
+    const id=await identifyResume(room,a.code,m.token);
+    if(!id)throw Error('Saved campaign or private resume key not found.');
+    if(room.game.phase!=='playing')throw Error('This campaign has already ended.');
+    for(const other of this.sockets())if(other!==ws&&attachment(other).id===id){other.serializeAttachment({});close(other);}
+    ws.serializeAttachment({...attachment(ws),id});
+    if(!room.paused){setHumanPresence(room,id,true);room.botBlocked=false;room.botBurst=0;}
+    await this.publish(room);return;
+   }
    if(m.type==='create'||m.type==='join'){
     if(a.id)throw new Error('Already in a room.');
     if(m.type==='create'){
@@ -119,16 +149,99 @@ export class VaultRoom extends DurableObject {
       throw new Error('Room not found, full or already started.');
      const p=player(m,false,room.roster);room.roster.push(p);ws.serializeAttachment({...attachment(ws),id:p.id});
     }
-    await this.publish(room);return;
+    const id=attachment(ws).id,token=await issueResume(room,id);
+    await this.publish(room);send(ws,{type:'resume-key',code:room.code,token,name:room.roster.find(p=>p.id===id).name,host:room.host===id});return;
    }
    if(!room||!a.id||!room.roster.some(p=>p.id===a.id))throw new Error('Create or join a room first.');
+   if(['social-question','social-answer','social-decline'].includes(m.type)){
+    const now=Date.now(),member=room.game?.players.find(p=>p.id===a.id);
+    const reject=message=>send(ws,{type:'social-error',message});
+    if(!member||member.bot||room.game.phase!=='playing'||room.paused){reject('Join an active adventure first.');return;}
+    if(room.socialPending?.expires<=now){this.settleSocial(room,'expired');await this.publish(room);reject('The question expired.');return;}
+    if(m.type==='social-question'){
+      if(now-(this.socialTimes.get(a.id)||0)<SOCIAL_COOLDOWN_MS){reject('Wait a moment before asking again.');return;}
+      const target=room.game.players.find(p=>p.id===m.target),recipient=target&&this.sockets().find(s=>attachment(s).id===target.id);
+      if(room.socialPending||room.game.dialogueTurn||room.game.ap!==1||active(room.game).id!==member.id||m.revision!==room.game.revision||!legalActions(room.game,member.id).some(x=>x.kind==='end')){reject('Ask a question on your own available turn.');return;}
+      if(!questionDefinition(m.question)||!target||target.id===member.id||target.bot||!recipient||target.level!==member.level||target.pos!==member.pos){reject('Choose a nearby connected adventurer and available question.');return;}
+      const id=crypto.randomUUID(),q={id,from:member.id,to:target.id,question:m.question,expires:Math.min(now+QUESTION_TTL_MS,room.deadline)};
+      room.socialPending=q;this.socialTimes.set(a.id,now);
+      const event={type:'social-question',...q};send(ws,event);send(recipient,event);await this.publish(room);return;
+    }
+    const q=room.socialPending;
+    if(!q||q.id!==m.id||q.to!==member.id||(m.type==='social-answer'&&!validReaction(member.race,m.reaction))){reject('No available question or valid emoji to answer.');return;}
+    if(m.type==='social-answer'){
+      const event={type:'social-answer',id:q.id,from:member.id,to:q.from,question:q.question,reaction:m.reaction};
+      for(const peer of this.sockets())if([q.from,q.to].includes(attachment(peer).id))send(peer,event);
+    }
+    this.settleSocial(room,m.type==='social-answer'?'answered':'declined');await this.publish(room);return;
+   }
+   if(m.type==='reaction'){
+    // Ephemeral public room event, server-derived sender and fixed ID only. No gameplay mutation.
+    const member=room.game?.players.find(p=>p.id===a.id),now=Date.now();
+    if(!member||member.bot||room.game.phase!=='playing'||!validReaction(member.race,m.reaction)){
+     send(ws,{type:'reaction-error',message:'Choose an available reaction for your character.'});return;
+    }
+    if(now-(this.reactionTimes.get(a.id)||0)<REACTION_COOLDOWN_MS||now-(a.lastReaction||0)<REACTION_COOLDOWN_MS){
+     send(ws,{type:'reaction-error',message:'Wait a moment before reacting again.'});return;
+    }
+    this.reactionTimes.set(a.id,now);ws.serializeAttachment({...attachment(ws),lastReaction:now});
+    for(const peer of this.sockets())send(peer,{type:'reaction',player:a.id,reaction:m.reaction});
+    return;
+   }
    if(m.type==='leave'){await this.detach(ws);send(ws,{type:'left'});close(ws);return;}
+   if(m.type==='save-campaign'){
+    if(room.socialPending)throw Error('Wait for the question response before saving.');
+    if(room.host!==a.id)throw Error('Only the host may save and pause the campaign.');
+    if(!room.game||room.game.phase!=='playing')throw Error('No active campaign to save.');
+    if(!Number.isInteger(m.revision)||m.revision!==room.game.revision)throw Error('Game changed; retry using the current board.');
+    if(room.paused)throw Error('The campaign is already saved.');
+    if(room.tradeHold)this.finishHeldTrade(room,'cancel');if(!pauseCampaign(room,Date.now())){this.expire(room);await this.publish(room);return;}
+    record(room,'The host saved the campaign and paused the clock.');await this.publish(room);return;
+   }
+   if(m.type==='resume-campaign'){
+    if(room.host!==a.id)throw Error('Only the host may resume the campaign.');
+    if(!room.paused)throw Error('The campaign is not paused.');
+    if(!Number.isInteger(m.revision)||m.revision!==room.game.revision)throw Error('Game changed; retry using the current board.');
+    const ids=this.sockets().map(ws=>attachment(ws).id),missing=missingParticipants(room,ids);
+    if(missing.length&&m.fillBots!==true)throw Error('Wait for all original players, or explicitly resume with AI substitutes.');
+    for(const p of room.roster)setHumanPresence(room,p.id,ids.includes(p.id));
+    resumeCampaign(room,Date.now());
+    if(room.game.dialogueTurn&&missing.some(p=>p.id===room.game.dialogueTurn)){room.game=dismissDialogueTurn(room.game,room.game.dialogueTurn);room.speech=null;}
+    record(room,'The host resumed the saved campaign.');await this.publish(room);return;
+   }
+   if(m.type==='map-sharing'){if(!room.game||room.paused)throw Error('Resume the campaign to change map sharing.');setMapSharing(room.game,a.id,m.share);await this.publish(room);return;}
+   if(m.type==='quest-membership'){
+    const s=room.game,p=s?.players.find(p=>p.id===a.id);if(!p||s.phase!=='playing'||room.paused)throw Error('Quest is unavailable while the campaign is paused or ended.');
+    let key=m.key,previous=questMembership(s,a.id),mode=m.mode??'cooperative',remoteAuthorized=false;
+    if(key===null){if(m.closeKey&&m.closeKey!==(isRemoteQuest(s,p)?'remote':previous))return;setQuestMembership(s,a.id,null);await this.publish(room);return;}
+    if(m.invite!==undefined){
+     const invitation=room.questInvites?.[a.id];
+     if(typeof m.invite!=='string'||!invitation||invitation.token!==m.invite||Date.now()>invitation.expires||!s.players.some(x=>questMembership(s,x.id)===invitation.key))throw Error('Invitation expired or invalid.');
+     if(!canEnterRemoteQuest(s,p))throw Error('Resolve the current encounter before accepting a side quest.');
+     key=invitation.key;mode=invitation.mode;remoteAuthorized=true;delete room.questInvites[a.id];
+    }
+    if(key===previous)return;
+    if(!canEnterRemoteQuest(s,p))throw Error('Resolve the encounter before entering this side quest.');
+    setQuestMembership(s,a.id,key,mode,{remote:remoteAuthorized});if(remoteAuthorized){await this.publish(room);return;}
+    const q=key.startsWith('activity:')?s.activities.find(x=>'activity:'+x.id===key):key.startsWith('puzzle:')?s.sideChallenges.find(x=>'puzzle:'+x.id===key):null;
+    const title=q?.title??({hunt:'Woodland tracking',chance:'Lucky stones',maze:'Stone labyrinth',darts:'Woodland darts'}[q?.kind]??'River fishing');
+    for(const peer of this.sockets()){const id=attachment(peer).id,other=s.players.find(x=>x.id===id);if(!other||other.bot||id===a.id||questMembership(s,id)===key)continue;const eligible=canEnterRemoteQuest(s,other);const token=Array.from(crypto.getRandomValues(new Uint8Array(24)),b=>b.toString(16).padStart(2,'0')).join('');if(eligible)(room.questInvites??={})[id]={token,key,mode,expires:Date.now()+120000};send(peer,{type:'quest-invite',name:p.name,title,mode,token:eligible?token:null,eligible});}
+    await this.publish(room);return;
+   }
+   if(room.paused)throw Error('Campaign saved and paused. Only the host can resume.');
    if(m.type==='start'){
     if(room.host!==a.id||room.game||Date.now()>=room.created+LOBBY_MS)throw new Error('Only the host can start an open lobby.');
     if(m.fillBots===true)addBots(room);
     this.start(room);await this.publish(room);return;
    }
-   if(m.type==='dismiss-dialogue'){
+   if(m.type==='trade-response'){
+    if(room.paused||!room.tradeHold)throw Error('No pending trade transaction.');
+    const h=room.tradeHold;if(Date.now()>=room.deadline){this.expire(room);await this.publish(room);return;}
+    if(Date.now()>=h.deadline){this.finishHeldTrade(room,'cancel');await this.publish(room);return;}
+    if(m.id!==h.id||a.id!==h.to||!['accept','reject','counter'].includes(m.response))throw Error('Invalid trade response.');
+    this.finishHeldTrade(room,m.response,m.give,m.want);await this.publish(room);return;
+   }
+   if(m.type==='dismiss-dialogue'){if(room.tradeHold)throw Error('Waiting for a trade response.');
     if(!room.game||room.game.phase!=='playing')throw new Error('Game is not in progress.');
     if(Date.now()>=room.deadline){this.expire(room);await this.publish(room);return;}
     if(!Number.isInteger(m.revision)||m.revision!==room.game.revision)throw new Error('The dialogue already changed.');
@@ -138,11 +251,24 @@ export class VaultRoom extends DurableObject {
     await this.publish(room);return;
    }
    if(m.type==='action'){
+    if(room.socialPending)throw Error('Wait for the question response or expiry before another action.');
     if(!room.game||room.game.phase!=='playing')throw new Error('Game is not in progress.');
     if(Date.now()>=room.deadline){this.expire(room);await this.publish(room);return;}
     if(!Number.isInteger(m.revision)||m.revision!==room.game.revision)throw new Error('Game changed; retry using the current board.');
     if(!m.action||typeof m.action!=='object'||Array.isArray(m.action)||typeof m.action.kind!=='string')throw new Error('Invalid action.');
-    const prior=room.game.log.slice(),round=room.game.round;
+    if(room.tradeHold)throw Error('Waiting for the current trade response.');
+    if(m.action.kind==='player-trade-offer'){
+     const target=room.game.players.find(p=>p.id===m.action.target);
+     room.game.clock=Date.now();room.game=executeTurn(room.game,a.id,m.action,{holdTurn:true});
+     const hold={id:Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join(''),from:a.id,to:target.id,deadline:Math.min(room.deadline,Date.now()+30000)};
+     room.tradeHold=hold;room.speech=null;record(room,room.game.lastMove,room.game.round);
+     if(target.bot||!this.sockets().some(peer=>attachment(peer).id===target.id)){
+      const offer=heldTradeView(room.game,hold,target.id);
+      const response=target.bot&&offer?.canAccept&&trustOf(room.game,target.id,a.id)>=5?'accept':'reject';this.finishHeldTrade(room,response);
+     }
+     await this.publish(room);return;
+    }
+    const prior=viewFor(room.game,a.id).log.slice(),round=room.game.round;
     const quotes=room.guardQuotes??={};
     if(m.action.kind==='guard-offer'){
      const locked=quotes[a.id],now=guardPassageQuote(room.game,a.id,m.action.target);
@@ -170,7 +296,7 @@ export class VaultRoom extends DurableObject {
      const directlySpoken=name&&lines.find(line=>line.startsWith(name+': ')
        ||m.action.kind==='read-creature'&&line.startsWith(name+' ')
        ||m.action.kind==='talk-prisoner'&&line==='The prisoner refuses to talk.');
-     const responseText=m.action.kind==='talk-queen'?lines.find(line=>line.startsWith('Fairy Queen:')):directlySpoken||(responsePossible&&name&&lines.find(line=>
+     const responseText=m.action.kind==='entourage-consult'?lines.find(line=>/I advise against|I am willing to fight|I prefer to watch/.test(line)):m.action.kind==='talk-queen'?lines.find(line=>line.startsWith('Fairy Queen:')):directlySpoken||(responsePossible&&name&&lines.find(line=>
        (line.startsWith(name+' ')||isGuard&&line.startsWith('A guard '))
        &&/\b(?:ask|ask[s]|agree[sd]?|refus\w*|offer\w*|demand\w*|accept\w*|warn\w*)\b/i.test(line)));
      const summary=gameView.lastMove;
@@ -184,7 +310,13 @@ export class VaultRoom extends DurableObject {
    throw new Error('Unknown message.');
   }catch(e){send(ws,{type:'error',message:e instanceof SyntaxError?'Invalid room message.':String(e.message||'Action unavailable.').slice(0,170)});}
  });}
- expire(room){expireCampaign(room.game);delete room.game.dialogueTurn;room.speech=null;record(room,'The 60-minute match expired.');room.finished=Date.now();}
+ finishHeldTrade(room,response,give,want){
+  const h=room.tradeHold;if(!h)return;
+  settleHeldTrade(room.game,h,h.to,response,give,want);
+  delete room.tradeHold;room.speech=null;room.game=dismissDialogueTurn(room.game,h.from);room.botBlocked=false;room.botBurst=0;record(room,room.game.log.at(-1),room.game.round);
+  if(room.game.phase!=='playing')room.finished=Date.now();
+ }
+ expire(room){if(room.tradeHold){const h=room.tradeHold;room.game.tradeOffers=room.game.tradeOffers.filter(x=>!(x.from===h.from&&x.to===h.to));delete room.tradeHold;}expireCampaign(room.game);delete room.game.dialogueTurn;room.speech=null;record(room,'The 60-minute match expired.');room.finished=Date.now();}
  async clear(){
   for(const ws of this.ctx.getWebSockets()){ws.serializeAttachment({});close(ws);}
   await this.ctx.storage.delete('room');await this.ctx.storage.deleteAlarm();
@@ -193,16 +325,21 @@ export class VaultRoom extends DurableObject {
   const {id}=attachment(ws);ws.serializeAttachment({});
   if(!id)return;
   const room=await this.saved();if(!room)return;
+  if(room.socialPending&&[room.socialPending.from,room.socialPending.to].includes(id))this.settleSocial(room,'disconnected');if(room.game)setQuestMembership(room.game,id,null);if(room.questInvites)delete room.questInvites[id];if(room.tradeHold&&(room.tradeHold.from===id||room.tradeHold.to===id))this.finishHeldTrade(room,'cancel');
+  if(room.paused){await this.publish(room);return;}
+  if(room.game?.phase==='playing'&&(room.host===id||!this.sockets().length)){
+   if(pauseCampaign(room,Date.now())){record(room,'Campaign automatically saved when the host or last player disconnected.');await this.publish(room);return;}
+   this.expire(room);
+  }
   if(!this.sockets().length){await this.clear();return;}
-  if(!room.game)room.roster=room.roster.filter(p=>p.id!==id);
+  if(!room.game){room.roster=room.roster.filter(p=>p.id!==id);if(room.resumeKeys)delete room.resumeKeys[id];}
   else{
-   const p=room.roster.find(p=>p.id===id),member=room.game.players.find(p=>p.id===id);
-   if(p)p.bot=true;
-   if(member){clearProposalsFor(room.game,id);member.bot=true;const message=member.name+' disconnected; AI has taken over.';log(room.game,message);record(room,message);}
+   const member=room.game.players.find(p=>p.id===id);
+   if(member){clearProposalsFor(room.game,id);setHumanPresence(room,id,false);const message=member.name+' disconnected; AI has taken over until they return.';log(room.game,message);record(room,message);}
    if(room.game.dialogueTurn===id){room.game=dismissDialogueTurn(room.game,id);room.speech=null;room.botBlocked=false;room.botBurst=0;}
    if(room.game.phase!=='playing')room.finished=Date.now();
   }
-  if(room.host===id)room.host=attachment(this.sockets()[0]).id;
+  if(room.host===id&&!room.game)room.host=attachment(this.sockets()[0]).id;
   await this.publish(room);
  }
  webSocketClose(ws){return this.serial(async()=>{await this.detach(ws);close(ws);});}
@@ -213,11 +350,13 @@ export class VaultRoom extends DurableObject {
    const a=attachment(ws);if(!a.id&&a.connected&&now-a.connected>=60000){ws.serializeAttachment({});close(ws);}
   }
   const room=await this.saved();
+  if(room?.paused){await this.schedule(room);return;}
   if(!room||!this.sockets().length){await this.clear();return;}
   if((!room.game&&now>=room.created+LOBBY_MS)||(room.finished&&now>=room.finished+timers.finished)){await this.clear();return;}
   if(room.finished||!room.game){await this.schedule(room);return;}
-  if(now>=room.deadline){this.expire(room);await this.publish(room);return;}
-  if(room.game.phase==='playing'&&!room.game.dialogueTurn&&!room.botBlocked){
+  if(room.socialPending&&now>=room.socialPending.expires){this.settleSocial(room,'expired');await this.publish(room);return;}
+  if(now>=room.deadline){this.expire(room);await this.publish(room);return;}if(room.tradeHold&&now>=room.tradeHold.deadline){this.finishHeldTrade(room,'cancel');await this.publish(room);return;}
+  if(room.game.phase==='playing'&&!room.socialPending&&!room.game.dialogueTurn&&!room.botBlocked){
    const a=active(room.game),skip=a.jailTurns>0&&!a.keys;
    if(skip||a.bot){
     try{

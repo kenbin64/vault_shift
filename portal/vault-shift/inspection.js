@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {prop} from './acquisition.js';
-const labels={food:['Food','Restores health and strength'],flask:['Flask','Contents unknown'],mushroom:['Mushroom','Effects unknown'],chest:['Chest','Inspect contents'],bag:['Bag','Extra carrying space'],weapon:['Weapon','Combat equipment'],spell:['Spell','Magical equipment'],relic:['Relic','Currency']};
+const labels={'fishing-rod':['Fishing rod','Reusable equipment for the river'],'fishing-bait':['Fishing bait','One piece consumed per cast'],food:['Food','Restores health and strength'],flask:['Flask','Contents unknown'],mushroom:['Mushroom','Effects unknown'],chest:['Chest','Inspect contents'],bag:['Bag','Extra carrying space'],weapon:['Weapon','Combat equipment'],spell:['Spell','Magical equipment'],relic:['Relic','Currency']};
 export class Inspection {
  constructor(parent, select, allowed){
   this.allowed=allowed;this.button=document.createElement('button');this.button.type='button';this.button.id='item-inspection';this.button.hidden=true;

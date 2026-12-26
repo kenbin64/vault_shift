@@ -1,0 +1,20 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {createPreset,readPreset,normalizeAppearance,appearanceDefaults,npcAppearance} from '../../portal/vault-shift/character-profile.js';
+import {createGame,viewFor,legalActions} from '../rules.js';
+const roster=[{id:'a',name:'Aeloria',race:'Elf',role:'warrior',sex:'Female',color:'#006400',appearance:{skin:'#A97050',eyes:'#2255CC',hair:'#AA5500',body:'#38774A',hairStyle:'long',eyeStyle:'sleepy',glasses:true,beard:false}},{id:'b',name:'B',race:'Halfling',role:'rogue',color:'#FFC000'}];
+test('portable character preset round trips without executable content',()=>{const p=createPreset(roster[0]);const r=readPreset(JSON.stringify(p));assert.deepEqual(r,p);assert.equal(r.appearance.glasses,true);assert.equal(r.appearance.eyes,'#2255CC');assert.equal(r.color,'#006400');assert.throws(()=>readPreset('bad'));assert.throws(()=>readPreset(JSON.stringify({...p,role:'rogue'})));assert.throws(()=>normalizeAppearance({hair:'javascript:alert(1)'}));assert.throws(()=>normalizeAppearance({glasses:'yes'}));assert.throws(()=>normalizeAppearance({hairStyle:'http://x'}));});
+test('server state and remote public player data retain validated appearance and color',()=>{const g=createGame({seed:11,roster});assert.deepEqual(g.players[0].appearance,roster[0].appearance);assert.deepEqual(viewFor(g,'b').players[0].appearance,roster[0].appearance);assert.equal(viewFor(g,'b').players[0].color,'#006400');assert.throws(()=>createGame({seed:11,roster:[{...roster[0],appearance:{skin:'<script>'}}]}));});
+test('cosmetics have no effect on stats or legal moves',()=>{const a=createGame({seed:11,roster}),b=createGame({seed:11,roster:roster.map(({appearance,...p})=>p)});assert.deepEqual(legalActions(a,'a'),legalActions(b,'a'));for(const k of ['hp','energy','maxStrength','weapon','armor','race','role','pos','level'])assert.equal(a.players[0][k],b.players[0][k]);});
+test('race clothing defaults differ; NPCs are stable individuals across renders',()=>{assert.equal(new Set(['Human','Dwarf','Elf','Wizard','Halfling'].map(r=>appearanceDefaults(r).body)).size,5);const a=npcAppearance({id:'merchant-1'}),b=npcAppearance({id:'merchant-2'});assert.deepEqual(a,npcAppearance({id:'merchant-1'}));assert.notDeepEqual(a.appearance,b.appearance);});
+
+test('legacy presets gain race eye default, shape and unrestricted colors survive round trip; invalid shapes rejected',()=>{const legacy=createPreset({...roster[0],appearance:{hair:'#FF00CC',skin:'#AABBCC'}});assert.equal(legacy.appearance.eyeStyle,'almond');assert.equal(legacy.appearance.hair,'#FF00CC');assert.equal(readPreset(JSON.stringify(legacy)).appearance.skin,'#AABBCC');assert.throws(()=>normalizeAppearance({eyeStyle:'invalid'}));for(const eyeStyle of ['round','almond','narrow','wide','sleepy'])assert.equal(normalizeAppearance({eyeStyle},'Dwarf').eyeStyle,eyeStyle);});
+test('new adventurers have no physical equipped kit; visible participant gear follows actual ranks only',()=>{const g=createGame({seed:11,roster});const a=g.players[0],b=g.players[1];for(const p of g.players)for(const k of ['armor','shield','weapon','spell'])assert.equal(p[k],0);a.armor=2;a.weapon=1;a.shield=1;a.shieldIntegrity=2;const visible=viewFor(g,'b').players[0];assert.equal(visible.armor,2);assert.equal(visible.weapon,1);assert.equal(visible.shield,1);assert.equal(visible.shieldIntegrity,2);a.pos=999;const unknown=viewFor(g,'b').players[0];assert.equal(unknown.pos,null);assert.equal(unknown.armor,undefined);});
+
+test('all five races start in simple clothing, with basic role-adaptive gear in finite forest caches',()=>{
+ const roles={Human:'warrior',Elf:'warrior',Dwarf:'warrior',Wizard:'mage',Halfling:'rogue'};
+ for(const [race,role] of Object.entries(roles)){
+ const g=createGame({seed:110,roster:[{id:'x',name:'X',race,role}]});
+ for(const k of ['weapon','armor','shield','spell'])assert.equal(g.players[0][k],0,race+' has no earned gear at start');
+ assert.ok(g.boards[6].some(t=>t.weapon===1));
+ }
+});

@@ -36,13 +36,16 @@ export function itemWeight(item){
     case 'relic':return .15*(item.qty??1);
     case 'weapon':return item.light?.75+.3*(item.rank||1):1+(item.rank||1);
     case 'armor':return 1+(item.rank||1)*.8;
+    case 'helmet':return .65+(item.rank||1)*.35;
     case 'shield':return 1+(item.rank||1)*.65;
     case 'spell':return .25;
     case 'food':return .65;
     case 'ale':return .8;
     case 'gem':return .15;
     case 'sigil':return .15;
-    case 'turn-token':return .1;
+    case 'fishing-rod':return 1.1;
+    case 'fishing-bait':return .1;
+    case 'turn-token':case 'scry-relic':case 'mana-crystal':return .1;
     case 'mushroom':return .25;
     case 'torch':return .65;
     case 'flint':return .2;
@@ -55,11 +58,11 @@ export function itemWeight(item){
 export function inventoryStats(p){
   const bags=personalBags(p),weapons=p.spareWeapons||[],spells=p.spareSpells||[],armor=p.spareArmor||[];
   const items=[
-    ...weapons.map(rank=>({kind:'weapon',rank})),...spells.map(rank=>({kind:'spell',rank})),...armor.map(rank=>({kind:'armor',rank})),...(p.spareShields||[]).map(item=>({kind:'shield',rank:item.rank})),
-    ...Array.from({length:p.turnTokens||0},()=>({kind:'turn-token'})),...(p.sigils||[]).map(symbol=>({kind:'sigil',symbol})),...Array.from({length:p.ale||0},()=>({kind:'ale'})),...Array.from({length:p.food},()=>({kind:'food'})),...p.flasks.map(()=>({kind:'flask'})),...(p.mushrooms||[]).map(()=>({kind:'mushroom'})),...Array.from({length:p.gems||0},()=>({kind:'gem'})),...(p.torches||[]).map(()=>({kind:'torch'})),...Array.from({length:p.flint||0},()=>({kind:'flint'})),...Array.from({length:p.keys},()=>({kind:'key'})),
+    ...weapons.map(rank=>({kind:'weapon',rank})),...spells.map(rank=>({kind:'spell',rank})),...armor.map(rank=>({kind:'armor',rank})),...(p.spareHelmets||[]).map(rank=>({kind:'helmet',rank})),...(p.spareShields||[]).map(item=>({kind:'shield',rank:item.rank})),
+    ...Array.from({length:p.fishingRods||0},()=>({kind:'fishing-rod'})),...Array.from({length:p.fishingBait||0},()=>({kind:'fishing-bait'})),...Array.from({length:p.turnTokens||0},()=>({kind:'turn-token'})),...Array.from({length:p.scryRelics||0},()=>({kind:'scry-relic'})),...Array.from({length:p.manaCrystals||0},()=>({kind:'mana-crystal'})),...(p.sigils||[]).map(symbol=>({kind:'sigil',symbol})),...Array.from({length:p.ale||0},()=>({kind:'ale'})),...Array.from({length:p.food},()=>({kind:'food'})),...p.flasks.map(()=>({kind:'flask'})),...(p.mushrooms||[]).map(()=>({kind:'mushroom'})),...Array.from({length:p.gems||0},()=>({kind:'gem'})),...(p.torches||[]).map(()=>({kind:'torch'})),...Array.from({length:p.flint||0},()=>({kind:'flint'})),...Array.from({length:p.keys},()=>({kind:'key'})),
     ...(p.gold?[{kind:'relic',qty:p.gold}]:[])
   ];
-  const equipped=[...(p.activeTorch?[{kind:'torch'}]:[]),...(p.weapon?[{kind:'weapon',rank:p.weapon,light:p.race==='Halfling'}]:[]),...(p.spell?[{kind:'spell',rank:p.spell}]:[]),...(p.armor?[{kind:'armor',rank:p.armor}]:[]),...(p.shield?[{kind:'shield',rank:p.shield}]:[])];
+  const equipped=[...(p.activeTorch?[{kind:'torch'}]:[]),...(p.weapon?[{kind:'weapon',rank:p.weapon,light:p.race==='Halfling'}]:[]),...(p.spell?[{kind:'spell',rank:p.spell}]:[]),...(p.armor?[{kind:'armor',rank:p.armor}]:[]),...(p.helmet?[{kind:'helmet',rank:p.helmet}]:[]),...(p.shield?[{kind:'shield',rank:p.shield}]:[])];
   const total=[...items,...equipped,...bags.map(capacity=>({kind:'bag',capacity}))].reduce((sum,item)=>sum+itemWeight(item),0);
   const weight=Math.round(total*100)/100,weightLimit=p.strength*2,slots=items.length,bagUnits=bags.reduce((sum,capacity)=>sum+bagUnitsFor(capacity),0),slotLimit=Math.min(PERSONAL_BAG_UNITS*SMALL_BAG_SLOTS,bags.reduce((sum,capacity)=>sum+capacity,0));
   return {weight,weightLimit,slots,slotLimit,bags:bags.length,bagUnits,maxBagUnits:PERSONAL_BAG_UNITS,smallBags:bags.filter(x=>x===SMALL_BAG_SLOTS).length,largeBags:bags.filter(x=>x===LARGE_BAG_SLOTS).length,overweight:weight>weightLimit+1e-9||slots>slotLimit};
@@ -83,20 +86,25 @@ function put(p,item){
       if(item.rank<=p.armor)p.spareArmor.push(item.rank);
       else{if(p.armor)p.spareArmor.push(p.armor);p.armor=item.rank;}
       return true;
+    case 'helmet':{p.spareHelmets??=[];if(p.race==='Halfling'&&item.rank>1||item.rank<=(p.helmet||0))p.spareHelmets.push(item.rank);else{if(p.helmet)p.spareHelmets.push(p.helmet);p.helmet=item.rank;}return true;}
     case 'shield':{
       p.spareShields??=[];const condition=item.condition??shieldMax(item.rank);
       if(p.shield&&(item.rank<p.shield||item.rank===p.shield&&condition<=shieldCondition(p)))p.spareShields.push({rank:item.rank,condition});
       else{if(p.shield)p.spareShields.push({rank:p.shield,condition:shieldCondition(p)});p.shield=item.rank;p.shieldIntegrity=condition;}return true;
     }
     case 'food':{p.foodQuality??=[];while(p.foodQuality.length<p.food)p.foodQuality.push(null);p.foodQuality.push(item.quality??null);p.food++;return true;}
+    case 'fishing-rod':p.fishingRods=(p.fishingRods||0)+1;return true;
+    case 'fishing-bait':p.fishingBait=(p.fishingBait||0)+1;return true;
     case 'turn-token':p.turnTokens=(p.turnTokens||0)+1;return true;
+    case 'scry-relic':p.scryRelics=(p.scryRelics||0)+1;return true;
+    case 'mana-crystal':p.manaCrystals=(p.manaCrystals||0)+1;return true;
     case 'sigil':if(!validSigil(item.symbol))return false;(p.sigils??=[]).push(item.symbol);return true;
     case 'gem':p.gems=(p.gems||0)+1;return true;
     case 'ale':p.ale=(p.ale||0)+1;return true;
     case 'mushroom':p.mushrooms??=[];p.mushrooms.push({contents:item.contents,source:item.source??null,...(item.known===true?{known:true}:{})});return true;
     case 'torch':p.torches??=[];p.torches.push({fuel:Math.max(0,item.fuel??80)});return true;
     case 'flint':p.flint=(p.flint||0)+1;return true;
-    case 'flask':p.flasks.push(item.source?{contents:item.contents,source:item.source}:item.contents);return true;
+    case 'flask':p.flasks.push(item.known===true?{contents:item.contents,known:true,...(item.source?{source:item.source}:{})}:item.source?{contents:item.contents,source:item.source}:item.contents);return true;
     case 'key':p.keys++;return true;
     case 'bag':p.bags??=[];p.bags.push(bagSize(item.capacity));return true;
     case 'relic':p.gold+=item.qty??1;return true;
@@ -121,7 +129,11 @@ export function receive(p,item){
 export function peekDrop(p,kind){
   if(kind==='sigil'||kind.startsWith('sigil:')){const symbol=kind==='sigil'?p.sigils?.[0]:kind.slice(6);return p.sigils?.includes(symbol)?{kind:'sigil',symbol}:null;}
   switch(kind){
+    case 'fishing-rod':return p.fishingRods?{kind:'fishing-rod'}:null;
+    case 'fishing-bait':return p.fishingBait?{kind:'fishing-bait'}:null;
     case 'turn-token':return p.turnTokens?{kind:'turn-token'}:null;
+    case 'scry-relic':return p.scryRelics?{kind:'scry-relic'}:null;
+    case 'mana-crystal':return p.manaCrystals?{kind:'mana-crystal'}:null;
     case 'food':return p.food?{kind:'food',...(p.foodQuality?.[0]?{quality:p.foodQuality[0]}:{})}:null;
     case 'ale':return p.ale?{kind:'ale'}:null;
     case 'gem':return p.gems?{kind:'gem'}:null;
@@ -139,6 +151,8 @@ export function peekDrop(p,kind){
     case 'equipped-shield':return p.shield?{kind:'shield',rank:p.shield,condition:shieldCondition(p)}:null;
     case 'equipped-spell':return p.spell?{kind:'spell',rank:p.spell}:null;
     case 'equipped-armor':return p.armor?{kind:'armor',rank:p.armor}:null;
+    case 'helmet':return p.spareHelmets?.length?{kind:'helmet',rank:p.spareHelmets[0]}:null;
+    case 'equipped-helmet':return p.helmet?{kind:'helmet',rank:p.helmet}:null;
     case 'relic':return p.gold?{kind:'relic',qty:1}:null;
     case 'bag':case 'small-bag':case 'large-bag':{
       const index=bagDropIndex(p,kind);if(index<0)return null;
@@ -153,7 +167,11 @@ export function removeItem(p,kind){
   const item=peekDrop(p,kind);if(!item)return null;
   if(item.kind==='sigil'){p.sigils.splice(p.sigils.indexOf(item.symbol),1);return item;}
   switch(kind){
+    case 'fishing-rod':p.fishingRods--;break;
+    case 'fishing-bait':p.fishingBait--;break;
     case 'turn-token':p.turnTokens--;break;
+    case 'scry-relic':p.scryRelics--;break;
+    case 'mana-crystal':p.manaCrystals--;break;
     case 'food':p.food--;p.foodQuality?.shift();break;
     case 'gem':p.gems--;break;
     case 'ale':p.ale--;break;
@@ -171,10 +189,12 @@ export function removeItem(p,kind){
     case 'equipped-shield':p.shield=0;p.shieldIntegrity=0;break;
     case 'equipped-spell':p.spell=0;break;
     case 'equipped-armor':p.armor=0;break;
+    case 'helmet':p.spareHelmets.shift();break;
+    case 'equipped-helmet':p.helmet=0;break;
     case 'relic':p.gold--;break;
     case 'bag':case 'small-bag':case 'large-bag':p.bags.splice(bagDropIndex(p,kind),1);break;
   }
   return item;
 }
-export const dropKinds=['food','ale','sigil','turn-token','gem','mushroom','flask','torch','equipped-torch','flint','key','weapon','spell','armor','equipped-weapon','equipped-spell','equipped-armor','shield','equipped-shield','relic','bag'];
+export const dropKinds=['fishing-rod','fishing-bait','food','ale','sigil','turn-token','scry-relic','mana-crystal','gem','mushroom','flask','torch','equipped-torch','flint','key','weapon','spell','armor','equipped-weapon','equipped-spell','equipped-armor','helmet','equipped-helmet','shield','equipped-shield','relic','bag'];
 export const cargoWeight=n=>Math.round(n.cargo.reduce((sum,item)=>sum+itemWeight(item),0)*100)/100;

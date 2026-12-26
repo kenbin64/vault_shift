@@ -58,3 +58,19 @@ export function installRiverRoute(s){
   a.mask|=d.bit;b.mask|=d.back;a.forestEdges[j]='bridge';b.forestEdges[(j+3)%6]='bridge';
  }
 }
+
+// Forest domains are contiguous, deterministic, and bounded. Terrain and quest
+// layout remain untouched; only the habitat membership and visual theme change.
+export function installForestDomains(s,neighbors){
+ const residents=s.monsters.filter(n=>n.level===FOREST_LEVEL&&['gnome','imp','fairy'].includes(n.species));
+ const board=s.boards[FOREST_LEVEL],claims=new Map(),frontier=[];
+ const theme={gnome:'garden',imp:'woodland',fairy:'waterside'};
+ for(const n of residents){n.habitat={level:FOREST_LEVEL,home:n.pos,hexes:[n.pos]};claims.set(n.pos,n.id);frontier.push({n,pos:n.pos,depth:0});}
+ for(let i=0;i<frontier.length;i++){const {n,pos,depth}=frontier[i];
+  if(depth>=2)continue;
+  for(const to of DIRECTIONS.map(d=>edge(pos,d)).filter(id=>id!==null)){
+   const tile=board[to];if(claims.has(to)||tile.void||tile.terrain==='river'||tile.forestGate||tile.forestDock||tile.queenFountain||to===FOREST_START)continue;
+   claims.set(to,n.id);n.habitat.hexes.push(to);tile.habitatTheme=theme[n.species];frontier.push({n,pos:to,depth:depth+1});
+  }
+ }
+}

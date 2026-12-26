@@ -7,7 +7,7 @@ export function die(s,sides){
 export const strengthBonus=strength=>Math.max(-2,Math.min(4,Math.floor(((strength??10)-10)/2)));
 export const innateMagic=n=>['mage','healer'].includes(n.role)||['fairy','gnome','imp'].includes(n.species)&&!n.miniBoss;
 export const staminaPenalty=n=>(n.energy??12)===0?2:(n.energy??12)<=3?1:0;
-export const defenseRating=n=>10+Math.min(3,n.armor||0)+(n.shield&&shieldCondition(n)>0?1:0)+(n.defenseBonus||0);
+export const defenseRating=n=>Math.max(6,10+Math.min(3,n.armor||0)+(n.helmet?1:0)+(n.shield&&shieldCondition(n)>0?1:0)+(n.defenseBonus||0)-staminaPenalty(n));
 export const canRelicCast=p=>!innateMagic(p)&&((p.spareSpells?.length||0)>0||p.mushroomBuff?.kind==='power');
 export function profile(a,target,{relicRank=0,npc=false}={}){
  const caster=innateMagic(a),dragon=target.appearance==='dragon'&&!npc,charged=(a.mana??12)>0;
@@ -36,11 +36,14 @@ export function attackRoll(s,p,n,company=0,options={}){
 }
 export function incomingRoll(s,n,target){return resolveRoll(s,n,target,{npc:true});}
 export function mitigateDamage(target,damage,{apply=true}={}){
- damage=Math.max(0,damage||0);const strength=Math.min(damage,Math.max(0,strengthBonus(target.strength))),armor=Math.min(damage-strength,target.armor||0);
- let lost=damage-strength-armor;
- if(target.mushroomBuff?.kind==='ward')lost=Math.max(0,lost-2);
- const shield=Math.min(lost,target.shield?shieldCondition(target):0,target.shield?(target.shield+1):0);lost-=shield;
+ // Strength adds attack force, never acts as passive armor. Actual protection
+ // can absorb/deflect the entire blow; fatigue weakens active shield use.
+ damage=Math.max(0,damage||0);const armor=Math.min(damage,Math.max(0,target.armor||0)+Math.min(2,target.helmet||0));
+ let lost=damage-armor;
+ const ward=target.mushroomBuff?.kind==='ward'?Math.min(lost,2):0;lost-=ward;
+ const stamina=staminaPenalty(target),shieldLimit=target.shield?Math.max(0,target.shield+1-stamina):0;
+ const shield=Math.min(lost,target.shield?shieldCondition(target):0,shieldLimit);lost-=shield;
  if(apply&&shield){target.shieldIntegrity=shieldCondition(target)-shield;if(target.shieldIntegrity===0)target.shield=0;}
- return {damage,strength,armor,shield,lost};
+ return {damage,strength:0,armor,ward,shield,stamina,lost,deflected:damage>0&&lost===0};
 }
 export function estimateDamage(a,target,options={}){const r=profile(a,target,options),power=a.mushroomBuff?.kind==='power'?(innateMagic(a)?4:2):0;return mitigateDamage(target,Math.max(1,Math.ceil(r.sides/2)+r.damageSTR+r.gear+power-r.stamina),{apply:false}).lost;}
