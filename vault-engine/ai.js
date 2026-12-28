@@ -1,3 +1,4 @@
+import {openingBotAction,needsForestCure} from './guided-opening.js';
 import {log} from './rules.js';
 import {projectChestGear} from './chest-rewards.js';
 import {courtNeedsMask} from './court.js';
@@ -88,21 +89,32 @@ function danger(s,p){
   return s.monsters.filter(m=>m.id!=='boss'&&hostileGuard(m)&&m.level===p.level&&knownTo(s,p,m.level,m.pos)&&dist(s,p,m)<=1).length;
 }
 // When a portal is already open, route toward its known coordinate instead of farming items.
+// Search by aligned trail length so a detour does not reverse the target.
+function nearestUnexplored(s,p,unknown){
+ const targets=new Set(unknown.map(t=>t.id));
+ const queue=new Set([p.pos]);
+ for(const pos of queue){
+  if(targets.has(pos))return pos;
+  for(const next of neighbors(s,p.level,pos))queue.add(next);
+ }
+ return null;
+}
 function approachGate(s,p,actions){
  let goal=portalPosition(s,p.level);
  if(p.level===CASTLE_START+1&&courtNeedsMask(p,s))goal=s.merchants.find(n=>n.maskSeller).pos;
  if(p.level===DRAGON_LEVEL&&goal===null&&!p.shield)goal=STAIRS;
+ if(goal===null&&p.level===CASTLE_START+1&&p.mask&&!p.danced)goal=EXIT;
  if(goal===null&&p.level>=DRAGON_LEVEL){
   const visible=s.monsters.filter(m=>m.level===p.level&&knownTo(s,p,p.level,m.pos));
   const priority=visible.find(m=>m.id==='boss'&&royalGuardsCleared(s,p.id)||m.id!=='boss'&&!m.defeated&&canStrike(p,m)&&hostileGuard(m)&&(m.type==='boss'||m.miniBoss||p.level===LEVELS-1));
   const unknown=s.boards[p.level].filter(t=>!t.void&&!knownTo(s,p,p.level,t.id)&&!(p.level===CASTLE_START+1&&t.id===EXIT));
-  goal=s.boards[p.level].find(t=>!p.fireMail&&t.fireMail&&knownTo(s,p,p.level,t.id))?.id??priority?.pos??unknown.sort((a,b)=>near(a.id,p.pos)-near(b.id,p.pos))[0]?.id??null;
+  goal=s.boards[p.level].find(t=>!p.fireMail&&t.fireMail&&knownTo(s,p,p.level,t.id))?.id??priority?.pos??nearestUnexplored(s,p,unknown);
  }
  if(goal===null||p.pos===goal||!p.level)return;
  const board=s.boards[p.level], queue=[goal], dist=new Map([[goal,0]]);
  for(const pos of queue)for(const d of DIRECTIONS){
   const j=edge(pos,d);
-  if(j===null||board[j].void||dist.has(j))continue;
+  if(j===null||board[j].void||dist.has(j)||(s.occupiedRotation&&!neighbors(s,p.level,pos).includes(j)))continue;
   dist.set(j,dist.get(pos)+1);queue.push(j);
  }
  const options=DIRECTIONS.filter(d=>dist.get(edge(p.pos,d))<dist.get(p.pos));
@@ -113,36 +125,41 @@ function approachGate(s,p,actions){
  const side=options.find(d=>openings(board[p.pos])&d.bit)??options[0];
  if(!side)return;
  const j=edge(p.pos,side);
- const cell=!(openings(board[p.pos])&side.bit)?p.pos:!(openings(board[j])&side.back)?j:null;
+ const cell=!(openings(board[p.pos])&side.bit)&&!!(openings(board[j])&side.back)?p.pos:null;
  if(cell===null)return actions.find(a=>a.kind==='guard-attack'&&s.guards.some(g=>g.id===a.target&&(g.a===j||g.b===j)));
  return actions.find(a=>a.kind==='rotate'&&a.to===cell);
 }
 function forestDecision(s,p,actions){
+ const intro=openingBotAction(s,p,actions);if(intro)return intro;
  const incoming=actions.find(a=>a.kind==='alliance-accept');if(incoming){const q=s.players.find(x=>x.id===incoming.target);return allianceInterest(s,p,q)>=.5?incoming:actions.find(a=>a.kind==='alliance-decline'&&a.target===q.id)||incoming;}
  const immediate=botTrialAction(s,p,actions)||(p.venom?actions.find(a=>a.kind==='combat-recover'&&a.give==='potion'):null)||actions.find(a=>a.kind==='unlock-sigil')||actions.find(a=>a.kind==='stairs'||a.kind==='talk-queen'&&trialsComplete(p));if(immediate)return immediate;
+ if(s.opening){const t=s.boards[FOREST_LEVEL][p.pos],collect=actions.find(a=>a.kind==='collect');
+  if(collect&&(t.weapon&&!magicUser(p)&&!p.weapon||t.spell&&magicUser(p)&&!p.spell||p.healthMeter<35&&(t.food||t.stash.some(x=>x.kind==='food'))||p.venom&&t.stash.some(x=>x.kind==='flask'&&x.known&&x.contents==='healing-potion')))return collect;
+ }
  if(!p.mushrooms?.some(m=>m.known&&m.contents==='common')&&actions.some(a=>a.kind==='collect')){const t=s.boards[FOREST_LEVEL][p.pos];if(t.stash?.some(m=>m.kind==='mushroom'&&m.known&&m.contents==='common'))return actions.find(a=>a.kind==='collect');}
  if(p.healthMeter<25){const food=actions.find(a=>a.kind==='eat'||a.kind==='eat-here')||actions.find(a=>a.kind==='eat-mushroom-here')||(p.mushrooms?.length>1?actions.find(a=>a.kind==='eat-mushroom'):null);if(food)return food;}
  const attack=actions.find(a=>a.kind==='attack');if(attack&&actions.every(a=>a.kind!=='move'))return attack;
  const pick=actions.find(a=>a.kind==='drink-here'&&(p.hp<p.maxHp||p.energy<5));if(pick)return pick;
  const map=new Set(p.explored[FOREST_LEVEL]||[]);
- const targets=p.ankh?[s.forest.gate]:trialsComplete(p)?[s.forest.queen]:s.forest.trials.filter(t=>!p.forestTrials[t.id].done).map(t=>t.pos);
+ const recover=s.opening&&needsForestCure(p)&&!s.opening.safe.includes(p.pos);const targets=recover?[s.opening.wilds]:p.ankh?[s.forest.gate]:trialsComplete(p)?[s.forest.queen]:s.forest.trials.filter(t=>!p.forestTrials[t.id].done).map(t=>t.pos);
  const hasToll=p.riverVoyage||p.mushrooms?.some(m=>m.known&&m.contents==='common');
- const visible=targets.filter(pos=>map.has(pos));const supplies=[...map].filter(pos=>s.boards[FOREST_LEVEL][pos].stash?.some(m=>m.kind==='mushroom'&&m.known&&m.contents==='common'));
- const wanted=!hasToll&&supplies.length?new Set(supplies):visible.length?new Set(visible):null;
+ const visible=targets.filter(pos=>map.has(pos));const supplies=[...map].filter(pos=>(!s.opening||s.opening.safe.includes(pos)===s.opening.safe.includes(p.pos))&&s.boards[FOREST_LEVEL][pos].stash?.some(m=>m.kind==='mushroom'&&m.known&&m.contents==='common'));
+ const wanted=s.opening&&visible.length?new Set([...visible,...(!hasToll?supplies:[])]):!hasToll&&supplies.length?new Set(supplies):visible.length?new Set(visible):null;
  const seen=new Set([p.pos]),q=[{pos:p.pos,first:null}];
  for(const cur of q){
    if(cur.first!==null&&(wanted?wanted.has(cur.pos):!map.has(cur.pos))){
     const move=actions.find(a=>['move','embark-river'].includes(a.kind)&&a.to===cur.first);if(move)return move;
+    if(attack)return attack;
     const dir=DIRECTIONS.find(d=>edge(p.pos,d)===cur.first);
     if(dir){
       const board=s.boards[FOREST_LEVEL];
       if(board[cur.first].terrain==='river'&&!p.riverVoyage&&!p.mushrooms?.some(m=>m.known&&m.contents==='common')){const collect=actions.find(a=>a.kind==='collect');if(collect)return collect;}
-      const cell=!(openings(board[p.pos])&dir.bit)?p.pos:!(openings(board[cur.first])&dir.back)?cur.first:null;
+      const cell=!(openings(board[p.pos])&dir.bit)&&!!(openings(board[cur.first])&dir.back)?p.pos:null;
       const rotate=actions.find(a=>a.kind==='rotate'&&a.to===cell);if(rotate)return rotate;
     }
    }
    if(!map.has(cur.pos))continue;
-   for(const d of DIRECTIONS){const pos=edge(cur.pos,d);if(pos!==null&&!seen.has(pos)&&!lockedSigil(s,FOREST_LEVEL,pos)&&(hasToll||s.boards[FOREST_LEVEL][pos].terrain!=='river')){
+   for(const d of DIRECTIONS){const pos=edge(cur.pos,d);if(pos!==null&&!seen.has(pos)&&(!s.occupiedRotation||neighbors(s,FOREST_LEVEL,cur.pos).includes(pos))&&(!s.opening||s.opening.safe.includes(cur.pos)===s.opening.safe.includes(pos))&&!lockedSigil(s,FOREST_LEVEL,pos)&&(hasToll||s.boards[FOREST_LEVEL][pos].terrain!=='river')){
      seen.add(pos);q.push({pos,first:cur.first??pos});
    }}
  }

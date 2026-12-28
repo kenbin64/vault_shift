@@ -1,7 +1,7 @@
 // Discovery caches are finite and generated once. Ordinary consumables stay out of treasure chests.
 export function installHiddenGold(s){
  for(const [level,board] of s.boards.entries()){
-  const eligible=board.filter(t=>!t.void&&!t.grandChamber&&!t.forestGate&&!t.queenFountain&&!t.forestDock&&!t.forestTrial&&t.terrain!=='river'&&t.id!==12&&t.id!==24);
+  const eligible=board.filter(t=>!t.void&&!t.openingZone&&!t.grandChamber&&!t.forestGate&&!t.queenFountain&&!t.forestDock&&!t.forestTrial&&t.terrain!=='river'&&t.id!==12&&t.id!==24);
   if(!eligible.length)continue;
   const t=eligible[((s.seed>>>0)+31*level)%eligible.length];t.hiddenGold=2+((s.seed+level)>>>0)%4;
  }
@@ -16,7 +16,7 @@ export function chestBonus(kind,player){
 // not block any ordinary path or alter the campaign's required equipment.
 export function installKeyedPassages(s){
  for(const level of [1,2,4]){
-  const board=s.boards[level],choices=board.filter(t=>!t.void&&t.id!==12&&t.id!==24&&!t.grandChamber&&!t.sideChallenge&&!t.runeGate&&!t.trap&&!t.prisoner&&!s.monsters.some(n=>n.level===level&&n.pos===t.id));
+  const board=s.boards[level],choices=board.filter(t=>!t.void&&!t.openingZone&&t.id!==12&&t.id!==24&&!t.grandChamber&&!t.sideChallenge&&!t.runeGate&&!t.trap&&!t.prisoner&&!s.monsters.some(n=>n.level===level&&n.pos===t.id));
   if(choices.length)choices[((s.seed>>>0)+level*23)%choices.length].keyedPassage={open:false};
  }
 }

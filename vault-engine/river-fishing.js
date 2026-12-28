@@ -19,7 +19,7 @@ const fraction=(seed,key)=>fishHash(seed,key)/4294967296;
 function makeFish(seed,site,i){const r=name=>fraction(seed,site+':'+i+':'+name),species=(i===0?2:i===1?3:Math.floor(r('species')*SPECIES.length));return {id:site+':fish-'+i,species,zone:Math.floor(r('zone')*3),hunger:Math.round((.34+r('hunger')*.63)*1000)/1000,caution:Math.round((.10+r('caution')*.62)*1000)/1000,strength:Math.round((.18+r('strength')*.72)*1000)/1000,curiosity:Math.round((.25+r('curiosity')*.72)*1000)/1000,status:'free',rewarded:false};}
 const wet=t=>!!t&&(t.terrain==='river'||t.forestDock||t.forestEdges?.some(e=>e==='river'||e==='bridge'));
 export function installFishing(s){if(!s.forest||s.fishing)return false;const level=s.forest.level,board=s.boards[level];if(!Array.isArray(board))return false;
- const banks=board.filter(t=>wet(t)&&!t.void&&!t.forestGate&&!t.queenFountain&&!t.forestTrial);
+ const banks=board.filter(t=>wet(t)&&!t.void&&!t.openingZone&&!t.forestGate&&!t.queenFountain&&!t.forestTrial);
  const sites=banks.map(t=>{const id=level+':'+t.id,count=4+fishHash(s.seed,id)%3;return {id,level,pos:t.id,fish:Array.from({length:count},(_,i)=>makeFish(s.seed,id,i)),sessions:[],attempts:0};});
  s.fishing={sites};
  // A single seeded optional shore chest contains starting tackle. Never put loot on river tiles.
@@ -34,7 +34,7 @@ const atMerchant=(s,p)=>!isRemoteQuest(s,p)&&s.forest?.level===p.level&&(s.merch
 const hasStock=(n,kind)=>n?.inventory?.bags?.some(b=>b.contents.some(i=>i.kind===kind))||false;
 const currency=p=>(p.mushrooms||[]).filter(x=>x.known===true&&x.contents==='common').length;
 const rod=p=>p.fishingRods||0,bait=p=>p.fishingBait||0;
-const food=f=>({kind:'food',quality:SPECIES[f.species].food});
+const food=f=>({kind:'food',quality:'fine'});
 const fishById=(site,id)=>site.fish.find(f=>f.id===id);
 const item=kind=>({kind});
 export function fishActions(s,p,{canReceive=()=>true}={}){

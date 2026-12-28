@@ -1,7 +1,9 @@
+import {restoreOccupiedRoutes} from './vault-engine/rotation-navigation.js';
+import {restoreSafeOpening,seedSafeCurrency} from './vault-engine/guided-opening.js';
 import {questionDefinition,QUESTION_TTL_MS,SOCIAL_COOLDOWN_MS} from './portal/vault-shift/social-questions.js';
 import {setQuestMembership,questMembership,questMode,nearbyQuestKeys,pruneQuestMembership,isRemoteQuest} from './vault-engine/quest-parties.js';
 import {validReaction,REACTION_COOLDOWN_MS} from './portal/vault-shift/emoji-reactions.js';
-import {issueResume,identifyResume,missingParticipants,pauseCampaign,resumeCampaign,setHumanPresence,publicCampaign} from './vault-engine/campaign-save.js';
+import {issueResume,identifyResume,missingParticipants,pauseCampaign,resumeCampaign,setHumanPresence,publicCampaign,noteDeparture,updateRejoinCheckpoints,rejoinEligibility} from './vault-engine/campaign-save.js';
 import {normalizeAppearance} from './portal/vault-shift/character-profile.js';
 import {choosePlayerColor} from './portal/vault-shift/player-colors.js';
 import {validRaceRole,defaultRace} from './portal/vault-shift/races.js';
@@ -62,14 +64,14 @@ export class VaultRoom extends DurableObject {
   return new Response(null,{status:101,webSocket:client});
  });}
  sockets(){return this.ctx.getWebSockets().filter(ws=>attachment(ws).id);}
- async saved(){return await this.ctx.storage.get('room');}
+ async saved(){const room=await this.ctx.storage.get('room');if(room?.game){restoreSafeOpening(room.game);seedSafeCurrency(room.game);if(!room.game.occupiedRotation)restoreOccupiedRoutes(room.game);}return room;}
  start(room){
   const fixtureSeed=this.env.VAULT_QA_SEED;
   const seed=typeof fixtureSeed==='string'&&/^\d{1,9}$/.test(fixtureSeed)?Number(fixtureSeed):crypto.getRandomValues(new Uint32Array(1))[0];
-  room.game=createGame({seed,mode:room.mode,roster:room.roster});
+  room.game=createGame({seed,mode:room.mode,roster:room.roster,guidedOpening:'rotating-hub',freeRotation:true});
   room.deadline=Date.now()+GAME_MS;record(room,'The adventure begins.',1);
  }
- async publish(room){if(room.game)pruneQuestMembership(room.game);await this.ctx.storage.put('room',room);await this.schedule(room);this.broadcast(room);}
+ async publish(room){if(room.game){pruneQuestMembership(room.game);const ids=this.sockets().map(ws=>attachment(ws).id);for(const id of updateRejoinCheckpoints(room,ids)){const name=room.roster.find(p=>p.id===id)?.name||'A missing participant';record(room,name+' missed the level transition and cannot reclaim this campaign seat.');}}await this.ctx.storage.put('room',room);await this.schedule(room);this.broadcast(room);}
  broadcast(room){
   const view={code:room.code,host:room.host,max:room.max,mode:room.mode,roster:room.roster,started:!!room.game,socialWaiting:!!room.socialPending,deadline:room.deadline??null,...publicCampaign(room,this.sockets().map(ws=>attachment(ws).id))};
   for(const ws of this.sockets()){
@@ -128,9 +130,10 @@ export class VaultRoom extends DurableObject {
     const id=await identifyResume(room,a.code,m.token);
     if(!id)throw Error('Saved campaign or private resume key not found.');
     if(room.game.phase!=='playing')throw Error('This campaign has already ended.');
+    const eligibility=rejoinEligibility(room,id,this.sockets().map(ws=>attachment(ws).id));if(!eligibility.allowed)throw Error(eligibility.reason);
     for(const other of this.sockets())if(other!==ws&&attachment(other).id===id){other.serializeAttachment({});close(other);}
     ws.serializeAttachment({...attachment(ws),id});
-    if(!room.paused){setHumanPresence(room,id,true);room.botBlocked=false;room.botBurst=0;}
+    setHumanPresence(room,id,true);if(!room.paused){room.botBlocked=false;room.botBurst=0;}
     await this.publish(room);return;
    }
    if(m.type==='create'||m.type==='join'){
@@ -325,6 +328,7 @@ export class VaultRoom extends DurableObject {
   const {id}=attachment(ws);ws.serializeAttachment({});
   if(!id)return;
   const room=await this.saved();if(!room)return;
+  if(room.game)noteDeparture(room,id);
   if(room.socialPending&&[room.socialPending.from,room.socialPending.to].includes(id))this.settleSocial(room,'disconnected');if(room.game)setQuestMembership(room.game,id,null);if(room.questInvites)delete room.questInvites[id];if(room.tradeHold&&(room.tradeHold.from===id||room.tradeHold.to===id))this.finishHeldTrade(room,'cancel');
   if(room.paused){await this.publish(room);return;}
   if(room.game?.phase==='playing'&&(room.host===id||!this.sockets().length)){

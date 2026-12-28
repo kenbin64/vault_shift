@@ -37,18 +37,25 @@ export function makeForest(seed){
  tiles[FOREST_START].food=true;tiles[FOREST_START].flask='water';tiles[FOREST_START].habitatTheme='woodland';
  return {tiles,queen,gate};
 }
-export const queenWords='Fairy Queen: You seek the crown? Prove your worth. Master the three dungeon floors, defeat Red Fire Death with the Dragon Lance, survive the castle gauntlet, then win the guards\' allegiance or neutralize them. The living King alone may grant his crown. Seek the stone passage into the dungeon.';
+export const queenWords="Fairy Queen: Thou hast proven thy worth. Take this Ankh to open the dungeon. Defeat Red Fire Death and unlock the secret passage to the castle with the Ankh. Earn the King's respect, and the crown shall be thine. Go forth, brave traveler!";
 
 
+export function dryWildsConnected(s,riverIds=[],skip=null){
+ if(!s.opening)return true;
+ const board=s.boards[FOREST_LEVEL],blocked=new Set([...s.opening.safe,...riverIds,...(skip==null?[]:[skip])]),start=s.opening.wilds;
+ if(blocked.has(start))return false;
+ const seen=new Set([start]);for(const at of seen)for(const d of DIRECTIONS){const to=edge(at,d);if(to!==null&&!blocked.has(to)&&!board[to].void)seen.add(to);}
+ return board.every(t=>t.void||blocked.has(t.id)||seen.has(t.id));
+}
 export function installRiverRoute(s){
- const f=s.forest,board=s.boards[FOREST_LEVEL],reserved=new Set([FOREST_START,f.queen,f.gate,...f.trials.map(t=>t.pos),...s.monsters.filter(n=>n.level===FOREST_LEVEL).map(n=>n.pos),...s.merchants.filter(n=>n.level===FOREST_LEVEL).map(n=>n.pos)]);
+ const f=s.forest,board=s.boards[FOREST_LEVEL],reserved=new Set([FOREST_START,...(s.opening?[...s.opening.safe,s.opening.wilds]:[]),f.queen,f.gate,...f.trials.map(t=>t.pos),...s.monsters.filter(n=>n.level===FOREST_LEVEL).map(n=>n.pos),...s.merchants.filter(n=>n.level===FOREST_LEVEL).map(n=>n.pos)]);
  for(const t of board)t.terrain=t.id===FOREST_START||t.forestGate?'land':t.forestTrial==='gnome'?'garden':'forest';
- const candidates=DIRECTIONS.map(d=>({d,to:edge(FOREST_START,d)})).filter(({to})=>to!==null&&!reserved.has(to));
+ const candidates=s.opening?[]:DIRECTIONS.map(d=>({d,to:edge(FOREST_START,d)})).filter(({to})=>to!==null&&!reserved.has(to));
  // Find a two-water-cell voyage starting at a dry dock. This is a real board route.
  let route=null;
  for(const first of candidates){const next=DIRECTIONS.map(d=>({d,to:edge(first.to,d)})).find(({to})=>to!==null&&to!==FOREST_START&&!reserved.has(to));if(next){route=[FOREST_START,first.to,next.to];break;}}
  if(!route){
-  for(const t of board){if(reserved.has(t.id))continue;const d=DIRECTIONS.find(d=>{const to=edge(t.id,d);return to!==null&&!reserved.has(to)});if(d){route=[t.id,edge(t.id,d)];break;}}
+  for(const t of board){if(reserved.has(t.id))continue;const d=DIRECTIONS.find(d=>{const to=edge(t.id,d);return to!==null&&!reserved.has(to)&&dryWildsConnected(s,[to])});if(d){route=[t.id,edge(t.id,d)];break;}}
  }
  if(!route)throw Error('No river route');f.riverRoute=route.slice();
  for(const id of route.slice(1)){const t=board[id];t.terrain='river';t.rotation=0;t.stash=[];t.gold=0;t.food=false;t.flask=null;t.waterFeature=null;t.habitatTheme=null;t.outdoors=true;}
@@ -69,7 +76,7 @@ export function installForestDomains(s,neighbors){
  for(let i=0;i<frontier.length;i++){const {n,pos,depth}=frontier[i];
   if(depth>=2)continue;
   for(const to of DIRECTIONS.map(d=>edge(pos,d)).filter(id=>id!==null)){
-   const tile=board[to];if(claims.has(to)||tile.void||tile.terrain==='river'||tile.forestGate||tile.forestDock||tile.queenFountain||to===FOREST_START)continue;
+   const tile=board[to];if(claims.has(to)||tile.void||tile.terrain==='river'||tile.openingZone||tile.forestGate||tile.forestDock||tile.queenFountain||to===FOREST_START)continue;
    claims.set(to,n.id);n.habitat.hexes.push(to);tile.habitatTheme=theme[n.species];frontier.push({n,pos:to,depth:depth+1});
   }
  }

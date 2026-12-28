@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {carvedWoodMaterial} from './carved-human.js';
 // Each section is genuine reusable 3D geometry, not a flat wall texture.
 // Geometry is shared; each wall uses a single instanced draw call per stone family.
-const rockGeo=new THREE.DodecahedronGeometry(1,0),blockGeo=new THREE.BoxGeometry(1,1,1);
-const material=(color,roughness)=>new THREE.MeshStandardMaterial({color,roughness,metalness:0,flatShading:true});
+const rockGeo=new THREE.DodecahedronGeometry(1,0),blockGeo=new RoundedBoxGeometry(1,1,1,1,.08);
+const material=(color,roughness)=>carvedWoodMaterial(color,roughness,0,true);
 const rockMat=material('#ffffff',.99),graniteMat=material('#ffffff',.76),mortarMat=material('#292e36',.96),graniteMortar=material('#77766b',.88);
 const tm=new THREE.Object3D();
 function seedRandom(seed){let n=seed>>>0;return()=>{n=(Math.imul(n,1664525)+1013904223)>>>0;return n/4294967296;};}
@@ -13,7 +15,7 @@ function stones(group,geo,mat,rows){
  mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;group.add(mesh);
 }
 export function rockWall(width,seed=1){
- const group=new THREE.Group(),rand=seedRandom(seed),palette=['#50515a','#60616c','#666566','#4b4d53','#77716b','#45474a'];
+ const group=new THREE.Group(),rand=seedRandom(seed),palette=['#625348','#716052','#827062','#514A43','#887565','#4F4941'];
  group.userData.wallTheme='dungeon-rock';backing(group,width,1.16,.32,mortarMat);
  const rows=[];for(let level=0;level<3;level++){const count=level===1?6:5,span=width/count;
  for(let i=0;i<count;i++){const cx=-width/2+span*(i+.5);rows.push({x:cx+(rand()-.5)*.10,y:.22+level*.365+(rand()-.5)*.06,z:(rand()-.5)*.15,w:span*.58,h:.24+rand()*.07,d:.26+rand()*.12,rx:(rand()-.5)*.48,ry:(rand()-.5)*.65,rz:(rand()-.5)*.38,color:palette[Math.floor(rand()*palette.length)]});}}

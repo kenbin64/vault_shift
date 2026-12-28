@@ -4,7 +4,7 @@ import {questMembership,isRemoteQuest} from './quest-parties.js';
 import {publicActivity} from './activity-scenes.js';
 import {publicFishing} from './river-fishing.js';
 import {currentSide,publicSide} from './side-challenges.js';
-/** A spectator receives a current hex, never a coordinate, route, inventories or hidden data. */
+/** Turn snapshots use actor visuals, not coordinates, routes or private inventories. */
 const actorLook=(actor,player=false)=>({
  name:actor.name||actor.rankTitle||actor.species||actor.role||'Adventurer',
  race:actor.race||'Human',role:actor.role||'warrior',sex:actor.sex||'Other',
@@ -44,7 +44,7 @@ export function isolatedTurnScene(s,p,showActivity=false){
  chest:!!t.runeGate,
  fountain:t.waterFeature==='fountain'};
  const players=s.players.filter(q=>q.id!==p.id&&same(p,q)).map(q=>actorLook(q,true));
- const npcs=[...s.monsters,...s.guards,...s.merchants,...s.prisoners].filter(n=>same(p,n)&&n.hp!==0&&!n.fled&&n.status!=='lost'&&!n.defeated&&n.disposition!=='killed'&&(!n.jailCell||p.jailTurns)).map(n=>actorLook(n));
+ const npcs=[...s.monsters,...s.guards,...s.merchants,...s.prisoners].filter(n=>same(p,n)&&!n.courierFor&&n.hp!==0&&!n.fled&&n.status!=='lost'&&!n.defeated&&n.disposition!=='killed'&&(!n.jailCell||p.jailTurns)).map(n=>actorLook(n));
  return {hero:actorLook(p,true),otherActors:[...players,...npcs].slice(0,6),zone:t.outdoors?'forest':p.level>=3?'castle':'dungeon',
    terrain:t.outdoors?(t.habitatTheme||'forest'):null,water:!!t.waterFeature,visual,commonLoot:publicCommonLoot(t,p),activity:showActivity?visibleActivity(s,p,showActivity):null};
 }
@@ -62,13 +62,27 @@ export function watchAction(kind){
  if(/heal|drink|eat|recover/.test(kind))return 'Restoring supplies or health';
  return 'Taking an action';
 }
-export function publicTurnWatch(s){
- const active=s.players[s.turn];const quest=active&&questMembership(s,active.id);return {current:isolatedTurnScene(s,active,quest?.split(':')[0]||false),last:s.lastTurnWatch?structuredClone(s.lastTurnWatch):null,serial:s.turnWatchSerial||0};
+// A denied scene still shows the actor's figure and action, never the surrounding hex or activity.
+function characterOnly(scene){
+ return scene?{hero:structuredClone(scene.hero),zone:'private',otherActors:[],terrain:null,water:false,commonLoot:[],activity:null}:null;
 }
-export function rememberTurnAction(s,p,kind){
+export function publicTurnWatch(s,viewer,maySeeDetails){
+ const active=s.players[s.turn],quest=active&&questMembership(s,active.id);
+ const current=isolatedTurnScene(s,active,quest?.split(':')[0]||false);
+ const raw=s.lastTurnWatch;
+ let last=null;
+ if(raw){
+  // Old saves have no audience metadata. They fail closed rather than disclosing stored room contents.
+  const actor=s.players.find(p=>p.id===raw.actorId);
+  const allowed=!!viewer&&!!actor&&raw.audience?.includes(viewer.id)&&maySeeDetails(s,viewer,actor);
+  last={serial:raw.serial,action:raw.action,dice:structuredClone(raw.dice),scene:allowed?structuredClone(raw.scene):characterOnly(raw.scene)};
+ }
+ return {current:viewer&&maySeeDetails(s,viewer,active)?current:characterOnly(current),last,serial:s.turnWatchSerial||0};
+}
+export function rememberTurnAction(s,p,kind,maySeeDetails){
  s.turnWatchSerial=(s.turnWatchSerial||0)+1;
  const r=p.lastRoll,sneak=p.lastSneak;
  const dice=r?{d20:r.roll,damageDice:r.dice||[],sides:r.sides,hit:r.hit,damage:r.applied??r.damage}:sneak?{d20:sneak.roll,hit:sneak.success}:null;
- s.lastTurnWatch={serial:s.turnWatchSerial,action:watchAction(kind),dice,scene:isolatedTurnScene(s,p,kind.startsWith('fish-')?'fish':kind.startsWith('activity-')?'activity':kind.startsWith('side-')?'puzzle':false)};
+ s.lastTurnWatch={serial:s.turnWatchSerial,actorId:p.id,audience:s.players.filter(viewer=>maySeeDetails(s,viewer,p)).map(viewer=>viewer.id),action:watchAction(kind),dice,scene:isolatedTurnScene(s,p,kind.startsWith('fish-')?'fish':kind.startsWith('activity-')?'activity':kind.startsWith('side-')?'puzzle':false)};
 }
 

@@ -1,6 +1,7 @@
 import {activityViewport} from './activity-viewport.js';
 import {renderTotem} from './totem-puzzle-ui.js';
 import * as T from 'three';
+import {prop} from './acquisition.js';
 import {woodenFigure,woodenNpc} from './wooden-adventurer.js';
 let ui,renderer,scene,camera,group,hero,revision=-1,signature='',timer,raf,manual=false,wasLocal=true;
 const el=(tag,text)=>{const x=document.createElement(tag);if(text)x.textContent=text;return x;};
@@ -30,12 +31,12 @@ function draw(frame,animate=false){
  }
  try {
  if(!renderer){renderer=new T.WebGLRenderer({antialias:true,alpha:false});renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));renderer.setSize(720,370,false);renderer.outputColorSpace=T.SRGBColorSpace;renderer.toneMapping=T.ACESFilmicToneMapping;renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;ui.canvas.append(renderer.domElement);scene=new T.Scene();camera=new T.PerspectiveCamera(38,720/370,.1,80);camera.position.set(5,4.1,6.7);camera.lookAt(0,.75,0);scene.add(new T.HemisphereLight('#fff4df','#677085',2.1));const sun=new T.DirectionalLight('#ffdc9d',3);sun.position.set(3,7,4);sun.castShadow=true;sun.shadow.mapSize.set(512,512);sun.shadow.camera.left=-5;sun.shadow.camera.right=5;sun.shadow.camera.top=5;sun.shadow.camera.bottom=-5;scene.add(sun);}
- if(group){group.traverse(o=>{if(o.userData.watchTerrain){o.geometry?.dispose();o.material?.dispose();}});scene.remove(group);}
+ if(group){group.traverse(o=>{if(o.userData.watchTerrain||o.userData.cinematicOwned){o.geometry?.dispose();o.material?.dispose();}});scene.remove(group);}
  group=new T.Group();scene.add(group);const forest=frame.zone==='forest',castle=frame.zone==='castle';scene.background=new T.Color(forest?'#344d3f':castle?'#3d414c':'#262a36');
  function terrain(g,c,x,y,z){const obj=mesh(g,c,x,y,z);obj.userData.watchTerrain=true;obj.castShadow=true;obj.receiveShadow=true;group.add(obj);return obj;}
  const base=terrain(new T.CylinderGeometry(3.2,3.2,.26,6),forest?'#587846':castle?'#86828a':'#62594f',0,-.12,0);base.rotation.y=Math.PI/6;
- const edges=frame.visual?.boundary||Array(6).fill(forest?'trees':'wall');
- for(let i=0;i<6;i++){
+ const edges=frame.zone==='private'?[]:frame.visual?.boundary||Array(6).fill(forest?'trees':'wall');
+ for(let i=0;i<edges.length;i++){
   const theta=(i+.5)*Math.PI/3,x=Math.cos(theta)*2.5,z=Math.sin(theta)*2.5,edge=edges[i];
   if(edge==='path'||edge==='bridge'||edge==='door'){
    const path=terrain(new T.BoxGeometry(2.5,.018,.70),forest?'#b09b6b':'#ab9d85',x*.50,.019,z*.50);path.rotation.y=-theta;
@@ -56,9 +57,9 @@ function draw(frame,animate=false){
   }
  }
  if(frame.water){terrain(new T.CylinderGeometry(.73,.73,.11,28),'#89847b',1.3,.02,-1.05);terrain(new T.CylinderGeometry(.61,.61,.04,28),'#57aec0',1.3,.09,-1.05);if(frame.visual?.fountain)terrain(new T.CylinderGeometry(.12,.33,.6,16),'#b7b1a2',1.3,.38,-1.05);}
- if(frame.visual?.chest){terrain(new T.BoxGeometry(.55,.29,.38),'#825024',1.4,.15,.86);terrain(new T.BoxGeometry(.59,.12,.42),'#b17b37',1.4,.34,.86);terrain(new T.BoxGeometry(.12,.11,.025),'#eed18b',1.4,.25,1.075);}
- // Public provisions are physical loose objects, not a generic treasure chest.
- (frame.commonLoot||[]).slice(0,6).forEach((item,i)=>{const x=.85+(i%3)*.42,z=.85+Math.floor(i/3)*.35;if(item.kind==='flask'){terrain(new T.SphereGeometry(.13,10,8),'#78b9d4',x,.15,z);terrain(new T.CylinderGeometry(.045,.06,.1,8),'#b9d7da',x,.28,z);}else if(item.kind==='food'){terrain(new T.DodecahedronGeometry(.14,0),'#c98c45',x,.13,z);}else if(item.kind==='relic'){terrain(new T.CylinderGeometry(.14,.14,.045,12),'#e7bb55',x,.035,z);}else if(item.kind==='gem'){terrain(new T.OctahedronGeometry(.15,0),'#c88ae2',x,.15,z);}else{terrain(new T.SphereGeometry(.13,10,8),'#a68a67',x,.13,z);}});
+ if(frame.visual?.chest){const chest=prop('chest');chest.scale.setScalar(.9);chest.position.set(1.4,.02,.86);group.add(chest);}
+ // Share the same carved model geometry with the active board and inventory.
+ (frame.commonLoot||[]).slice(0,6).forEach((item,i)=>{const x=.85+(i%3)*.42,z=.85+Math.floor(i/3)*.45;const model=prop(item.kind);model.position.set(x,.04,z);if(item.kind==='relic'){model.rotation.x=-Math.PI/2;model.position.y=.07;}group.add(model);});
  hero=woodenFigure(frame.hero);hero.scale.setScalar(1.28);hero.position.set(-.65,0,.45);hero.rotation.y=.36;group.add(hero);
  frame.otherActors.forEach((a,i)=>{const f=a.player?woodenFigure(a):woodenNpc(a,a.role,a.race);f.scale.setScalar(.95);const theta=(i/Math.max(1,frame.otherActors.length))*Math.PI*1.4-.7;f.position.set(1.6*Math.cos(theta),0,-1+1.12*Math.sin(theta));f.rotation.y=-theta;group.add(f);});
  cancelAnimationFrame(raf);if(animate){const start=performance.now();const tick=now=>{const t=Math.min(1,(now-start)/800),curve=Math.sin(t*Math.PI);hero.rotation.z=curve*.08;hero.position.y=curve*.12;if(animate==='Rotating the hex')group.rotation.y=curve*.55;else if(animate==='Moving to another hex'){hero.position.x=-.65-(1-t)*.9;hero.rotation.z=Math.sin(t*8*Math.PI)*.09;}else if(animate==='Combat'){hero.position.z=.45-curve*.65;hero.rotation.z=-curve*.18;}else if(animate==='Conversation'){hero.rotation.y=.36+curve*.45;hero.rotation.z=curve*.04;}else if(animate==='Collecting an item')hero.position.y=curve*.12;renderer.render(scene,camera);if(t<1)raf=requestAnimationFrame(tick);};raf=requestAnimationFrame(tick);}else renderer.render(scene,camera);
@@ -71,8 +72,8 @@ export function renderTurnWatch(game,you){
  ui.reopen.hidden=!manual;ui.wrap.hidden=manual;
  if(manual)return;
  clearTimeout(timer);
- const current=()=>{ui.wrap.classList.remove('reward-flash');ui.title.textContent=watch.current.hero.name+"'s turn";ui.note.textContent='Watching only the active hex. Other routes and past discoveries stay private.';draw(watch.current);};
- if(watch.last?.serial!==revision){revision=watch.last?.serial;const last=watch.last;if(last?.scene){ui.title.textContent=last.scene.hero.name+' · '+last.action;ui.note.textContent='Last action in this hex';
+ const current=()=>{ui.wrap.classList.remove('reward-flash');ui.title.textContent=watch.current.hero.name+"'s turn";ui.note.textContent=watch.current.zone==='private'?'Watching the adventurer only. Hex contents are private.':'Watching only the active hex. Other routes and past discoveries stay private.';draw(watch.current);};
+ if(watch.last?.serial!==revision){revision=watch.last?.serial;const last=watch.last;if(last?.scene){ui.title.textContent=last.scene.hero.name+' · '+last.action;ui.note.textContent=last.scene.zone==='private'?'Last action by this adventurer':'Last action in this hex';
  if(last.dice){const chip=el('span',String(last.dice.d20));chip.className='watch-dice';chip.style.background=last.scene.hero.color||'#dcbd73';ui.note.append(' · d20 ',chip,' '+(last.dice.hit?'Succeeded':'Missed')+(Number.isFinite(last.dice.damage)?' / '+last.dice.damage+' damage':''));}
  ui.wrap.classList.remove('reward-flash');draw(last.scene,last.action);timer=setTimeout(current,1000);return;}}
  current();

@@ -1,10 +1,14 @@
+import {RealmMusic,musicScene} from './realm-music.js';
+import {finishStartup,failStartup} from './startup-splash.js';
+import {DialoguePager} from './dialogue-pager.js';
 import {ReactionHud} from './reaction-ui.js';
 import {renderTurnWatch} from './turn-watch-ui.js';
+import {DicePrompt, annotatedAction, diceResult} from './dice-prompt.js';
 import {setupCampaignControls,renderCampaign,receiveResumeKey} from './campaign-ui.js';
 import {showQuestInvitation} from './quest-party-ui.js';
 import {showActivity} from './activity-ui.js';
 import {showRiverFishing} from './river-fishing-ui.js';
-import {previewCharacter,setupCharacterPicker,currentAppearance} from './character-picker.js';
+import {previewCharacter,setupCharacterPicker,currentAppearance,currentCharacter,characterCanStart,markCharacterStarted} from './character-picker.js';
 import {characterPortrait} from './wooden-adventurer.js';
 import {PLAYER_COLORS,COLOR_NAMES,avatarKey} from './player-colors.js';
 import {RACE_ROLES} from './races.js';
@@ -19,17 +23,22 @@ import {contextActions,contextualPersonActions,dialogueAction,canConverse} from 
 import {interactionCategory} from './interaction.js';
 import {setupLocker,locker,details,lootNotice,showRevealedItems,counts} from './locker.js';
 import {DungeonView} from './view.js';
+import {canFocusPlayer,canUseCharacterView,resolveFocusPlayer,resolveTurnFocus} from './player-focus.js';
 import {DIRECTIONS,coordinates,edge,heading,chamberNeighbor} from './hex.js';
 const $=id=>document.getElementById(id);
+const dialoguePager=new DialoguePager($('dialogue-copy'),$('dialogue-prev'),$('dialogue-next'),$('dialogue-page'));
 const view=new DungeonView($('scene'),pick);
 const reactionHud=new ReactionHud(send,view);
 const effects=new GameEffects($('effects-toggle'));
 const acquisitions=new AcquisitionScene(view,$('acquisition-scene'),effects);view.acquisitionScene=acquisitions;
 let rewardNotice,prizeSignature='',rewardTimer;
 function flashReward(events,code){const cue=(events||[]).filter(e=>e.cue==='loot'||e.cue==='victory').at(-1);if(!cue)return;const key=code+':'+cue.id;if(key===prizeSignature)return;prizeSignature=key;if(!rewardNotice){rewardNotice=document.createElement('div');rewardNotice.id='reward-fanfare';rewardNotice.setAttribute('role','status');document.querySelector('.view').append(rewardNotice);}rewardNotice.textContent='★ Reward earned! ★';rewardNotice.hidden=false;clearTimeout(rewardTimer);rewardNotice.classList.remove('reward-flash');void rewardNotice.offsetWidth;rewardNotice.classList.add('reward-flash');rewardTimer=setTimeout(()=>rewardNotice.hidden=true,2200);}
-let rotateMode=false,turnTokenArmed=false;
+let rotateMode=false,turnTokenArmed=false,focusPlayerId=null,characterViewActive=false,focusCameraPending=false,focusCameraFresh=true;
+let drawerUI=null,lastOfferSignature='';
+let newCharacterPending=null;
 let followup=null, menuOwner=null, menuTarget=null, matchEvents=[], activeSpeech=null, guardQuote=null, closedGuardQuote=null, bribePrompt=false;
 let socket,ready=false,connected=false,game=null,room=null,you=null,legal=[],level=0,selected=null,interaction=null,pending=false,autoStarted=false,showMoves=false,lastClueCount=0;
+const dicePrompt=new DicePrompt(()=>{renderActions();renderInteractionDeck();renderGuardChoices();});
 const inspection=new Inspection($('scene').parentElement,(target)=>pick(target),()=>!!game&&!activeSpeech&&!pending&&$('scene-context').hidden&&$('acquisition-scene').hidden);view.inspection=inspection;
 const params=new URLSearchParams(location.search);
 let floorNames=['Sixfold Lock','Warden','Red Dragon','Gate hall','Masquerade','Throne room','Enchanted Forest'];
@@ -49,7 +58,34 @@ function send(data){
   if(!connected||!ready){status('Game connection or assets are not ready.',true);return;}
   socket.send(JSON.stringify(data));
 }
+function setFocusPlayer(id){
+  if(!game||!canFocusPlayer(game,you,id))return;
+  const target=resolveFocusPlayer(game,you,id);if(!target||target.id!==id)return;
+  focusPlayerId=target.id;characterViewActive=false;level=target.level;selected={tile:target.pos};interaction=null;
+  focusCameraPending=true;focusCameraFresh=true;render();
+}
+function syncPlayerFocus(previousTurnId,previousPlayers){
+  const active=game?.players?.[game.turn];if(!active)return;
+  const turnChanged=previousTurnId!==active.id;
+  let reset=turnChanged||!focusPlayerId;
+  if(reset){focusPlayerId=active.id;characterViewActive=false;}
+  if(characterViewActive&&(game.phase!=='playing'||active.id!==you)){characterViewActive=false;focusPlayerId=active.id;reset=true;}
+  let target=resolveTurnFocus(game,you,previousTurnId,focusPlayerId);
+  if(!target)return;
+  if(target.id!==focusPlayerId){focusPlayerId=active.id;characterViewActive=false;target=resolveFocusPlayer(game,you,focusPlayerId);reset=true;}
+  const previous=previousPlayers.find(player=>player.id===target.id);
+  const moved=!previous||previous.level!==target.level||previous.pos!==target.pos;
+  if(reset||moved){
+    if(previous&&target.id===you&&previous.level===target.level&&view.level===target.level){
+      const traveling=previousPlayers.filter(old=>old.level===previous.level&&old.pos===previous.pos&&game.players.some(next=>next.id===old.id&&next.level===target.level&&next.pos===target.pos)).map(old=>old.id);
+      view.anchorParty(traveling);
+    }
+    level=target.level;selected={tile:target.pos};interaction=null;focusCameraPending=true;focusCameraFresh=reset||!previous;
+  }
+}
 function lobbyAction(solo){
+  if(!characterCanStart()){$('lobby-status').textContent='Create a new character or load an unused draft before starting a new campaign.';return;}
+  newCharacterPending=currentCharacter();
   const name=$('name').value.trim();
   if(!name){$('lobby-status').textContent='Enter your adventurer name.';return;}
   send({type:'create',name,role:$('role').value,race:$('race').value,sex:$('sex').value,color:$('player-color').value,appearance:currentAppearance(),mode:$('mode').value,max:Number($('max').value),solo});
@@ -69,7 +105,7 @@ function connect(initial){
     if(socket!==next)return;
     const m=JSON.parse(e.data);
     if(m.type==='quest-invite'){showQuestInvitation(m,()=>{if(!m.token)return;awaitingQuestInvite=true;send({type:'quest-membership',invite:m.token});});return;}
-    if(m.type==='social-question'){reactionHud.receiveQuestion(m);return;}
+    if(m.type==='social-question'){reactionHud.receiveQuestion(m);if(!$('social-question-panel').hidden)drawerUI?.open('header');return;}
     if(m.type==='social-answer'){reactionHud.receiveAnswer(m);return;}
     if(m.type==='social-error'){reactionHud.error(m);return;}
     if(m.type==='social-closed'){reactionHud.closeQuestion(m);return;}
@@ -80,16 +116,21 @@ function connect(initial){
       pending=false;
       if(game?.revision!==m.game?.revision||room?.code!==m.room?.code)closeContext();
       const previousRemoteQuest=game?.remoteQuest;const previous=game?.players.find(p=>p.id===you);
+      const previousTurnId=game?.players?.[game.turn]?.id;
       const previousAllies=game?.alliedIds||[];
       const previousPlayers=game?.players||[];
       const changed=game?.revision!==m.game?.revision||room?.code!==m.room?.code;if(changed)turnTokenArmed=false;room=m.room;game=m.game;if(game)game.clockOffset=(m.serverTime||Date.now())-Date.now();you=m.you;legal=m.legal||[];matchEvents=m.events||[];activeSpeech=m.speech||null;tradePrompt=m.tradePrompt||null;guardQuote=m.guardQuote||null;
+      // Co-located players are already in the viewer's hex. Reconstruct only this known
+      // local position for drawing/trading without exposing remote inactive coordinates.
+      if(game){
+        const self=game.players.find(p=>p.id===you);
+        if(self)for(const other of game.players)if(other.coLocated&&other.pos===null){other.pos=self.pos;other.level=self.level;}
+      }
+      if(game?.phase==='playing'&&newCharacterPending&&room?.code&&game.players.some(p=>p.id===you)){markCharacterStarted(newCharacterPending,room.code);newCharacterPending=null;}
       if(!guardQuote||activeSpeech?.speaker===guardQuote.target&&activeSpeech.canDismiss){closedGuardQuote=null;bribePrompt=false;}
-      if(game){const player=game.players.find(p=>p.id===you);if(previous===undefined||previous.level!==player.level||previous.pos!==player.pos){
-        if(previous?.level===player.level&&previous.pos!==player.pos&&view.level===player.level){
-          const traveling=previousPlayers.filter(old=>old.level===previous.level&&old.pos===previous.pos&&game.players.some(next=>next.id===old.id&&next.level===player.level&&next.pos===player.pos)).map(old=>old.id);
-          view.anchorParty(traveling);
-        }
-        level=player.level;selected={tile:player.pos};interaction=null;view.focus(player.pos,previous===undefined);}}
+      dicePrompt.state(diceContext(), diceResult(game,you));
+      if(game)syncPlayerFocus(previousTurnId,previousPlayers);
+      else{focusPlayerId=null;characterViewActive=false;focusCameraPending=false;}
       render();if((awaitingQuestInvite||game?.remoteQuest&&!previousRemoteQuest)&&game){const type=game.remoteQuest||(game.activity?.party?.joined?'activity':game.riverFishing?.party?.joined?'fish':game.sideChallenge?.party?.joined?'puzzle':null);if(type){awaitingQuestInvite=false;const button=$(type==='fish'?'river-fishing-open':type==='puzzle'?'side-challenge-open':'activity-open');if(button&&!button.hidden)button.click();}}for(const answer of m.consultations||[])reactionHud.receiveConsultation(answer,game);view.showSpeech(m.speech??null);effects.updates(m.sounds,room?.code,!!m.acquired?.length);flashReward(m.sounds,room?.code);acquisitions.update(m.acquired,room?.code,m.speech);
       if(!game||room?.code!==followup?.code)followup=null;
       if(followup&&!activeSpeech&&game.players[game.turn]?.id===you){
@@ -104,10 +145,10 @@ function connect(initial){
         else if(left.length){notice.hidden=false;notice.classList.add('separated');notice.textContent='Alliance ended with '+left.map(id=>previousPlayers.find(p=>p.id===id)?.name||'adventurer').join(', ')+'. '+(currentAllies.length?'Only your and remaining allies’ explored rooms are visible.':'Only rooms you personally explored are visible.');}
         else if(!previous)notice.hidden=true;
       }else $('alliance-notice').hidden=true;
-    }else if(m.type==='error'){awaitingQuestInvite=false;pending=false;$('dialogue-done').disabled=false;status(m.message,true);$('lobby-status').textContent=m.message;$('waiting-status').textContent=m.message;renderActions();renderGuardChoices();campaignView();}
-    else if(m.type==='left'){closeContext();view.showSpeech(null);acquisitions.update([],null,false);matchEvents=[];activeSpeech=null;guardQuote=null;closedGuardQuote=null;effects.updates([],null,false);room=null;game=null;legal=[];you=null;pending=false;$('alliance-notice').hidden=true;render();}
+    }else if(m.type==='error'){dicePrompt.error(m.message);awaitingQuestInvite=false;pending=false;$('dialogue-done').disabled=false;status(m.message,true);$('lobby-status').textContent=m.message;$('waiting-status').textContent=m.message;renderActions();renderGuardChoices();campaignView();}
+    else if(m.type==='left'){dicePrompt.reset();newCharacterPending=null;closeContext();view.showSpeech(null);acquisitions.update([],null,false);matchEvents=[];activeSpeech=null;guardQuote=null;closedGuardQuote=null;effects.updates([],null,false);room=null;game=null;legal=[];you=null;pending=false;$('alliance-notice').hidden=true;render();}
   };
-  socket.onclose=()=>{if(socket!==next)return;connected=false;$('network').textContent='DISCONNECTED';status('Disconnected. Open Campaign or return to a saved campaign to reconnect.',true);campaignView();};
+  socket.onclose=()=>{if(socket!==next)return;connected=false;dicePrompt.reset();pending=false;$('network').textContent='DISCONNECTED';status('Disconnected. Open Campaign or return to a saved campaign to reconnect.',true);campaignView();};
   socket.onerror=()=>{if(socket===next){$('lobby-status').textContent='Could not connect to the room. Try again.';status('Could not connect to game host.',true);}};
 }
 function rosterCards(players){
@@ -119,7 +160,7 @@ function rosterCards(players){
    const main=el('div','','player-main');main.append(el('strong',p.name+(p.id===you?' (you)':'')),el('small',(p.race||'Human')+' '+roleLabels[p.role]+(p.bot?' · AI':'')));
    if(game){const hp=el('div','','hp');const bar=el('div','');bar.style.width=100*p.hp/p.maxHp+'%';hp.append(bar);main.append(hp,el('small',p.hp+'/'+p.maxHp+' HP'));
      if(p.id===you){const items=el('button','Items','locker-button');items.title='Wallet and items';items.onclick=e=>{e.stopPropagation();locker(p,images,game,you);};card.append(items);card.classList.add('own-card');}
-     card.title='Double-click for character details';card.ondblclick=()=>details(p,images);}
+      card.title=canFocusPlayer(game,you,p.id)?'Double-click to focus this player’s hex':'This player’s location is private unless active or allied';card.ondblclick=()=>setFocusPlayer(p.id);}
    card.append(main);return card;
  });
 }
@@ -144,7 +185,7 @@ function renderGuardChoices(){
  for(const a of legal.filter(a=>a.kind==='guard-supply'&&a.target===quote.target)){const b=check('Offer '+a.give+' for passage');b.disabled=pending||!!activeSpeech;b.onclick=()=>act(a);}
  if(quote.warned)panel.append(el('small','The guard warned you: offering again risks arrest.'));
  if(quote.phase!=='fight'&&quote.price!=null&&!p.arrestGuard){
-   if(!bribePrompt){const offer=check(quote.counter!=null?'Make a different offer':quote.phase==='bribe'?'Make another offer':'Offer a bribe');offer.disabled=pending;offer.onclick=()=>{bribePrompt=true;renderGuardChoices();};}
+   if(!bribePrompt){const offer=check(quote.counter!=null?'Counter':quote.phase==='bribe'?'Counter':'Offer a bribe');offer.disabled=pending;offer.onclick=()=>{bribePrompt=true;renderGuardChoices();};}
    else{
      panel.append(el('small','You have '+p.gold+' relic(s). The guard may refuse.'));
      if(offers.length){
@@ -159,7 +200,7 @@ function renderGuardChoices(){
    s.disabled=!!activeSpeech||pending||!a;s.onclick=()=>a&&act(a);
  }
  if(quote.phase!=='fight'&&!p.arrestGuard){
-   const a=legal.find(x=>x.kind==='guard-withdraw'&&x.target===quote.target),stop=check(quote.phase==='bribe'?'Decline and walk away':'Walk away');
+   const a=legal.find(x=>x.kind==='guard-withdraw'&&x.target===quote.target),stop=check(quote.phase==='bribe'?'Deny':'Walk away');
    stop.disabled=!!activeSpeech||pending||!a;stop.onclick=()=>a&&act(a);
  }
  if(quote.phase==='fight')for(const a of legal.filter(a=>['combat-recover','guard-cast-relic'].includes(a.kind)&&a.target===quote.target)){const b=check(describe(a));b.disabled=pending||!!activeSpeech;b.onclick=()=>act(a);}
@@ -170,15 +211,59 @@ function renderGuardChoices(){
  else if(bribePrompt&&!p.gold)panel.append(el('small','You have no relics to offer.'));
 }
 function campaignView(){renderCampaign({room,game,you,connected,pending,offline:typeof socket?.exportOfflineCheckpoint==='function'});}
+let openingShown=null;
+function renderOpening(){
+ const dialog=$('opening-intro'),hint=$('opening-hint'),stage=game?.opening?.stage;
+ const p=game?.players?.find(x=>x.id===you),skip=legal.find(a=>a.kind==='skip-intro');
+ hint.hidden=!p||!game.opening||stage==='explore'&&p.forageBagFound;
+ hint.textContent=stage==='start'?'Rotate the clearing, then move to the merchant.':stage==='merchant'?'Speak to the merchant before leaving.':stage==='equipped'?'Return to the first merchant. Pay one mushroom or gold piece to enter the wilds.':stage==='cache'?'Your personal supply cache is in the foraging clearing. Collect your weapon or spell and provisions.':stage==='forage'?'Search the foraging clearing for a bag and supplies. Find mushrooms and coins in the safe clearings.':'';
+ const guide=$('opening-action');guide.hidden=true;guide.onclick=null;
+ const hub=game?.opening?.layout==='hub';if(p&&p.level===6&&(hub?[12,13,14,7,8,18]:[12,13,14,18,19]).includes(p.pos)&&!pending&&!activeSpeech){
+  const towardForage=hub?{12:13,13:14,7:13,8:13,18:13}:{12:13,13:14,18:19,19:14},towardMerchant=hub?{12:13,14:13,7:13,8:13,18:13}:{12:13,18:19,19:14,14:13};
+  const go=to=>legal.find(a=>a.kind==='move'&&a.to===to),find=kind=>legal.find(a=>a.kind===kind);
+  let action,label;
+  if(stage==='start'){action=find('rotate')||go(13);label=action?.kind==='rotate'?'Rotate first clearing':'Walk to merchant';}
+  else if(stage==='merchant'){action=find('talk-merchant');label='Speak to merchant';}
+  else if(stage==='forage'||stage==='cache'){
+   action=p.pos===14?(find('forage-bag')||find('collect')):(go(towardForage[p.pos])||find('rotate'));
+   label=action?.kind==='rotate'?'Rotate merchant clearing':p.pos===14?(action?.kind==='forage-bag'?'Pick up bag':'Collect journey supplies'):'Return to foraging clearing';
+    }else if(stage==='equipped'){
+   const hasMoney=p.gold>0||Number(p.currencyMushrooms)>0;
+   if(!hasMoney){action=find('collect')||go((hub?{12:13,13:7,14:13,7:13,8:13,18:13}:{12:13,13:14,14:19,19:18,18:19})[p.pos]);label=action?.kind==='collect'?'Gather mushrooms and coins':'Forage for portal toll';hint.textContent='Find mushrooms or coins before paying the merchant. Search the safe clearings.';}
+   else{action=p.pos===13?(find('pay-wilds')||find('collect')):go(towardMerchant[p.pos]);label=p.pos===13?'Pay portal toll':'Return to first merchant';}
+  }
+  else if(stage==='explore'&&p.pos===13){action=find('enter-wilds');label='Enter the wilds';}
+  if(!action&&game.opening?.rotatingHub&&stage!=='merchant'&&p.pos===13){action=find('rotate');label='Rotate merchant clearing';}
+  if(action){guide.hidden=false;guide.textContent=action.kind==='rotate'&&p.pos===13?'Rotate merchant clearing':label;guide.onclick=()=>act(action);}
+ }
+ if(!game||stage!=='start'){if(dialog.open)dialog.close();return;}
+ if(room.code!==openingShown){openingShown=room.code;let seen=false;try{seen=localStorage.getItem('vault-shift.intro.'+room.code)==='seen';}catch{}if(!seen&&!dialog.open){dialog.showModal();}}
+ $('opening-skip').disabled=!skip||pending;
+}
+function closeOpening(){const dialog=$('opening-intro');try{if(room?.code)localStorage.setItem('vault-shift.intro.'+room.code,'seen');}catch{}if(dialog.open)dialog.close();}
+$('opening-continue').onclick=closeOpening;
+$('opening-skip').onclick=()=>{const a=legal.find(x=>x.kind==='skip-intro');if(!a||pending)return;closeOpening();act(a);};
 function render(){
   renderTurnWatch(game,you);
+  const viewActivePlayer=game?.players?.[game.turn],characterButton=$('character-view');
+  characterButton.disabled=!canUseCharacterView(game,you);
+  characterButton.setAttribute('aria-pressed',String(characterViewActive));
+  characterButton.textContent=characterViewActive?'Exit Character View':'Character View';
   campaignView();
+  document.body.classList.toggle('in-game',!!game);
+  if(!game){lastOfferSignature='';drawerUI?.reset();}else drawerUI?.refresh();
   $('mobile-game-panel').hidden=!game;
   $('match-log').hidden=!game;
   renderProposals();
+  const offerPanel=$('incoming-proposals');
+  const offerSignature=offerPanel.hidden?'':offerPanel.textContent;
+  // Incoming decisions are shown over the upper board, never in a drawer.
+  lastOfferSignature=offerSignature;
   $('match-log').ontoggle=()=>{if($('match-log').open)$('match-log-items').scrollTop=$('match-log-items').scrollHeight;};
   $('dialogue-resolve').hidden=!activeSpeech;
-  $('dialogue-copy').textContent=activeSpeech?.text||'';
+  dialoguePager.update(activeSpeech);
+  renderOpening();
+  syncRealmMusic();
   $('dialogue-done').hidden=!activeSpeech?.canDismiss;
   $('dialogue-done').disabled=pending;
   renderGuardChoices();
@@ -198,7 +283,7 @@ function render(){
     $('start').disabled=room.host!==you;$('waiting-status').textContent=room.host===you?'You are the host. Start when everyone is ready.':'Waiting for the host.';
     return;
   }
-  const player=game.players.find(p=>p.id===you),active=game.players[game.turn];
+  const player=game.players.find(p=>p.id===you),active=game.players[game.turn],mapFocus=resolveFocusPlayer(game,you,focusPlayerId);
   $('mobile-hp').textContent=player.hp+'/'+player.maxHp+' HP · '+(active.id===you?'Your turn':active.name+'’s turn');
   $('last-move').textContent=game.lastMove||'The adventure begins.';
   $('roster').replaceChildren(...rosterCards(game.players));reactionHud.refreshBadges();
@@ -211,11 +296,11 @@ function render(){
   $('log').replaceChildren(...game.log.slice().reverse().map(line=>el('div',line,'event')));
   $('ai-trace').textContent=game.aiTrace?game.aiTrace.actor+' · '+game.aiTrace.engine+' · '+game.aiTrace.evaluations+'/'+game.aiTrace.capacity+' evaluations · '+game.aiTrace.pruned+' pruned.':'AI decisions appear when a bot takes a turn.';
   floorNames=game.levelNames||floorNames;
-  $('round').textContent='Round '+game.round;$('level-title').textContent='LEVEL '+(level===forestLevel?1:level+(forest?2:1))+' · '+floorNames[level].toUpperCase()+(game.boards[level][player.pos]?.grandChamber?' | '+game.boards[level][player.pos].grandChamber.toUpperCase():'');
+  $('round').textContent='Round '+game.round;$('level-title').textContent='LEVEL '+(level===forestLevel?1:level+(forest?2:1))+' · '+floorNames[level].toUpperCase()+(mapFocus?.level===level&&game.boards[level][mapFocus.pos]?.grandChamber?' | '+game.boards[level][mapFocus.pos].grandChamber.toUpperCase():'');
   floorNames=game.levelNames||floorNames;
   const nav=$('level-nav');
-  const order=forest?[forestLevel,...Array.from({length:forestLevel},(_,i)=>i)]:floorNames.map((_,i)=>i),mayView=i=>i===forestLevel||i<=game.unlockedLevel&&(!forest||player.explored?.[0]?.length>0);
-  const key=floorNames.join('|')+':'+game.unlockedLevel+':'+mayView(0);
+  const order=forest?[forestLevel,...Array.from({length:forestLevel},(_,i)=>i)]:floorNames.map((_,i)=>i),mayView=i=>i===forestLevel||i===game.players[game.turn]?.level||i===mapFocus?.level||i<=game.unlockedLevel&&(!forest||player.explored?.[0]?.length>0);
+  const key=floorNames.join('|')+':'+game.unlockedLevel+':'+mapFocus?.level+':'+game.players[game.turn]?.level+':'+mayView(0);
   if(nav.dataset.key!==key){nav.replaceChildren(...order.map(index=>{const option=el('option',(!mayView(index)?'Locked: ':'')+floorNames[index]);option.value=String(index);option.disabled=!mayView(index);return option;}));nav.dataset.key=key;}
   nav.value=String(level);
   $('turn-banner').style.setProperty('--turn-color',active.color||'#f5ca76');document.documentElement.style.setProperty('--my-player-color',player.color||'#f5ca76');
@@ -229,11 +314,19 @@ function render(){
   if(player.activeTorch)$('survival').append(' | Torch '+(player.activeTorch.lit?'lit':'unlit')+': '+player.activeTorch.fuel+' turns');
   $('survival').append(' | Actions taken '+(player.actionsTaken||0));const token=$('turn-token-arm');token.hidden=!(player.turnTokens>0);token.disabled=game.turn===undefined||game.players[game.turn]?.id!==you||!!activeSpeech||pending||game.bonusTurn===you||player.jailTurns>0;token.setAttribute('aria-pressed',String(turnTokenArmed));token.textContent=(turnTokenArmed?'Token armed - click to cancel':'Arm turn token')+' ('+(player.turnTokens||0)+')';if(player.lastSneak)$('survival').append(' | Sneak d20 '+player.lastSneak.roll+' + '+player.lastSneak.bonus+' vs '+player.lastSneak.awareness+' '+(player.lastSneak.success?'passed':'noticed'));if(player.maxMana){$('survival').append(' | Mana '+player.mana+'/'+player.maxMana+(player.mana===0?' (dagger fallback)':''));const meter=document.createElement('meter');meter.min=0;meter.max=player.maxMana;meter.value=player.mana;meter.setAttribute('aria-label','Mana remaining');meter.style.width='75px';$('survival').append(' ',meter);}for(const [label,value,max] of [['Healing reserve',player.healingReserve,player.maxHealing],['Fire armor',player.fireMailCondition??36,player.fireMail?36:0]])if(max){const bar=document.createElement('meter');bar.min=0;bar.max=max;bar.value=value;bar.setAttribute('aria-label',label);bar.style.width='75px';$('survival').append(' | '+label+' '+value+'/'+max+' ',bar);}if(player.venom)$('survival').append(' | VENOM: healing potion required');if(player.reputation)$('survival').append(' | Renown '+player.reputation.renown+' | Standing '+Object.entries(player.reputation.standings||{}).map(([kind,points])=>kind+': '+points).join(', '));
    if(player.mushroomBuff)$('survival').append(' | '+player.mushroomBuff.kind+' enchantment: '+player.mushroomBuff.turns+' turns');
-  $('group-summary').textContent=(game.alliedIds.length?'Allied with '+game.players.filter(x=>game.alliedIds.includes(x.id)).map(x=>x.name).join(', '):'No current alliances')+(game.companions?.length?' · Companions: '+game.companions.map(x=>x.name+' ('+x.role+')').join(', '):'');
+  $('group-summary').textContent=(game.alliedIds.length?'Allied with '+game.players.filter(x=>game.alliedIds.includes(x.id)).map(x=>x.name).join(', '):'No current alliances');
   $('carry').textContent='Weight '+player.load.weight.toFixed(1)+' / '+player.load.weightLimit+' · Slots '+player.load.slots+'/'+player.load.slotLimit+' · '+player.load.smallBags+' small + '+player.load.largeBags+' large ('+player.load.bagUnits+'/'+player.load.maxBagUnits+' bag units)'+(player.load.overweight?' · OVERBURDENED':'');
-  const couriers=game.prisoners.filter(n=>n.role==='courier'&&n.loyalty===you);if(couriers.length)$('carry').append(' · Courier cargo '+couriers.reduce((n,x)=>n+x.cargoCount,0)+' item(s)');
   status(room.paused?'Campaign saved. The host must resume before anyone can take another turn.':game.phase==='finished'?'Adventure complete.':activeSpeech?(activeSpeech.canDismiss?'Dismiss the response to end your turn.':active.name+' is reading a response.'):active.id===you?'Your turn. Arrows enter open rooms or rotate your current chamber clockwise when blocked.':active.name+' is taking a turn.');
-  view.viewerId=you;if(view.models.size)view.update(game,level,selected?.tile,level===player.level?legal:[],level===player.level?player.pos:null,showMoves);
+  view.viewerId=you;
+  if(view.models.size){
+    const focusedHex=mapFocus?.level===level?mapFocus.pos:null,canAct=active.id===you&&mapFocus?.id===you&&level===player.level;
+    view.update(game,level,selected?.tile,canAct?legal:[],focusedHex,canAct&&showMoves,characterViewActive&&active.id===you&&mapFocus?.id===you,mapFocus?.id===you);
+    if(focusCameraPending&&focusedHex!==null){
+      if(characterViewActive&&active.id===you&&mapFocus.id===you)view.characterFocus(focusedHex);
+      else view.focus(focusedHex,focusCameraFresh);
+      focusCameraPending=false;
+    }
+  }
   renderActions();renderAlliances();renderTrades();renderInteractionDeck();
   if(player.level===forestLevel&&game.phase==='playing'&&!activeSpeech) $('status').append(' '+$('quest').textContent+(player.riverVoyage?' | On the boat: toll paid.':' | River boat costs one common mushroom per voyage.'));
   if(game.phase==='finished'){
@@ -329,7 +422,7 @@ function openContext(target,anchor,trigger){
   compactTradeChoices(menu,actions.filter(x=>x.kind==='player-trade-offer'),target,player);
   const compactMarket=target.mode!=='dialogue'&&compactMarketChoices(menu,actions,subject);
   for(const a of actions.filter(x=>x.kind!=='player-trade-offer'&&(!compactMarket||!x.kind.startsWith('market-')&&!['buy-spell','fish-buy-rod','fish-buy-bait'].includes(x.kind))&&(!roomOptions.length||!['eat-here','drink-here','eat-mushroom-here'].includes(x.kind)))){
-   const label=a.kind==='rotate'?'Rotate this chamber clockwise':a.kind==='move'?'Enter this chamber'+rollBadge(a):target.owned&&ownedSelection(a)?'Set aside '+a.kind.replace(/^drop-(equipped-)?/,'').replaceAll('-',' ')+' in this hex':describe(a);
+   const label=a.kind==='rotate'?(target.tile===player.pos?'Rotate hex':'Rotate your path'):a.kind==='move'?'Enter hex'+rollBadge(a):target.owned&&ownedSelection(a)?'Set aside '+a.kind.replace(/^drop-(equipped-)?/,'').replaceAll('-',' ')+' in this hex':describe(a);
    const button=el('button',label,'scene-context-choice');button.dataset.kind=a.kind;
    button.onclick=()=>{
     // Require the same authoritative action to still exist after focus or state changes.
@@ -374,13 +467,14 @@ function pick(target,anchor,trigger){
   const p=game.players.find(p=>p.id===you);
   if(Number.isInteger(target.tile)&&game.boards[level][target.tile]?.void){closeContext();return;}
   selected=target;interaction=target.actor||target.guard?{id:target.actor||target.guard,mode:target.mode||'person'}:target.item&&target.cell===p.pos&&level===p.level?{item:target.item,scope:'room'}:null;
-  view.update(game,level,selected?.tile,level===p.level?legal:[],level===p.level?p.pos:null,showMoves);
+  const mapFocus=resolveFocusPlayer(game,you,focusPlayerId),canAct=game.players[game.turn]?.id===you&&mapFocus?.id===you&&level===p.level;
+  view.update(game,level,selected?.tile,canAct?legal:[],mapFocus?.level===level?mapFocus.pos:null,canAct&&showMoves,characterViewActive&&game.players[game.turn]?.id===you&&mapFocus?.id===you,mapFocus?.id===you);
   renderActions();renderTrades();renderInteractionDeck();openContext(target,anchor,trigger);
 }
 function directionAction(direction,p){
   const target=chamberNeighbor(game.boards[p.level],p.pos,DIRECTIONS.find(d=>d.name===direction));if(target===null)return null;
-  if(rotateMode)return legal.find(x=>x.kind==='rotate'&&x.to===target&&x.dir===1)||null;
-  const move=legal.find(x=>['move','embark-river'].includes(x.kind)&&x.to===target);
+  if(rotateMode)return legal.find(x=>x.kind==='rotate'&&x.to===p.pos&&x.dir===1)||null;
+  const move=legal.find(x=>['move','embark-river','enter-wilds'].includes(x.kind)&&x.to===target);
   if(move)return move;
   const guard=game.guards.find(g=>g.level===p.level&&(g.a===p.pos&&g.b===target||g.b===p.pos&&g.a===target)&&legal.some(a=>a.kind==='guard-attack'&&a.target===g.id));
   if(guard)return {kind:'select-guard',target:guard.id};
@@ -404,6 +498,11 @@ function describeAction(a){
   if(a.kind==='cargo-request')return 'Request item from loyal courier';
   if(a.kind.startsWith('cargo-'))return 'Entrust courier with '+a.kind.slice(6);
   switch(a.kind){
+    case 'pay-wilds':return 'Pay '+(a.give==='mushroom'?'1 mushroom':'1 gold')+' to open the portal';
+    case 'enter-wilds':return 'Enter the paid portal to the wilds';
+    case 'return-safe':return 'Return through the portal';
+    case 'skip-intro':return 'Skip introduction and align trail';
+    case 'forage-bag':return 'Pick up small bag';
     case 'fish-cast':return ['Cast by the reeds','Cast midstream','Cast into the deep eddy'][a.to];
     case 'fish-reel':return a.to===0?'Gentle reel':'Firm reel';
     case 'fish-keep':return 'Keep catch for food';
@@ -423,7 +522,7 @@ function describeAction(a){
     
     case 'stairs':return game.players.find(p=>p.id===you)?.level===game.forest?.level?'Enter the dungeon':'Enter portal to next area';
     case 'ascend':return 'Return to previous level';
-    case 'equip-spare-weapon':return 'Equip spare weapon';
+    case 'equip-spare-weapon':return Number.isInteger(a.to)?'Equip rank '+(game?.players.find(p=>p.id===you)?.spareWeapons?.[a.to]||'?')+' weapon (1 turn)':'Equip spare weapon (1 turn)';
     case 'equip-spare-shield':return 'Equip spare shield';
     case 'rotate-rune':return 'Rotate rune '+(a.to+1)+' ('+['Sun','Moon','Flame','Water'][game.dragonPuzzle.dials[a.to]]+')';
     case 'claim-dragon-cache':return 'Claim dragon gate equipment';
@@ -540,7 +639,33 @@ function describeAction(a){
   }
 }
 $('turn-token-arm').onclick=()=>{if($('turn-token-arm').disabled)return;turnTokenArmed=!turnTokenArmed;$('turn-token-arm').setAttribute('aria-pressed',String(turnTokenArmed));$('turn-token-arm').textContent=(turnTokenArmed?'Token armed - click to cancel':'Arm turn token')+' ('+(game.players.find(p=>p.id===you).turnTokens||0)+')';};
-function act(a){if(!game||room?.paused||pending||activeSpeech||tradePrompt)return;const use=turnTokenArmed&&!['end','submit-jail'].includes(a.kind);if(use)a={...a,useTurnToken:true};turnTokenArmed=false;closeContext();if(a.kind==='rotate')rotateMode=false;if(a.target)view.faceInteraction(you,a.target);pending=true;renderActions();renderInteractionDeck();renderGuardChoices();send({type:'action',revision:game.revision,action:a});}
+function diceContext(){
+ const player=game?.players.find(p=>p.id===you);
+ return {room:room?.code,revision:game?.revision,player:you,actionsTaken:player?.actionsTaken||0,color:player?.color};
+}
+function mayAct(){return !!game&&connected&&ready&&!room?.paused&&!pending&&!activeSpeech&&!tradePrompt;}
+function submitAction(a){
+ if(!mayAct())return false;
+ const use=turnTokenArmed&&!['end','submit-jail'].includes(a.kind);if(use)a={...a,useTurnToken:true};
+ turnTokenArmed=false;closeContext();if(a.kind==='rotate')rotateMode=false;if(a.target)view.faceInteraction(you,a.target);
+ pending=true;renderActions();renderInteractionDeck();renderGuardChoices();send({type:'action',revision:game.revision,action:a});return true;
+}
+function act(a){
+ if(!mayAct()||dicePrompt.open)return;
+ const annotation=annotatedAction(legal,a);
+ if(annotation?.rollRequirement){
+  const expected=diceContext();
+  closeContext();
+  dicePrompt.request(expected,annotation.rollRequirement,describe(a),a.kind,()=>{
+   const current=diceContext(),fresh=annotatedAction(legal,a);
+   // A stale selection must never submit an action or consume a turn.
+   return current.room===expected.room&&current.player===expected.player&&current.revision===expected.revision&&
+     fresh?.rollRequirement===annotation.rollRequirement&&submitAction(a);
+  });
+  return;
+ }
+ submitAction(a);
+}
 function renderHeldTrade(panel){
  if(!tradePrompt)return;
  panel.hidden=false;const row=el('div','','proposal-entry');
@@ -549,10 +674,10 @@ function renderHeldTrade(panel){
  if(x.recipient){
   const controls=el('div','','proposal-buttons');
   const reply=(response,extra={})=>{if(pending)return;pending=true;send({type:'trade-response',id:x.id,response,...extra});renderProposals();};
-  for(const [kind,label] of [['accept','Accept'],['reject','Reject']]){const b=el('button',label);b.disabled=pending||kind==='accept'&&!x.canAccept;b.dataset.tradeResponse=kind;b.onclick=()=>reply(kind);controls.append(b);}
+  for(const [kind,label] of [['accept','Accept'],['reject','Deny']]){const b=el('button',label);b.disabled=pending||kind==='accept'&&!x.canAccept;b.dataset.tradeResponse=kind;b.onclick=()=>reply(kind);controls.append(b);}
   const give=el('select',''),want=el('select','');give.setAttribute('aria-label','Counter: your offered item');want.setAttribute('aria-label','Counter: requested item');
   for(const [select,values] of [[give,x.counterGive],[want,x.counterWant]])for(const value of values){const option=el('option',value);option.value=value;select.append(option);}
-  const counter=el('button','Counteroffer');counter.dataset.tradeResponse='counter';counter.disabled=pending||!x.counterGive.length;counter.onclick=()=>reply('counter',{give:give.value,want:want.value});controls.append(give,want,counter);row.append(controls);
+  const counter=el('button','Counter');counter.dataset.tradeResponse='counter';counter.disabled=pending||!x.counterGive.length;counter.onclick=()=>reply('counter',{give:give.value,want:want.value});controls.append(give,want,counter);row.append(controls);
  }
  panel.append(row);
 }
@@ -566,7 +691,7 @@ function renderProposals(){
  const add=(title,detail,target,accept,reject)=>{
   panel.hidden=false;const row=el('div','','proposal-entry');row.append(el('strong',title),el('span',detail));
   const controls=el('div','','proposal-buttons');
-  for(const [kind,label] of [[accept,'Accept'],[reject,'Reject']]){
+  for(const [kind,label] of [[accept,'Accept'],[reject,'Deny']]){
    const action=legal.find(a=>a.kind===kind&&a.target===target),b=el('button',label);b.type='button';b.dataset.proposalKind=kind;
    b.disabled=!action||pending||!!activeSpeech;b.onclick=()=>{if(action){act(action);renderProposals();}};
    controls.append(b);
@@ -577,6 +702,25 @@ function renderProposals(){
  for(const x of game.allianceOffers.filter(x=>x.to===you))add('Alliance from '+name(x.from),'Accept to share explored map with this alliance.',x.from,'alliance-accept','alliance-decline');
  for(const x of game.tradeOffers.filter(x=>x.to===you))add('Barter with '+name(x.from),'They give '+term(x.offered,x.give)+' · You give '+term(null,x.want),x.from,'player-trade-accept','player-trade-decline');
  if(me?.npcOffer){const x=me.npcOffer;add('Barter with '+name(x.target),'They give '+term(x.item,x.item.kind)+' · You give '+term(null,x.give),x.target,'npc-trade-accept','npc-trade-decline');}
+ const quote=game.merchantMarket?.quote;
+ if(quote){
+  const choices=legal.filter(a=>a.target===quote.target&&['market-commit','market-cancel','market-counter'].includes(a.kind));
+  if(choices.length){
+   panel.hidden=false;
+   const row=el('div','','proposal-entry'),controls=el('div','','proposal-buttons');
+   row.append(el('strong',name(quote.target)+' offers'),el('span',(quote.side==='buy'?'Buy ':'Sell ')+quote.label+' for '+quote.price+' '+(quote.currency||'gold')));
+   const commit=choices.find(a=>a.kind==='market-commit'),cancel=choices.find(a=>a.kind==='market-cancel'),counters=choices.filter(a=>a.kind==='market-counter');
+   for(const [action,label] of [[commit,'Accept'],[cancel,'Deny']]){
+    if(!action)continue;const b=el('button',label);b.type='button';b.dataset.proposalKind=action.kind;b.disabled=pending||!!activeSpeech;b.onclick=()=>act(action);controls.append(b);
+   }
+   if(counters.length){
+    const select=el('select','');select.setAttribute('aria-label','Counter price');
+    for(const a of counters){const option=el('option',String(a.give));option.value=String(a.give);select.append(option);}
+    const counter=el('button','Counter');counter.type='button';counter.dataset.proposalKind='market-counter';counter.disabled=pending||!!activeSpeech;counter.onclick=()=>{const action=counters.find(a=>String(a.give)===select.value);if(action)act(action);};controls.append(select,counter);
+   }
+   row.append(controls);panel.append(row);
+  }
+ }
 }
 function renderAlliances(){
   const p=game.players.find(x=>x.id===you),panel=$('alliances');panel.replaceChildren();
@@ -647,18 +791,19 @@ function renderInteractionDeck(){
   };wrapper.append(b);if(tag.id&&canConverse(game,tag.id,legal,you)){const talk=el('button','💬','entity-speech');talk.type='button';talk.setAttribute('aria-label','Speak to '+label);talk.title='Speak to '+label;talk.onclick=()=>{const subject=game.guards.some(g=>g.id===tag.id)?{guard:tag.id}:{actor:tag.id};pick({...subject,mode:'dialogue'},view.actorAnchor(tag.id),talk);};wrapper.append(talk);}return b;
  };
  const section=(root,title)=>{const head=el('strong',title,'deck-heading'),strip=el('div','','entity-strip');root.append(head,strip);return strip;};
+ const hiddenCourierIds=new Set([...game.prisoners,...game.guards,...game.monsters].filter(n=>n.travelingCourier).map(n=>n.id));
  const pstrip=section(people,'Players in hex'),nstrip=section(people,'ANPCs in hex');
  for(const n of persons.filter(n=>n.player&&n.id!==you))card(pstrip,n.icon,n.name,n.sub,{id:n.id},interaction?.id===n.id);
- for(const n of persons.filter(n=>!n.player))card(nstrip,n.icon,n.name,n.sub,{id:n.id},interaction?.id===n.id);
- if(!persons.some(n=>!n.player))nstrip.append(el('small','No ANPCs nearby.'));
+ for(const n of persons.filter(n=>!n.player&&!hiddenCourierIds.has(n.id)))card(nstrip,n.icon,n.name,n.sub,{id:n.id},interaction?.id===n.id);
+ if(!persons.some(n=>!n.player&&!hiddenCourierIds.has(n.id)))nstrip.append(el('small','No ANPCs nearby.'));
  if(!persons.some(n=>n.player&&n.id!==you))pstrip.append(el('small','No other adventurers in this hex.'));
  const roomItems=$('room-item-fallback');roomItems.replaceChildren();const room=section(roomItems,'Room items'),owned=section(items,'Your items');
- const roomGoods={runes:Number(!!tile.runeGate),water:Number(!!tile.waterFeature),torch:Number(!!(tile.torch?.fuel>0)),chest:tile.chestCount??0,quest:Number(!!tile.questChest),food:Number(!!tile.food)+(tile.stash||[]).filter(x=>x.kind==='food'&&!x.earned).length,flask:Number(!!tile.flask)+(tile.stash||[]).filter(x=>x.kind==='flask'&&!x.earned).length,'turn-token':(tile.stash||[]).filter(x=>x.kind==='turn-token').length,sigil:(tile.stash||[]).filter(x=>x.kind==='sigil').length,mushroom:(tile.stash||[]).filter(x=>x.kind==='mushroom').length,bag:tile.bags?.length||0};
- for(const [kind,num] of Object.entries(roomGoods))if(num)card(room,['chest','quest'].includes(kind)?'chest':kind,kind==='quest'?'Quest chest':kind==='chest'?'Treasure chests':kind,String(num),{item:kind,scope:'room'},interaction?.item===kind&&interaction?.scope==='room');
+ const roomGoods={relic:(tile.gold||0)+(tile.stash||[]).filter(x=>x.kind==='relic'&&!x.earned).reduce((sum,x)=>sum+(x.qty||1),0),'starter-bag':Number(!!tile.starterBagAvailable),key:Number(!!tile.key),weapon:Number(!!tile.weapon),spell:Number(!!tile.spell),armor:Number(!!tile.armor),runes:Number(!!tile.runeGate),water:Number(!!tile.waterFeature),torch:Number(!!(tile.torch?.fuel>0)),chest:tile.chestCount??0,quest:Number(!!tile.questChest),food:Number(!!tile.food)+(tile.stash||[]).filter(x=>x.kind==='food'&&!x.earned).length,flask:Number(!!tile.flask)+(tile.stash||[]).filter(x=>x.kind==='flask'&&!x.earned).length,'turn-token':(tile.stash||[]).filter(x=>x.kind==='turn-token').length,sigil:(tile.stash||[]).filter(x=>x.kind==='sigil').length,mushroom:(tile.stash||[]).filter(x=>x.kind==='mushroom').length,bag:tile.bags?.length||0};
+ for(const [kind,num] of Object.entries(roomGoods))if(num)card(room,['chest','quest'].includes(kind)?'chest':kind==='starter-bag'?'bag':kind,kind==='quest'?'Quest chest':kind==='chest'?'Treasure chests':kind==='starter-bag'?'Small starter bag':kind==='relic'?'Gold coins':kind,String(num),{item:kind,scope:'room'},interaction?.item===kind&&interaction?.scope==='room');
  if(!Object.values(roomGoods).some(Boolean))room.append(el('small','No visible loot.'));
  for(const [kind,num] of Object.entries(counts(p)))if(num)card(owned,kind,kind,String(num),{item:kind,scope:'owned'},interaction?.item===kind&&interaction?.scope==='owned');
- for(const n of game.ownedCargo||[])if(n.active)card(owned,'bag',n.name,'Travel: '+n.travelCredit+' hexes left',{id:n.id},interaction?.id===n.id);
- const total=game.ownedCargo?.reduce((sum,n)=>sum+n.cargoCount,0)||0;if(total)card(owned,'bag','Courier cargo',String(total),{item:'cargo',scope:'owned'},interaction?.item==='cargo');
+
+
  if(!interaction)return;
  const person=persons.find(n=>n.id===interaction.id);
  if(interaction.id&&!person){context.append(el('small','This person is not available here.'));return;}
@@ -676,7 +821,7 @@ function renderInteractionDeck(){
  const quick=el('div','','entity-actions');
  for(const action of actions.filter(a=>!['guard-bribe','guard-offer','guard-withdraw','player-trade-offer'].includes(a.kind)&&(!compactMarket||!a.kind.startsWith('market-')&&!['buy-spell','fish-buy-rod','fish-buy-bait'].includes(a.kind)))){const b=el('button',describe(action));b.dataset.actionKind=action.kind;b.disabled=pending;b.onclick=()=>act(action);quick.append(b);}
  if(person?.id===you){const b=el('button','Wallet & items');b.onclick=()=>locker(p,icons,game,you);quick.append(b);const c=el('button','Character');c.onclick=()=>details(p,icons);quick.append(c);}
- if(interaction.mode!=='dialogue'&&person&&person.id!==you&&game.players.some(n=>n.id===person.id)){const b=el('button','Trade / gear');b.onclick=()=>{$('trade-actions').focus();$('trade-actions').scrollIntoView({block:'nearest'});};quick.append(b);}
+ if(interaction.mode!=='dialogue'&&person&&person.id!==you&&game.players.some(n=>n.id===person.id)){const b=el('button','Trade / gear');b.onclick=()=>{drawerUI?.open('footer','controls');$('trade-menu').open=true;$('trade-actions').focus();$('trade-actions').scrollIntoView({block:'nearest'});};quick.append(b);}
  if(person?.sub==='captive'&&!p.keys)quick.append(el('small','A jail key is required to unlock this cell.'));
  if(!quick.children.length)quick.append(el('small','No available transaction this turn.'));
  context.append(quick);
@@ -734,6 +879,25 @@ function renderStairs(){
 }
 let awaitingQuestInvite=false,tradePrompt=null;
 function sendQuestParty(key,closeKey,mode){send({type:'quest-membership',key,closeKey,mode});}
+/** Entourage details remain in the dock, not on the board. All actions are server-authorized. */
+function renderEntourage(){
+ const list=$('entourage-list');if(!list)return;list.replaceChildren();
+ if(!game)return;
+ const blocked=pending||!!activeSpeech,crew=game.companions||[],cargo=game.ownedCargo||[],ids=new Set();
+ for(const n of cargo){
+  ids.add(n.id);
+  const row=el('section','','entourage-member');
+  row.append(el('strong',n.name+(n.active?' (Courier)':' (Former courier)')),el('small',(n.active?'Prepaid travel: '+n.travelCredit+' hexes. ':'')+'Cargo: '+n.cargoCount+' / '+n.cargoBag+' slots.'));
+  if(n.cargoItems?.length)row.append(el('p',n.cargoItems.map(x=>x.kind+(x.rank?' rank '+x.rank:'')+(x.qty?' ×'+x.qty:'')).join(', ')));
+  const controls=el('div','','entourage-controls');
+  for(const a of legal.filter(x=>x.target===n.id&&(/^(cargo-|renew-courier|dismiss-courier|npc-|entourage-)/.test(x.kind)))){
+   const b=el('button',describe(a));b.disabled=blocked;b.onclick=()=>act(a);controls.append(b);
+  }
+  row.append(controls);list.append(row);
+ }
+ for(const n of crew){if(ids.has(n.id))continue;const row=el('section','','entourage-member');row.append(el('strong',n.name),el('small',n.role));for(const a of legal.filter(x=>x.target===n.id&&/^(npc-|entourage-)/.test(x.kind))){const b=el('button',describe(a));b.disabled=blocked;b.onclick=()=>act(a);row.append(b);}list.append(row);}
+ if(!cargo.length&&!crew.length&&!game.company?.length)list.append(el('p','No followers or couriers.'));
+}
 function renderActions(){
  showActivity(game?.phase==='playing'&&(game.remoteQuest||game.players.find(p=>p.id===you)?.level===level)?game.activity:null,legal,act,pending||!!activeSpeech,sendQuestParty);
  showRiverFishing(game?.phase==='playing'&&(game.remoteQuest||game.players.find(p=>p.id===you)?.level===level)?game.riverFishing:null,legal,act,pending||!!activeSpeech,sendQuestParty);
@@ -745,6 +909,7 @@ function renderActions(){
   showArmorer(game?.players.find(p=>p.id===you),legal,act,pending||!!activeSpeech);
   showDice(game,game?.players.find(p=>p.id===you),legal,act,pending||!!activeSpeech);
   companyMenu(game,game?.players.find(p=>p.id===you),legal,act,pending||!!activeSpeech);
+  renderEntourage();
   courtActions(game,game?.players.find(p=>p.id===you),legal,act,pending||!!activeSpeech);
   gateChoices(game,game?.players.find(p=>p.id===you),legal,act,pending||!!activeSpeech);
   $('actions').replaceChildren();$('item-actions').replaceChildren();$('inventory-actions').replaceChildren();$('move-options').replaceChildren();
@@ -785,7 +950,6 @@ function renderActions(){
   const offer=game.prisoners.find(n=>n.tradeOffer&&n.level===p.level&&n.pos===p.pos)?.tradeOffer;
   if(offer)$('encounter').append(' Courier offers food for '+offer.relics+' relic.');
   if(p.followPath?.length)$('encounter').append(' Follow your ally on your turn or choose another route to leave the alliance.');
-  if(game.companions?.length)$('encounter').append(' Companions: '+game.companions.map(n=>n.name+' ('+n.role+')').join(', ')+'. They do not fight.');
   if(legal.length&&legal.every(a=>['attack','subdue-enemy','offer-flask','pacify-monster'].includes(a.kind))&&p.monsterThreats?.some(id=>legal.some(a=>a.target===id)))$('encounter').append(' Under attack: fight or try an available food, relic, or unidentified flask offering.');
   const chestLocked=game.boards[p.level][p.pos]?.lootLocked;
   if(chestLocked)$('encounter').append(' Chest locked: defeat or bribe every hostile obstacle first.');
@@ -798,9 +962,9 @@ function renderActions(){
     button.disabled=pending||level!==p.level||!action;
     const short=DIRECTIONS.find(d=>d.name===button.dataset.walk).short;
     const step=p.followPath?.[0];
-    button.textContent=action?.kind==='embark-river'?'Boat '+short+' (1 mushroom)':action?.kind==='move'?(step?(step.level===p.level&&step.pos===action.to?'Follow '+short:'Scout '+short):'Go '+short):action?.kind==='select-guard'?'Guard '+short:action?.kind==='rotate'?'Rotate '+short:short;
+    button.textContent=action?.kind==='enter-wilds'?'Enter wilds '+short:action?.kind==='embark-river'?'Boat '+short+' (1 mushroom)':action?.kind==='move'?(step?(step.level===p.level&&step.pos===action.to?'Follow '+short:'Scout '+short):'Go '+short):action?.kind==='select-guard'?'Guard '+short:action?.kind==='rotate'?'Rotate path':short;
     if(action?.rollRequirement){button.textContent+=' 🎲';button.title='Requires '+action.rollRequirement;}else button.removeAttribute('title');
-    button.setAttribute('aria-label',action?.kind==='rotate'?(rotateMode?'Rotate '+button.dataset.walk+' chamber clockwise':'Rotate current chamber clockwise'):action?.kind==='select-guard'?'Inspect guarded '+button.dataset.walk+' passage':'Move '+button.dataset.walk);
+    button.setAttribute('aria-label',action?.kind==='rotate'?'Rotate current hex clockwise':action?.kind==='select-guard'?'Inspect guarded '+button.dataset.walk+' passage':'Move '+button.dataset.walk);
 
   }
   const a=legal.filter(x=>!['buy-armor','sell-armor','trade-armor','ask-dance','finish-dance','jam-gears','dash-gears','earn-mask-fee','buy-mask','end','scry','scry-mana','scry-relic','free-seer','turn-lock','search-wall','open-hex','fairy-wish'].includes(x.kind));
@@ -843,10 +1007,10 @@ $('dialogue-done').onclick=()=>{
  send({type:'dismiss-dialogue',revision:game.revision});
 };
 $('solo').onclick=()=>lobbyAction(true);$('host').onclick=()=>lobbyAction(false);
-$('join').onclick=()=>send({type:'join',code:$('room-input').value.trim(),name:$('name').value.trim(),role:$('role').value,race:$('race').value,sex:$('sex').value,color:$('player-color').value,appearance:currentAppearance()});
+$('join').onclick=()=>{if(!characterCanStart()){$('lobby-status').textContent='Create a new character or load an unused draft before joining a new campaign.';return;}newCharacterPending=currentCharacter();send({type:'join',code:$('room-input').value.trim(),name:$('name').value.trim(),role:$('role').value,race:$('race').value,sex:$('sex').value,color:$('player-color').value,appearance:currentAppearance()});};
 $('start').onclick=()=>send({type:'start',fillBots:$('fill-bots').checked});
 $('copy-invite').onclick=async()=>{if(room){const url=location.origin+'/vault-shift/play?room='+room.code;await navigator.clipboard.writeText(url);$('waiting-status').textContent='Invitation copied. Share with players who can reach this server.';}};
-$('level-nav').onchange=()=>{closeContext();const chosen=Number($('level-nav').value);if(game&&(chosen===game.forest?.level||chosen<=game.unlockedLevel)){level=chosen;selected=null;render();}};
+$('level-nav').onchange=()=>{closeContext();const chosen=Number($('level-nav').value),focused=resolveFocusPlayer(game,you,focusPlayerId);if(game&&(chosen===game.forest?.level||chosen===focused?.level||chosen===game.players[game.turn]?.level||chosen<=game.unlockedLevel)){level=chosen;selected=null;render();}};
 for(const button of document.querySelectorAll('[data-walk]'))button.onclick=()=>walk(button.dataset.walk);
 $('rotate-mode').onclick=()=>{rotateMode=!rotateMode;renderActions();};
 $('rotate-current').onclick=()=>{
@@ -862,7 +1026,7 @@ $('scene').addEventListener('keydown',e=>{
 });
 function toggleMoves(){
   showMoves=!showMoves;
-  if(game){const player=game.players.find(p=>p.id===you);view.update(game,level,selected?.tile,level===player.level?legal:[],level===player.level?player.pos:null,showMoves);}
+  if(game){const player=game.players.find(p=>p.id===you),mapFocus=resolveFocusPlayer(game,you,focusPlayerId),canAct=game.players[game.turn]?.id===you&&mapFocus?.id===you&&level===player.level;view.update(game,level,selected?.tile,canAct?legal:[],mapFocus?.level===level?mapFocus.pos:null,canAct&&showMoves,characterViewActive&&game.players[game.turn]?.id===you&&mapFocus?.id===you,mapFocus?.id===you);}
   renderActions();
 }
 $('toggle-moves').onclick=toggleMoves;
@@ -873,7 +1037,13 @@ window.addEventListener('keydown',e=>{
   if(direction){e.preventDefault();walk(direction);}
 });
 $('reset-camera').onclick=()=>view.reset();
-$('center-hero').onclick=()=>{if(game){const p=game.players.find(x=>x.id===you);level=p.level;selected={tile:p.pos};view.focus(p.pos,true);render();}};
+$('center-hero').onclick=()=>setFocusPlayer(you);
+$('character-view').onclick=()=>{
+  if(!canUseCharacterView(game,you))return;
+  characterViewActive=!characterViewActive;focusPlayerId=you;
+  const target=resolveFocusPlayer(game,you,focusPlayerId);if(!target){characterViewActive=false;return;}
+  level=target.level;selected={tile:target.pos};interaction=null;focusCameraPending=true;focusCameraFresh=true;render();
+};
 $('end-turn').onclick=()=>act({kind:'end'});
 $('eat').onclick=()=>act({kind:'eat'});
 $('drink').onclick=()=>act({kind:'drink'});
@@ -881,7 +1051,7 @@ $('leave').onclick=()=>{if(room)send({type:'leave'});};
 $('play-again').onclick=()=>send({type:'leave'});
 if(params.get('room'))$('room-input').value=params.get('room').toUpperCase();
 $('network').textContent='ONLINE ROOMS';
-view.load().then(()=>{ready=true;previewCharacter();$('lobby-status').textContent='Blender asset library ready.';status('One action per turn. Dice resolve automatically.');maybeDemo();}).catch(e=>{status(e.message,true);$('lobby-status').textContent='Could not load the dungeon models.';});
+view.load().then(()=>{ready=true;previewCharacter();finishStartup();$('lobby-status').textContent='Blender asset library ready.';status('One action per turn. Dice resolve automatically.');maybeDemo();}).catch(e=>{status(e.message,true);$('lobby-status').textContent='Could not load the dungeon models.';});
 
 
 
@@ -957,7 +1127,7 @@ function readPad(){
  lastPadButtons=pressed;lastPadDirection=direction;
 }
 setInterval(readPad,80);
-export {view};
+export {view,renderEntourage};
 
 function organizeFooter(){
  const footer=document.querySelector('.game-footer'),old=footer.querySelector('.footer-panels'),deck=$('interaction-deck');
@@ -975,26 +1145,69 @@ function organizeFooter(){
  const options=el('div','','board-fallback-body');
  append(options,$('movement').parentElement,$('end-turn'),$('context-actions'),$('item-actions'),$('room-item-fallback'),
   $('interaction-context'),$('selection').parentElement,$('supplies'),$('trade-menu'),$('alliance-menu'),$('clue-menu'),old.querySelector('.game-quest'),old.querySelector('.help'));
- near.append(options);document.querySelector('main').append(near);
+ near.append(options);
+ // Keep dialogue and game controls on their original UI elements.
+ document.querySelector('.view').append($('dialogue-resolve'),$('incoming-proposals'));
  const mobile=$('mobile-game-panel'),toggle=$('mobile-game-toggle'),pop=$('mobile-game-menu');
- const root=document.body;
- const hideMenu=()=>{pop.hidden=true;toggle.setAttribute('aria-expanded','false');};
- toggle.onclick=()=>{pop.hidden=!pop.hidden;toggle.setAttribute('aria-expanded',String(!pop.hidden));if(!pop.hidden)pop.querySelector('button').focus();};
- for(const button of pop.querySelectorAll('button'))button.onclick=()=>{
-   const chosen=button.dataset.mobilePick;
-   root.dataset.mobilePanel=root.dataset.mobilePanel===chosen?'':chosen;
-   if(chosen==='controls')near.open=root.dataset.mobilePanel==='controls';
-   hideMenu();toggle.focus({preventScroll:true});
+ const root=document.body,header=document.querySelector('body > header');
+ const entourage=column('Entourage');entourage.dataset.mobilePanel='entourage';
+ const entourageList=el('div','','entourage-list');entourageList.id='entourage-list';
+ entourage.append(entourageList,$('company'));
+ const logPanel=column('Match log');logPanel.dataset.mobilePanel='log';logPanel.append($('match-log'));
+ const extra=(label,pick)=>{const b=el('button',label,'drawer-tab');b.type='button';b.dataset.mobilePick=pick;pop.append(b);};
+ extra('Entourage','entourage');extra('Log','log');
+ old.hidden=true;deck.hidden=true;footer.append(grid,near);
+ // Camera and campaign buttons stay in the single header; player and party controls are not duplicated.
+ header.append($('world-label'),$('turn-banner'),$('roster'),reactionHud.root,$('open-rules'),$('open-glossary'));
+ document.body.append($('rules-guide'),$('anpc-glossary'));
+ footer.prepend(mobile);toggle.hidden=true;pop.hidden=false;pop.setAttribute('aria-label','Choose game controls');
+ const makeDrawer=(container,name,label)=>{
+   const content=el('div','','drawer-content');content.id=name+'-drawer-content';
+   content.append(...Array.from(container.children));
+   const handle=el('button',label,'drawer-handle');handle.type='button';handle.id=name+'-drawer-handle';
+   handle.setAttribute('aria-controls',content.id);handle.setAttribute('aria-expanded','false');
+   if(name==='header')container.append(content,handle);else container.append(handle,content);
+   return {container,content,handle};
  };
- document.addEventListener('pointerdown',e=>{if(!mobile.contains(e.target))hideMenu();});
- document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!pop.hidden){hideMenu();toggle.focus({preventScroll:true});}});
- old.hidden=true;deck.hidden=true;footer.append(grid);
+ const drawers={header:makeDrawer(header,'header','Menu'),footer:makeDrawer(footer,'footer','Actions')};
+ let selectedDrawer=null;
+ const tabs=[...pop.querySelectorAll('button[data-mobile-pick]')];
+ function selectPanel(chosen){
+   root.dataset.mobilePanel=chosen;near.open=chosen==='controls';
+   if(chosen==='log')$('match-log').open=true;
+   for(const b of tabs)b.setAttribute('aria-pressed',String(b.dataset.mobilePick===chosen));
+ }
+ function finishState(target){
+   selectedDrawer=target;
+   for(const [name,d] of Object.entries(drawers)){
+     const expanded=name===target;d.container.classList.toggle('drawer-open',expanded);
+     d.handle.setAttribute('aria-expanded',String(expanded));d.content.inert=!!game&&!expanded;
+     const active=game?.players?.[game.turn];
+     const turn=active?(active.id===you?'Your turn':active.name+"'s turn"):'Menu';
+     d.handle.textContent=name==='header'?(expanded?'Close menu':'Menu: '+turn):(expanded?'Close actions':'Actions');
+   }
+ }
+ function open(name,panel){if(!game)return;if(panel)selectPanel(panel);finishState(name);}
+ function close(restore=false){const previous=selectedDrawer;finishState(null);if(restore&&previous)drawers[previous].handle.focus({preventScroll:true});}
+ function reset(){selectPanel('controls');finishState(null);}
+ for(const [name,d] of Object.entries(drawers))d.handle.onclick=()=>selectedDrawer===name?close(true):open(name);
+ for(const b of tabs)b.onclick=()=>{selectPanel(b.dataset.mobilePick);open('footer');};
+ document.addEventListener('keydown',e=>{
+   if(e.key==='Escape'&&selectedDrawer&&!document.querySelector('dialog[open]')&&$('scene-context').hidden)close(true);
+ });
+ $('scene').addEventListener('pointerdown',()=>{if(selectedDrawer&&!$('incoming-proposals').hidden)return;close();});
+ drawerUI={open,reset,close,refresh:()=>finishState(selectedDrawer)};
+ reset();
 }
 organizeFooter();
 
 const gameTheme=$('game-theme'),musicButton=$('music-toggle');
 let musicEnabled=localStorage.getItem('vault.shift.music')!=='off';
-function applyMusic(){musicButton.textContent=musicEnabled?'Background music on':'Background music off';musicButton.setAttribute('aria-pressed',String(musicEnabled));if(musicEnabled){gameTheme.volume=.38;gameTheme.play().catch(()=>{});}else gameTheme.pause();}
+const realmMusic=new RealmMusic({title:$('title-theme'),forest:gameTheme,dungeon:$('dungeon-theme'),castle:$('castle-theme'),battle:$('battle-theme'),fairy:$('fairy-theme')},$('fairy-chuckle'));
+function syncRealmMusic(){realmMusic.sync(musicScene(game,you,activeSpeech,guardQuote),musicEnabled,effects.enabled,!!room?.paused);}
+function applyMusic(){musicButton.textContent=musicEnabled?'Background music on':'Background music off';musicButton.setAttribute('aria-pressed',String(musicEnabled));syncRealmMusic();}
+$('effects-toggle').addEventListener('click',syncRealmMusic);
+document.addEventListener('pointerdown',syncRealmMusic,{once:true,passive:true});document.addEventListener('keydown',syncRealmMusic,{once:true});
 musicButton.addEventListener('click',()=>{musicEnabled=!musicEnabled;localStorage.setItem('vault.shift.music',musicEnabled?'on':'off');applyMusic();});
 for(const id of ['solo','host','start','join'])$(id)?.addEventListener('click',()=>{if(musicEnabled)applyMusic();});
 musicButton.textContent=musicEnabled?'Background music on':'Background music off';
@@ -1002,5 +1215,5 @@ musicButton.setAttribute('aria-pressed',String(musicEnabled));
 function updateClock(){const stamp=room?.deadline;if(!stamp&&!room?.paused){$('match-clock').textContent='60:00';return;}const remaining=Math.max(0,Math.ceil((room?.paused?room.remainingMs:stamp-Date.now())/1000));$('match-clock').textContent=String(Math.floor(remaining/60))+':'+String(remaining%60).padStart(2,'0');}
 setInterval(updateClock,250);
 
-setupCampaignControls({resume:t=>send({type:'resume',code:t.code,token:t.token}),command:(type,fillBots=false)=>{if(!connected||pending||!game)return;pending=true;campaignView();send({type,revision:game.revision,fillBots});},exportOffline:token=>socket.exportOfflineCheckpoint(token),importOffline:typeof LocalTable==='function'?doc=>LocalTable.importOfflineCheckpoint(doc):null});
+setupCampaignControls({resume:t=>{newCharacterPending=null;send({type:'resume',code:t.code,token:t.token});},command:(type,fillBots=false)=>{if(!connected||pending||!game)return;pending=true;campaignView();send({type,revision:game.revision,fillBots});},exportOffline:token=>socket.exportOfflineCheckpoint(token),importOffline:typeof LocalTable==='function'?doc=>LocalTable.importOfflineCheckpoint(doc):null});
 

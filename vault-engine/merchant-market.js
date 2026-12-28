@@ -13,7 +13,7 @@ export function marketValue(item){
 }
 const money=(item,forest)=>item.kind==='relic'||forest&&item.kind==='mushroom'&&item.contents==='common'&&item.known;
 export function marketGoods(n,forest){
- const rows=[];for(const [b,bag] of (n.inventory?.bags||[]).entries())for(const [i,item] of bag.contents.entries())if(!money(item,forest)&&item.kind!=='bag')rows.push({key:b+':'+i,item});
+ const rows=[];for(const [b,bag] of (n.inventory?.bags||[]).entries())for(const [i,item] of bag.contents.entries())if(!money(item,forest))rows.push({key:b+':'+i,item});
  return rows;
 }
 export function marketFunds(n,forest){return forest?(n.inventory?.bags||[]).flatMap(b=>b.contents).filter(x=>x.kind==='mushroom'&&x.known===true&&x.contents==='common').length:n.inventory?.wallet||0;}
@@ -22,6 +22,8 @@ export function marketPrices(n,item,trust,side){
  const need=(item.kind==='food'&&((n.energy??12)<5||stock<2))||item.kind==='flask'&&n.hp<n.maxHp/2;
  const greed=clamp(n.marketGreed??.5,0,1),rapport=clamp(trust,0,10);
  // Greater demand, scarce stock and greed increase seller's minimum. Trust improves the deal.
+ if(side==='buy'&&n.introMerchant&&item.kind==='bag'&&item.capacity===6)return {price:2,limit:2};
+ if(side==='buy'&&(n.introMerchant||n.villageVendor)&&item.kind==='flask'&&item.known&&item.contents==='healing-potion')return {price:1,limit:1};
  if(side==='buy'){
   const floor=clamp(Math.ceil(base*(.75+.30*greed)+(need?1:0)-(rapport>=7?1:0)-(stock>=4?1:0)),1,20);
   return {price:floor+1+Math.round(greed),limit:floor};

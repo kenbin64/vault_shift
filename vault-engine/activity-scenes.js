@@ -8,7 +8,7 @@ export function installActivities(s){
  if(s.activities)return;
  s.activities=[];
  const place=(kind,levels)=>{for(const level of levels){if(!s.boards[level])continue;
-  const rooms=s.boards[level].filter(t=>!t.void&&![0,12,24].includes(t.id)&&!t.sideChallenge&&!t.grandChamber&&!t.runeGate&&!t.gauntletTrial&&!t.forestTrial&&!t.queenFountain&&!t.forestGate&&!t.forestDock&&!t.maskSeller&&!t.trap&&!t.prisoner&&t.terrain!=='river'&&!s.fishing?.sites.some(q=>q.level===level&&q.pos===t.id)&&!s.activities.some(q=>q.level===level&&q.pos===t.id)&&!s.monsters.some(n=>n.level===level&&n.pos===t.id));
+  const rooms=s.boards[level].filter(t=>!t.void&&!t.openingZone&&![0,12,24].includes(t.id)&&!t.sideChallenge&&!t.grandChamber&&!t.runeGate&&!t.gauntletTrial&&!t.forestTrial&&!t.queenFountain&&!t.forestGate&&!t.forestDock&&!t.maskSeller&&!t.trap&&!t.prisoner&&t.terrain!=='river'&&!s.fishing?.sites.some(q=>q.level===level&&q.pos===t.id)&&!s.activities.some(q=>q.level===level&&q.pos===t.id)&&!s.monsters.some(n=>n.level===level&&n.pos===t.id));
   if(!rooms.length)continue;const room=rooms[fishHash(s.seed,'activity:'+kind)%rooms.length];
   s.activities.push({kind,level,pos:room.id,id:kind+':'+level+':'+room.id,sessions:{}});return;
  }};

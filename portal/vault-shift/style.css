@@ -368,3 +368,88 @@ body>header{position:relative;z-index:21;flex-shrink:0}
 .social-question-panel[hidden]{display:none!important}
 .social-question-panel strong{font-size:.85rem;color:#ffe2a8}
 .social-question-panel button{padding:.25rem .45rem}
+
+/* Board-first accordion. Handles remain visible; the board never reflows. */
+.drawer-handle{display:none}
+.drawer-content{display:contents}
+body.in-game{height:100dvh;overflow:hidden}
+body.in-game #layout{flex:1;min-height:0}
+body.in-game > header,body.in-game > .game-footer{
+ position:fixed;left:0;right:0;z-index:25;display:flex;flex-direction:column;
+ align-items:stretch;gap:0;padding:0;border:0;background:transparent;max-height:none;
+ overflow:visible;transition:transform 180ms ease;pointer-events:none;
+}
+body.in-game > header{top:0;transform:translateY(calc(-100% + 44px))}
+body.in-game > .game-footer{bottom:0;transform:translateY(calc(100% - 44px))}
+body.in-game > .drawer-open{transform:translateY(0)}
+body.in-game .drawer-handle{
+ display:block;pointer-events:auto;align-self:center;min-height:44px;
+ min-width:112px;padding:5px 14px;border:1px solid #b79a62;
+ background:#192435f5;color:#ffe0a1;font-weight:700;
+}
+body.in-game > header .drawer-handle{border-radius:0 0 10px 10px}
+body.in-game > .game-footer .drawer-handle{border-radius:10px 10px 0 0}
+body.in-game .drawer-content{
+ display:flex;flex-direction:column;gap:6px;max-height:min(45dvh,400px);
+ padding:7px 10px;overflow:auto;overscroll-behavior:contain;
+ background:#192435f7;border:1px solid #75633f;pointer-events:auto;
+}
+body.in-game > header .drawer-content{padding-top:max(7px,env(safe-area-inset-top))}
+body.in-game > .game-footer .drawer-content{padding-bottom:max(7px,env(safe-area-inset-bottom))}
+body.in-game .top-tools{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:6px}
+body.in-game .top-tools button,body.in-game .top-tools select{min-height:44px;font-size:13px}
+body.in-game #roster:not([hidden]){display:flex;flex-wrap:nowrap;overflow-x:auto;justify-content:flex-start}
+body.in-game #mobile-game-panel:not([hidden]){display:flex;flex-wrap:wrap;gap:6px;position:static;padding:0;background:transparent}
+body.in-game #mobile-game-menu{position:static;display:flex;flex-wrap:wrap;gap:4px;min-width:0;padding:0;background:none;border:0;box-shadow:none}
+body.in-game #mobile-game-menu button{min-height:44px;padding:4px 8px}
+body.in-game #mobile-game-menu button[aria-pressed=true]{background:#e4c17d;color:#172132}
+body.in-game .footer-three{display:block}
+body.in-game .footer-three .footer-column{display:none}
+body.in-game[data-mobile-panel=player] .footer-three [data-mobile-panel=player],
+body.in-game[data-mobile-panel=group] .footer-three [data-mobile-panel=group],
+body.in-game[data-mobile-panel=items] .footer-three [data-mobile-panel=items]{display:grid}
+body.in-game #board-fallback{display:none;max-height:none;overflow:visible}
+body.in-game[data-mobile-panel=controls] #board-fallback{display:block}
+body.in-game #board-fallback > summary{display:none}
+body.in-game #last-move,body.in-game #status,body.in-game #match-log{display:none}
+body.in-game[data-mobile-panel=log] #last-move,
+body.in-game[data-mobile-panel=log] #status,
+body.in-game[data-mobile-panel=log] #match-log:not([hidden]){display:block}
+body.in-game #board-fallback button{min-height:44px}
+body.in-game .board-fallback-body{grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr))}
+body.in-game #mobile-game-panel #mobile-hp{font-size:12px}
+body.in-game #world-label,body.in-game #turn-banner{top:49px}
+@media(prefers-reduced-motion:reduce){
+ body.in-game > header,body.in-game > .game-footer{transition:none}
+}
+/* Consolidate the reaction bar and status chips in the single header. */
+body.in-game > header #world-label,body.in-game > header #turn-banner{
+ position:static;pointer-events:auto;display:block;max-width:100%;
+ font-size:12px;padding:5px;overflow-wrap:anywhere
+}
+body.in-game > header #world-label span{margin-inline-start:8px}
+body.in-game > header #reaction-hud{flex-wrap:wrap}
+body.in-game #forest-trial-panel:not(:has(button,p)){display:none}
+body.in-game #quest-kit:not(:has(button)){display:none}
+body.in-game #forest-trial-panel:not([hidden]){top:52px}
+body.in-game:not(:has(>header.drawer-open)) > header .drawer-handle{max-width:calc(100% - 16px)}
+
+/* Preserve the newer v120 follower list and paginated merchant dialogue inside the approved drawer layout. */
+body.in-game[data-mobile-panel=entourage] .footer-three [data-mobile-panel=entourage],
+body.in-game[data-mobile-panel=log] .footer-three [data-mobile-panel=log]{display:grid}
+body.in-game #company{position:static;max-width:none;max-height:none;padding:5px;margin:3px 0;overflow:visible}
+body.in-game #opening-hint:not([hidden]){flex:1 0 100%;font-size:12px;color:#ead6a1}
+body.in-game #opening-action:not([hidden]){min-height:44px}
+body.in-game #dialogue-resolve:not([hidden]){bottom:49px;max-height:36dvh;overflow:auto;flex-wrap:wrap}
+body.in-game #dialogue-copy{flex:1 0 100%;font-size:14px;line-height:1.45}
+body.in-game #mobile-game-menu[hidden]{display:none!important}
+/* Contextual chance opens in the upper half even if a quest dialog is active. */
+#contextual-dice{position:fixed;inset:9dvh 0 auto;margin:0 auto;width:min(380px,92vw);max-height:76dvh;overflow:auto;padding:14px;z-index:1000;background:#1d2939;color:#fff1ce;border:2px solid var(--dice-color,#f5ca76);border-radius:14px;text-align:center;box-shadow:0 8px 24px #000a}
+#contextual-dice::backdrop{background:#050a1290}
+#contextual-dice h2{margin:0 0 6px;font-size:19px}
+#contextual-dice p{margin:6px 0;font-size:14px}
+#contextual-dice button{min-height:44px;max-width:100%;font-size:15px;font-weight:700}
+#contextual-dice .dice-roll-button{display:grid;justify-items:center;width:100%;padding:6px;gap:5px;margin-bottom:8px;color:#fff1ce;background:#263c50;border:1px solid var(--dice-color,#f5ca76)}
+#contextual-dice .dice-graphic{width:min(112px,27vw);height:auto;max-height:22dvh;filter:drop-shadow(3px 5px 2px #0008)}
+#contextual-dice .dice-result-faces{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+#contextual-dice .dice-result-faces>div{display:grid;justify-items:center;font-size:14px}

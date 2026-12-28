@@ -18,3 +18,33 @@ test('all five races start in simple clothing, with basic role-adaptive gear in 
  assert.ok(g.boards[6].some(t=>t.weapon===1));
  }
 });
+
+test('starter headwear follows class, remains cosmetic and saves optional tint',async()=>{
+ const {starterHat,starterHatStyle,HAT_STYLES}=await import('../../portal/vault-shift/character-profile.js');
+ assert.equal(starterHatStyle('Wizard','mage'),'wizard');assert.equal(starterHatStyle('Human','warrior'),'cap');assert.equal(starterHatStyle('Elf','warrior'),'leaf');assert.equal(starterHatStyle('Halfling','rogue'),'brimmed');assert.equal(starterHatStyle('Human','healer'),'hood');
+ const a=normalizeAppearance({hatStyle:'wizard',hatColor:'#ff00cc'},'Elf');assert.equal(a.hatColor,'#FF00CC');assert.deepEqual(starterHat(a,'Elf','warrior'),{style:'wizard',color:'#FF00CC'});assert.throws(()=>normalizeAppearance({hatStyle:'iron-helmet'}));assert.throws(()=>normalizeAppearance({hatColor:'url(x)'}));assert.ok(HAT_STYLES.includes('none'));
+ const customized={...roster[0],appearance:{...roster[0].appearance,hatStyle:'cap',hatColor:'#12ABEF'}};
+ assert.equal(readPreset(JSON.stringify(createPreset(customized))).appearance.hatColor,'#12ABEF');
+ const original=createGame({seed:11,roster}),changed=createGame({seed:11,roster:[customized,roster[1]]});assert.equal(changed.players[0].helmet,0);assert.equal(changed.players[0].armor,0);assert.deepEqual(legalActions(original,'a'),legalActions(changed,'a'));assert.equal(viewFor(changed,'b').players[0].appearance.hatColor,'#12ABEF');
+});
+test('cosmetic belt and buckle colors round trip and never grant gear',()=>{
+ const cosmetic={...roster[0],appearance:{...roster[0].appearance,beltColor:'#8B4513',buckleColor:'#E6CA75'}};
+ const p=readPreset(JSON.stringify(createPreset(cosmetic)));assert.equal(p.appearance.beltColor,'#8B4513');assert.equal(p.appearance.buckleColor,'#E6CA75');
+ assert.throws(()=>normalizeAppearance({beltColor:'invalid'}));assert.throws(()=>normalizeAppearance({buckleColor:'<script>'}));
+ const a=createGame({seed:11,roster:[cosmetic,roster[1]]}),b=createGame({seed:11,roster});assert.deepEqual(legalActions(a,'a'),legalActions(b,'a'));assert.equal(a.players[0].armor,0);assert.equal(viewFor(a,'b').players[0].appearance.buckleColor,'#E6CA75');
+});
+test('lower outfit choice defaults appropriately and remains entirely cosmetic',async()=>{
+ const {lowerStyle}=await import('../../portal/vault-shift/character-profile.js');
+ assert.equal(lowerStyle({},'Halfling','Female'),'skirt');assert.equal(lowerStyle({},'Human','Female'),'pants');assert.equal(lowerStyle({lowerStyle:'pants'},'Halfling','Female'),'pants');assert.equal(lowerStyle({lowerStyle:'skirt'},'Human','Male'),'skirt');
+ const p=readPreset(JSON.stringify(createPreset({...roster[0],appearance:{lowerStyle:'skirt'}})));assert.equal(p.appearance.lowerStyle,'skirt');assert.throws(()=>normalizeAppearance({lowerStyle:'armor'}));
+ const changed=createGame({seed:11,roster:[{...roster[0],appearance:{lowerStyle:'skirt'}},roster[1]]}),a=createGame({seed:11,roster});assert.deepEqual(legalActions(changed,'a'),legalActions(a,'a'));
+});
+test('expanded hair and beard styles are validated and preserved without changing stats',async()=>{
+ const {HAIR_STYLES,BEARD_STYLES}=await import('../../portal/vault-shift/character-profile.js');
+ for(const hairStyle of HAIR_STYLES)assert.equal(normalizeAppearance({hairStyle}).hairStyle,hairStyle);
+ for(const beardStyle of BEARD_STYLES)assert.equal(normalizeAppearance({beard:true,beardStyle}).beardStyle,beardStyle);
+ assert.throws(()=>normalizeAppearance({beardStyle:'invalid'}));assert.throws(()=>normalizeAppearance({hairStyle:'invalid'}));
+ const custom={...roster[0],appearance:{hairStyle:'curly',beard:true,beardStyle:'braided'}};
+ assert.deepEqual(readPreset(JSON.stringify(createPreset(custom))).appearance,createPreset(custom).appearance);
+ const a=createGame({seed:11,roster:[custom,roster[1]]}),b=createGame({seed:11,roster});assert.deepEqual(legalActions(a,'a'),legalActions(b,'a'));
+});

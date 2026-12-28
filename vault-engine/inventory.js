@@ -19,9 +19,9 @@ export const shieldMax=rank=>5+rank*4;
 export const weaponCondition=p=>p.weapon?(p.weaponIntegrity??weaponMax(p.weapon)):0;
 export const shieldCondition=p=>p.shield?(p.shieldIntegrity??shieldMax(p.shield)):0;
 const spareConditions=p=>{p.spareWeaponIntegrity??=[];while(p.spareWeaponIntegrity.length<p.spareWeapons.length)p.spareWeaponIntegrity.push(null);return p.spareWeaponIntegrity;};
-export function equipSpareWeapon(p){
+export function equipSpareWeapon(p,index=null){
  if(isMagic(p)||!p.spareWeapons.length)return false;
- const i=p.spareWeapons.findIndex(rank=>p.maxStrength>=weaponStrength(rank));if(i<0)return false;
+ const i=index==null?p.spareWeapons.findIndex(rank=>p.maxStrength>=weaponStrength(rank)):index;if(!Number.isInteger(i)||i<0||i>=p.spareWeapons.length||p.maxStrength<weaponStrength(p.spareWeapons[i]))return false;
  const conditions=spareConditions(p),rank=p.spareWeapons.splice(i,1)[0],condition=conditions.splice(i,1)[0]??weaponMax(rank);
  if(p.weapon){p.spareWeapons.push(p.weapon);conditions.push(weaponCondition(p));}
  p.weapon=rank;p.weaponIntegrity=condition;return true;
@@ -64,7 +64,7 @@ export function inventoryStats(p){
   ];
   const equipped=[...(p.activeTorch?[{kind:'torch'}]:[]),...(p.weapon?[{kind:'weapon',rank:p.weapon,light:p.race==='Halfling'}]:[]),...(p.spell?[{kind:'spell',rank:p.spell}]:[]),...(p.armor?[{kind:'armor',rank:p.armor}]:[]),...(p.helmet?[{kind:'helmet',rank:p.helmet}]:[]),...(p.shield?[{kind:'shield',rank:p.shield}]:[])];
   const total=[...items,...equipped,...bags.map(capacity=>({kind:'bag',capacity}))].reduce((sum,item)=>sum+itemWeight(item),0);
-  const weight=Math.round(total*100)/100,weightLimit=p.strength*2,slots=items.length,bagUnits=bags.reduce((sum,capacity)=>sum+bagUnitsFor(capacity),0),slotLimit=Math.min(PERSONAL_BAG_UNITS*SMALL_BAG_SLOTS,bags.reduce((sum,capacity)=>sum+capacity,0));
+  const weight=Math.round(total*100)/100,weightLimit=p.strength*2,slots=items.length,bagUnits=bags.reduce((sum,capacity)=>sum+bagUnitsFor(capacity),0),slotLimit=Math.min(PERSONAL_BAG_UNITS*SMALL_BAG_SLOTS,bags.length?bags.reduce((sum,capacity)=>sum+capacity,0):(p.handCarry||0));
   return {weight,weightLimit,slots,slotLimit,bags:bags.length,bagUnits,maxBagUnits:PERSONAL_BAG_UNITS,smallBags:bags.filter(x=>x===SMALL_BAG_SLOTS).length,largeBags:bags.filter(x=>x===LARGE_BAG_SLOTS).length,overweight:weight>weightLimit+1e-9||slots>slotLimit};
 }
 function put(p,item){

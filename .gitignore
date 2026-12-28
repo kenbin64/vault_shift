@@ -29,3 +29,9 @@ CLAUDE.md
 /*.mp4
 /*.webm
 /*.zip
+
+# Local patch review and rejected hunks
+*-REVIEW.patch
+*.rej
+/V121-REVIEW.md
+/V121-GAMEPLAY-REVIEW-*.md

@@ -1,11 +1,33 @@
 import * as THREE from 'three';
+import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
+import {carvedWoodMaterial} from './carved-human.js';
 const clamp=(n)=>Math.max(0,Math.min(1,n));
 const ease=(n)=>{const t=clamp(n);return t*t*(3-2*t);};
+// Every visual surface uses these same individual, disposable carved miniatures.
+// These names and shapes are render-only; they contain no game rules or hidden loot.
+const rounded=(w,h,d,r=.025)=>new RoundedBoxGeometry(w,h,d,3,r);
+function kingProfile(){
+ // Original crowned sovereign, in side profile: forehead, nose, lips, beard, neck.
+ const s=new THREE.Shape();
+ s.moveTo(-.071,-.088);s.lineTo(.073,-.088);s.quadraticCurveTo(.060,-.064,.027,-.048);
+ s.lineTo(.023,-.030);s.quadraticCurveTo(.052,-.030,.056,-.018);
+ s.lineTo(.048,-.010);s.lineTo(.065,-.004);s.lineTo(.047,.010);
+ s.quadraticCurveTo(.046,.032,.024,.043);s.quadraticCurveTo(-.020,.063,-.044,.033);
+ s.quadraticCurveTo(-.068,.004,-.039,-.035);s.lineTo(-.044,-.056);s.closePath();return s;
+}
+function crownProfile(){
+ const s=new THREE.Shape();s.moveTo(-.051,.037);s.lineTo(-.058,.080);
+ s.lineTo(-.031,.067);s.lineTo(-.015,.099);s.lineTo(.006,.070);s.lineTo(.032,.093);
+ s.lineTo(.041,.067);s.lineTo(.060,.077);s.lineTo(.051,.041);s.closePath();return s;
+}
+export function disposeOwnedProps(root){
+ root.traverse(o=>{if(o.isMesh&&o.userData.cinematicOwned){o.geometry.dispose();o.material.dispose();}});
+}
 export function prop(kind){
  const group=new THREE.Group();
- const material=(c,metallic=0)=>new THREE.MeshStandardMaterial({color:c,metalness:metallic,roughness:.33});
- const add=(geo,color,x=0,y=0,z=0,metal=0)=>{
-   const o=new THREE.Mesh(geo,material(color,metal));o.position.set(x,y,z);o.userData.cinematicOwned=true;group.add(o);return o;
+ const material=(c,metallic=0)=>metallic>0?new THREE.MeshStandardMaterial({color:c,metalness:metallic,roughness:.36}):carvedWoodMaterial(c,.74).clone();
+ const add=(geo,color,x=0,y=0,z=0,metal=0,parent=group,name='')=>{
+   const o=new THREE.Mesh(geo,material(color,metal));o.position.set(x,y,z);o.userData.cinematicOwned=true;o.castShadow=true;o.receiveShadow=true;o.name=name;parent.add(o);return o;
  };
  switch(kind){
  case 'weapon':{
@@ -13,8 +35,41 @@ export function prop(kind){
    add(new THREE.ConeGeometry(.045,.10,4),'#dbf0ff',0,.48,0,.7);
    add(new THREE.BoxGeometry(.25,.055,.065),'#edbb67',0,-.085,0,.5);
    add(new THREE.CylinderGeometry(.027,.031,.15,8),'#6e4439',0,-.185,0);blade.rotation.y=.2;break;}
- case 'spell':add(new THREE.OctahedronGeometry(.17),'#a99afa',0,.08,0,.35);break;
- case 'relic':{const coin=add(new THREE.CylinderGeometry(.14,.14,.037,24),'#f4cb69',0,.08,0,.65);coin.rotation.x=Math.PI/2;break;}
+ case 'spell':add(new THREE.OctahedronGeometry(.17),'#a99afa',0,.18,0,.35);break;
+ case 'gem':add(new THREE.OctahedronGeometry(.15),'#df78d5',0,.16,0,.48);break;
+ case 'relic':{
+   const coin=add(new THREE.CylinderGeometry(.144,.144,.038,48),'#d9a535',0,.08,0,.82,group,'gold-coin');coin.rotation.x=Math.PI/2;
+   for(const z of [-.020,.020])add(new THREE.TorusGeometry(.127,.007,8,48),'#f7d978',0,.08,z,.76,group,'raised-rim');
+   // A relief cut from geometric outlines, never a texture or image hiding a surface.
+   const relief=new THREE.Group();relief.name='king-profile';relief.position.set(0,.073,.019);group.add(relief);
+   const raised=s=>new THREE.ExtrudeGeometry(s,{depth:.008,bevelEnabled:true,bevelThickness:.002,bevelSize:.002,bevelSegments:2,curveSegments:12});
+   add(raised(kingProfile()),'#f7d778',0,0,0,.68,relief,'embossed-face');
+   add(raised(crownProfile()),'#ffdf80',0,0,.001,.72,relief,'embossed-crown');
+   const eye=add(new THREE.SphereGeometry(.004,8,6),'#936418',.024,.022,.012,.55,relief,'engraved-eye');eye.scale.y=.55;
+   // Reverse face: a simple hand-cut heraldic star.
+   for(let i=0;i<8;i++){const a=i*Math.PI/4;const star=add(rounded(.018,.051,.007,.004),'#f5cf6a',Math.sin(a)*.042,.08+Math.cos(a)*.042,-.022,.65);star.rotation.z=-a;}
+   break;}
+ case 'chest':{
+   // A true barrel lid with a separately pivotable hinge assembly.
+   add(rounded(.72,.46,.47,.025),'#734622',0,.24,0,0,group,'chest-body');
+   for(const y of [.07,.16,.25,.34,.43])for(const z of [-.239,.239])add(rounded(.68,.012,.009,.004),'#4b2d18',0,y,z);
+   for(const x of [-.26,.26])for(const z of [-.251,.251]){
+     add(rounded(.077,.46,.022,.006),'#9e733a',x,.24,z,.40);
+     for(const y of [.08,.40])add(new THREE.SphereGeometry(.017,9,7),'#e7ba61',x,y,z*1.055,.63);
+   }
+   const lid=new THREE.Group();lid.name='Rounded_lid';lid.position.y=.48;group.add(lid);
+   const barrel=new THREE.Shape();barrel.moveTo(-.248,0);barrel.lineTo(.248,0);
+   barrel.quadraticCurveTo(.248,.223,0,.223);barrel.quadraticCurveTo(-.248,.223,-.248,0);barrel.closePath();
+   const cover=add(new THREE.ExtrudeGeometry(barrel,{depth:.70,bevelEnabled:true,bevelThickness:.012,bevelSize:.012,bevelSegments:3,curveSegments:18}),'#aa7036',-.35,0,0,0,lid,'barrel-top');cover.rotation.y=Math.PI/2;
+   for(const x of [-.26,.26])for(let i=0;i<13;i++){const a=i*Math.PI/12;const y=Math.sin(a)*.229,z=Math.cos(a)*.255;const strip=add(rounded(.075,.025,.068,.007),'#b18a4d',x,y,z,.45,lid,'lid-band');strip.rotation.x=a;}
+   for(const x of [-.26,.26]){
+     const pin=add(new THREE.CylinderGeometry(.024,.024,.09,12),'#d3a55b',x,.49,-.255,.65,group,'hinge-pin');pin.rotation.z=Math.PI/2;
+   }
+   add(rounded(.12,.14,.03,.012),'#c49b52',0,.43,.258,.64,group,'lock-plate');
+   add(new THREE.CylinderGeometry(.020,.020,.011,16),'#302417',0,.445,.28,0,group,'keyhole').rotation.x=Math.PI/2;
+   add(rounded(.013,.025,.009,.004),'#302417',0,.426,.28);
+   add(rounded(.045,.095,.029,.007),'#d0a960',0,.016,.259,.53,lid,'latch');
+   break;}
  case 'shield':case 'armor':{const dome=add(new THREE.SphereGeometry(.16,20,12),'#bcd5e6',0,.07,0,.55);dome.scale.set(.9,1.15,.40);break;}
  case 'key':add(new THREE.TorusGeometry(.065,.018,12,20),'#ffd76b',0,.18,0,.65);add(new THREE.BoxGeometry(.035,.18,.038),'#ecb853',0,.04,0,.6);add(new THREE.BoxGeometry(.083,.033,.04),'#ecb853',.035,-.04,0,.6);break;
  case 'fishing-rod':{const shaft=add(new THREE.CylinderGeometry(.012,.025,.75,12),'#bc8451',0,.10);shaft.rotation.z=-.4;add(new THREE.TorusGeometry(.06,.018,8,20),'#b8b8b6',-.09,-.18,.03,.45);break;}
@@ -22,12 +77,25 @@ export function prop(kind){
  case 'turn-token':add(new THREE.CylinderGeometry(.14,.14,.04,24),'#c8a24c',0,.08,0,.5);add(new THREE.TorusGeometry(.086,.02,8,16),'#a3e9f8',0,.13);break;
  case 'sigil':add(new THREE.CylinderGeometry(.14,.14,.035,6),'#bc9761',0,.09,0,.4);add(new THREE.OctahedronGeometry(.075),'#61eed2',0,.13);break;
  case 'ale':add(new THREE.CylinderGeometry(.09,.07,.19),'#b27836',0,.1);add(new THREE.CylinderGeometry(.085,.085,.025),'#f0e5c0',0,.2);add(new THREE.TorusGeometry(.05,.018,8,16),'#8e5e2c',.105,.1);break;
- case 'flask':add(new THREE.SphereGeometry(.105,18,13),'#78cfea',0,.05);add(new THREE.CylinderGeometry(.033,.055,.11,16),'#84cfdf',0,.17);add(new THREE.CylinderGeometry(.036,.036,.043,14),'#975f35',0,.237);break;
+ case 'flask':{const bottle=add(new THREE.SphereGeometry(.105,20,14),'#78b9d1',0,.12);bottle.scale.y=1.12;add(new THREE.CylinderGeometry(.033,.055,.11,16),'#84cfdf',0,.239);add(new THREE.CylinderGeometry(.044,.044,.022,20),'#c5d9d7',0,.297);add(new THREE.CylinderGeometry(.036,.036,.045,14),'#975f35',0,.326);add(new THREE.CylinderGeometry(.070,.071,.035,16),'#745338',0,.03);break;}
  case 'mushroom':add(new THREE.CylinderGeometry(.04,.059,.12,12),'#e5bfa2',0,.04);{const cap=add(new THREE.SphereGeometry(.11,16,10),'#de865c',0,.13);cap.scale.y=.55;}break;
  case 'torch':add(new THREE.CylinderGeometry(.031,.023,.25,12),'#8a4e32',0,.06);add(new THREE.ConeGeometry(.068,.15,12),'#ffa751',0,.22);break;
  case 'flint':add(new THREE.DodecahedronGeometry(.10),'#8596a9',0,.08);break;
- case 'food':{const loaf=add(new THREE.SphereGeometry(.13,16,12),'#d3914c',0,.065);loaf.scale.set(1.3,.76,.9);for(let i=-1;i<=1;i++){const score=add(new THREE.CapsuleGeometry(.006,.068,4,8),'#ffce78',i*.073,.16,0);score.rotation.x=Math.PI/2;score.rotation.z=-.25;}break;}
- case 'bag':{const body=add(new THREE.SphereGeometry(.13,16,12),'#a46a3e',0,.072);body.scale.y=1.15;add(new THREE.CylinderGeometry(.075,.045,.065,12),'#c18a56',0,.195,0);break;}
+ case 'food':{
+   // A turned, painted wooden turkey drumstick with tapered meat and exposed bone.
+   const shape=[[-.108,0],[-.097,.034],[-.060,.065],[-.022,.099],[.035,.119],[.097,.108],[.133,.073],[.147,.027],[.150,0]].map(([y,r])=>new THREE.Vector2(r,y));
+   const meat=add(new THREE.LatheGeometry(shape,32),'#b76830',-.012,.124,0,0,group,'turkey-leg');meat.rotation.z=Math.PI/2;meat.scale.z=.84;
+   const bone=add(new THREE.CylinderGeometry(.029,.033,.138,16),'#ead7b2',.145,.116,0,0,group,'exposed-bone');bone.rotation.z=Math.PI/2;
+   for(const z of [-.034,.034]){const end=add(new THREE.SphereGeometry(.038,12,9),'#f0ddbc',.218,.116,z,0,group,'bone-knob');end.scale.set(1.23,.79,.92);}
+   for(const x of [-.075,-.035,.004]){const grill=add(rounded(.008,.009,.070,.003),'#88471f',x,.229,0);grill.rotation.y=-.55;}
+   break;}
+ case 'starter-bag':case 'bag':{
+   const body=add(new THREE.SphereGeometry(.13,20,16),'#a46a3e',0,.14,0,0,group,'pouch');body.scale.set(1.05,1.02,.83);
+   add(new THREE.CylinderGeometry(.084,.051,.065,16),'#b5814f',0,.274,0);
+   const tie=add(new THREE.TorusGeometry(.061,.009,8,24),'#e2bd80',0,.253,0);tie.rotation.x=Math.PI/2;
+   for(const sign of [-1,1]){const end=add(new THREE.CapsuleGeometry(.007,.075,4,8),'#e2bd80',sign*.032,.224,.065);end.rotation.z=sign*.35;}
+   for(const z of [-.090,.090])add(rounded(.025,.16,.016,.006),'#734625',0,.11,z);
+   break;}
  default:add(new THREE.OctahedronGeometry(.13),'#eed18a',0,.08);
  }
  return group;

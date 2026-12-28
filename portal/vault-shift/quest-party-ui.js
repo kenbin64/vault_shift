@@ -16,10 +16,10 @@ export function questPartyControls(dialog,party,send){
 }
 export function showQuestInvitation(message,accept){
  const panel=document.createElement('aside');panel.setAttribute('role','dialog');panel.setAttribute('aria-label','Side quest invitation');panel.className='quest-invitation';
- Object.assign(panel.style,{position:'fixed',right:'1rem',top:'4.5rem',zIndex:'999',maxWidth:'min(350px, 90vw)',padding:'1rem',background:'#21334b',border:'1px solid #d4aa68',borderRadius:'.45rem',color:'#fff2cf'});
+ // Use the same upper-board location as other decisions.
  const p=document.createElement('p');p.textContent=message.name+' entered '+message.title+' ('+message.mode+'). Would you like to join?';panel.append(p);
- const join=document.createElement('button');join.type='button';join.textContent='Join';join.disabled=!message.eligible;join.onclick=()=>{panel.remove();accept();};
- const decline=document.createElement('button');decline.type='button';decline.textContent='Decline';decline.onclick=()=>panel.remove();panel.append(join,decline);
+ const join=document.createElement('button');join.type='button';join.textContent='Accept';join.dataset.decision='accept';join.disabled=!message.eligible;join.onclick=()=>{panel.remove();accept();};
+ const decline=document.createElement('button');decline.type='button';decline.textContent='Deny';decline.dataset.decision='deny';decline.onclick=()=>panel.remove();panel.append(join,decline);
  if(!message.eligible){const hint=document.createElement('small');hint.textContent='Resolve your current encounter before joining.';panel.append(document.createElement('br'),hint);}
- document.querySelector('.quest-invitation')?.remove();document.body.append(panel);
+ document.querySelector('.quest-invitation')?.remove();(document.querySelector('.view')||document.body).append(panel);
 }

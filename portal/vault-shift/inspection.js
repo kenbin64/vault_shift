@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {prop} from './acquisition.js';
-const labels={'fishing-rod':['Fishing rod','Reusable equipment for the river'],'fishing-bait':['Fishing bait','One piece consumed per cast'],food:['Food','Restores health and strength'],flask:['Flask','Contents unknown'],mushroom:['Mushroom','Effects unknown'],chest:['Chest','Inspect contents'],bag:['Bag','Extra carrying space'],weapon:['Weapon','Combat equipment'],spell:['Spell','Magical equipment'],relic:['Relic','Currency']};
+const labels={'fishing-rod':['Fishing rod','Reusable equipment for the river'],'fishing-bait':['Fishing bait','One piece consumed per cast'],food:['Roast turkey leg','Restores health and strength'],flask:['Flask','Contents unknown'],mushroom:['Mushroom','Effects unknown'],chest:['Chest','Inspect contents'],bag:['Bag','Extra carrying space'],weapon:['Weapon','Combat equipment'],spell:['Spell','Magical equipment'],relic:['Gold coin','Embossed royal profile']};
 export class Inspection {
  constructor(parent, select, allowed){
   this.allowed=allowed;this.button=document.createElement('button');this.button.type='button';this.button.id='item-inspection';this.button.hidden=true;
@@ -27,7 +27,7 @@ export class Inspection {
     this.pivot=new THREE.Group();this.scene.add(this.pivot);
    }
    this.clearModel();
-   const object=target.item==='chest'&&models.has('chest')?models.get('chest').clone(true):prop(target.item);
+   const object=prop(target.item==='quest'?'chest':target.item);
    this.object=object;this.pivot.add(object);
    const bounds=new THREE.Box3().setFromObject(object), size=bounds.getSize(new THREE.Vector3()), center=bounds.getCenter(new THREE.Vector3());
    const scale=1.65/Math.max(size.x,size.y,size.z,0.01);object.scale.multiplyScalar(scale);object.position.addScaledVector(center,-scale);

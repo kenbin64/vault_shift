@@ -27,7 +27,7 @@ export function installMagicLoot(s,forestLevel,entry){
  for(const [level,board] of s.boards.entries()){
   const start=level===forestLevel?s.players[0].spawn:entry;
   const tile=board[start];if(tile&&!tile.void){for(let i=0;i<3*casters;i++)tile.stash.push({kind:'mana-crystal',groundStash:true});if(level%2===0)tile.stash.push({kind:'scry-relic'});}
-  const safe=board.filter(t=>!t.void&&t.id!==start&&!t.grandChamber&&!t.runeGate&&!t.gauntletTrial&&!t.maskSeller&&!t.prisoner&&!t.trap&&!s.monsters.some(n=>n.level===level&&n.pos===t.id));
+  const safe=board.filter(t=>!t.void&&!t.openingZone&&t.id!==start&&!t.grandChamber&&!t.runeGate&&!t.gauntletTrial&&!t.maskSeller&&!t.prisoner&&!t.trap&&!s.monsters.some(n=>n.level===level&&n.pos===t.id));
   const ordered=safe.sort((a,b)=>hash(s.seed,level+':'+a.id)-hash(s.seed,level+':'+b.id));
   for(const t of ordered.slice(0,Math.min(3,ordered.length)))t.stash.push({kind:'mana-crystal'});
   if(ordered[3])ordered[3].stash.push({kind:'scry-relic'});

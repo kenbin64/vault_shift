@@ -103,9 +103,15 @@ test('nonloyal guards may independently accept ale or known elixir, or refuse an
  }
 });
 
+// Choose a courier route with a usable exit after the paid rotation.
+function hasExitAfterTurn(s,level,t){
+ const original=t.rotation;
+ try{t.rotation=(original+1)%6;return neighbors(s,level,t.id).length>0;}
+ finally{t.rotation=original;}
+}
 function courierFixture(level=1){
  const s=createGame({startInForest:level===FOREST_LEVEL,seed:88,roster:[{id:'Ken',name:'Ken',role:'warrior'}]}),p=s.players[0];
- p.level=level;const room=s.boards[level].find(t=>t.id!==0&&t.id!==24&&t.id!==12&&!t.forestTrial&&!t.forestGate&&!t.queenFountain&&t.terrain!=='river'&&neighbors(s,level,t.id).some(i=>s.boards[level][i].terrain!=='river'&&!s.boards[level][i].forestTrial));p.pos=room.id; p.gold=10;
+ p.level=level;const room=s.boards[level].find(t=>hasExitAfterTurn(s,level,t)&&t.id!==0&&t.id!==24&&t.id!==12&&!t.forestTrial&&!t.forestGate&&!t.queenFountain&&t.terrain!=='river'&&neighbors(s,level,t.id).some(i=>s.boards[level][i].terrain!=='river'&&!s.boards[level][i].forestTrial));p.pos=room.id; p.gold=10;
  if(level===FOREST_LEVEL)p.mushrooms=Array.from({length:4},()=>({kind:'mushroom',contents:'common',known:true}));
  s.guards=[];s.monsters=s.monsters.filter(n=>n.level!==level||n.id==='boss');for(const t of s.boards[level])delete t.trap;
  const n=s.prisoners.filter(x=>!x.jailCell).slice(0,2);assert.equal(n.length,2);
@@ -137,13 +143,14 @@ test('guard may autonomously accept courier work but ordinary monsters cannot be
 });
 
 import {allianceAction,sharedMap,knownTo} from '../rules.js';
-test('alliance discovery is shared only while co-located and allied, private visits survive, no player attacks',()=>{
+test('alliance members share visited rooms on reunion, never remotely, and lose access when the alliance ends',()=>{
  const s=createGame({seed:88,roster:[{id:'Ken',name:'Ken',role:'warrior'},{id:'Jo',name:'Jo',role:'warrior'}]}),[p,q]=s.players;
  p.explored[FOREST_LEVEL]=[12,1];q.explored[FOREST_LEVEL]=[12,2];allianceAction(s,p.id,{kind:'offer',target:q.id});allianceAction(s,q.id,{kind:'accept',target:p.id});
  assert.ok(knownTo(s,p,FOREST_LEVEL,2));assert.ok(sharedMap(s,q)[FOREST_LEVEL].includes(1));assert.equal(viewFor(s,p.id).boards[FOREST_LEVEL][2].discovered,true);
- q.pos=2;assert.equal(knownTo(s,p,FOREST_LEVEL,2),false);assert.equal(viewFor(s,p.id).boards[FOREST_LEVEL][2].discovered,false);assert.ok(sharedMap(s,p)[FOREST_LEVEL].includes(1));assert.ok(!sharedMap(s,p)[FOREST_LEVEL].includes(2));
+ q.pos=2;assert.equal(knownTo(s,p,FOREST_LEVEL,2),false);assert.equal(viewFor(s,p.id).boards[FOREST_LEVEL][2].discovered,false);assert.ok(sharedMap(s,p)[FOREST_LEVEL].includes(1));assert.ok(!sharedMap(s,p)[FOREST_LEVEL].includes(2));assert.equal(s.alliances.length,1);
  assert.equal(viewFor(s,q.id).boards[FOREST_LEVEL][1].discovered,false);assert.ok(!legalActions(s,p.id).some(a=>a.target===q.id&&a.kind.includes('attack')));
- q.pos=12;assert.ok(knownTo(s,p,FOREST_LEVEL,2));allianceAction(s,p.id,{kind:'leave',target:q.id});assert.equal(knownTo(s,p,FOREST_LEVEL,2),false);
+ q.pos=12;assert.ok(knownTo(s,p,FOREST_LEVEL,2));assert.equal(viewFor(s,p.id).boards[FOREST_LEVEL][2].discovered,true);allianceAction(s,p.id,{kind:'leave',target:q.id});assert.equal(knownTo(s,p,FOREST_LEVEL,2),false);
+ assert.equal(viewFor(s,p.id).boards[FOREST_LEVEL][2].discovered,false);
 });
 test('every rotated forest edge requires openings on both sides; closed tree or river never passable',()=>{
  for(let seed=1;seed<=40;seed++){const s=game(seed),board=s.boards[FOREST_LEVEL];

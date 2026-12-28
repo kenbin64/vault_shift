@@ -1,0 +1,115 @@
+/* Board-first layout. Menus and information docks are in normal document flow,
+   never positioned over the 3D play area. The same interface works at every size. */
+body.board-playing{height:100dvh;min-height:0;overflow:hidden}
+body.board-playing>header{padding:3px 8px;min-height:28px;gap:6px;justify-content:space-between;flex:none}
+body.board-playing>header .brand h1{font-size:clamp(13px,2vw,19px);letter-spacing:.06em}
+body.board-playing>header .brand p,body.board-playing>header .seal{display:none}
+body.board-playing>header .badge{padding:3px 6px;font-size:10px}
+body.board-playing #layout{min-height:0}
+body.board-playing #mobile-game-panel:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px;flex:none;position:static;padding:3px 8px;background:#192435;color:#f5e7cb;font:700 12px system-ui}
+body.board-playing #mobile-game-toggle{min-width:44px;min-height:44px;padding:4px 8px}
+body.board-playing #mobile-game-menu:not([hidden]){position:static;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(115px,100%),1fr));flex:1 0 100%;gap:4px;padding:4px;min-width:0;max-height:22dvh;overflow:auto;background:#192435;border:0;box-shadow:none}
+body.board-playing #mobile-game-menu button{min-height:44px;font-size:12px}
+body.board-playing #mobile-game-menu[hidden]{display:none!important}
+body.board-playing .footer-three{display:block}
+body.board-playing .footer-three .footer-column{display:none}
+body.board-playing[data-mobile-panel=player] .footer-three [data-mobile-panel=player],
+body.board-playing[data-mobile-panel=group] .footer-three [data-mobile-panel=group],
+body.board-playing[data-mobile-panel=items] .footer-three [data-mobile-panel=items],
+body.board-playing[data-mobile-panel=settings] .footer-three [data-mobile-panel=settings],
+body.board-playing[data-mobile-panel=log] .footer-three [data-mobile-panel=log]{display:grid}
+body.board-playing #roster:not([hidden]){display:flex;max-width:100%;flex-wrap:nowrap;overflow:auto;justify-content:flex-start}
+body.board-playing #board-fallback{display:none}
+body.board-playing[data-mobile-panel=controls] #board-fallback{display:block;max-height:27dvh;flex:none;overflow:auto}
+body.board-playing .game-footer{max-height:30dvh;overflow:auto;flex:none;padding:3px 6px}
+body.board-playing:not([data-mobile-panel]),body.board-playing[data-mobile-panel=""]{--panel-open:0}
+body.board-playing[data-mobile-panel=""] .compact-back,body.board-playing:not([data-mobile-panel]) .compact-back{display:none}
+body.board-playing #last-move{margin:0;font-size:11px;line-height:1.35;max-height:2.7em;overflow:auto;padding:3px 5px}
+body.board-playing #status:not(.error){display:none}
+body.board-playing .compact-back{min-height:40px;padding:4px 10px;margin:3px 0;width:100%}
+body.board-playing .compact-settings .top-tools{display:flex;justify-content:flex-start;gap:5px;flex-wrap:wrap}
+body.board-playing .compact-settings button,body.board-playing .compact-settings select{min-height:44px;font-size:12px;max-width:100%}
+body.board-playing .reaction-hud:not([hidden]){flex-wrap:wrap;flex:none;gap:3px;padding:2px 6px;max-height:24dvh;overflow:auto}
+body.board-playing .reaction-hud .reaction-toggle{min-height:34px;padding:4px 8px;font-size:12px}
+body.board-playing .reaction-picker:not([hidden]){position:static;order:3;flex-basis:100%;grid-template-columns:repeat(auto-fit,minmax(38px,1fr));max-height:16dvh;overflow:auto}
+body.board-playing #incoming-proposals:not([hidden]){max-height:15dvh;overflow:auto}
+body.board-playing #move-legend{display:none}
+body.board-playing #world-label,body.board-playing #turn-banner{padding:4px 6px;top:5px;font-size:11px}
+body.board-playing #world-label{left:5px;gap:1px;max-width:48%}
+body.board-playing #world-label strong{font-size:10px;overflow-wrap:anywhere}
+body.board-playing #turn-banner{right:5px;max-width:48%;border-left-width:4px}
+body.board-playing .view{min-height:0;flex:1;overflow:hidden}
+body.board-playing .footer-three .column-title{font-size:12px}
+body.board-playing .footer-three .footer-column>*,body.board-playing .compact-settings{min-width:0}
+@media(max-width:480px){
+ body.board-playing #turn-banner{display:none}
+ body.board-playing #mobile-hp{font-size:11px;overflow-wrap:anywhere;flex:1;min-width:0}
+ body.board-playing #world-label{max-width:65%}
+ body.board-playing .footer-three #person-cards,body.board-playing .footer-three #item-cards{display:block}
+}
+@media(max-height:440px){
+ body.board-playing>header{min-height:22px}
+ body.board-playing #mobile-game-toggle{min-height:36px}
+ body.board-playing .game-footer{max-height:25dvh}
+ body.board-playing #mobile-game-menu:not([hidden]){max-height:19dvh}
+ body.board-playing #board-fallback{max-height:22dvh}
+}
+body.board-playing #dialogue-resolve:not([hidden]){position:static;transform:none;max-width:100%;width:100%;border-radius:0;padding:6px;flex-wrap:wrap;flex:none;max-height:36dvh;overflow:auto}
+body.board-playing #dialogue-copy{flex:1 0 100%;max-height:none;font-size:14px;line-height:1.45}
+#dialogue-pages{display:flex;align-items:center;gap:6px}
+#dialogue-pages button,#dialogue-done{min-height:40px}
+#dialogue-pages button[hidden],#dialogue-pages span[hidden]{display:none!important}
+body.board-playing #mobile-hp{flex:1;min-width:4rem;font-size:11px}
+body.board-playing #mobile-game-panel #match-clock{flex:none;margin-inline:2px;padding:4px 5px;font-size:11px}
+body.board-playing #mobile-game-panel .reaction-hud{border:0;background:transparent;max-height:none;overflow:visible;padding:0;flex:0 0 auto;gap:2px}
+body.board-playing #mobile-game-panel .reaction-hud:has(.reaction-picker:not([hidden])),
+body.board-playing #mobile-game-panel .reaction-hud:has(#social-question-panel:not([hidden])),
+body.board-playing #mobile-game-panel .reaction-hud:has(.reaction-notice:not(:empty)){flex:1 0 100%;order:2;max-height:19dvh;overflow:auto}
+body.board-playing #mobile-game-menu{order:3}
+body.board-playing #mobile-game-panel .reaction-hud .reaction-toggle{min-height:36px}
+body.board-playing #mobile-game-panel .reaction-picker{max-height:15dvh}
+@media(max-height:440px){body.board-playing #mobile-game-panel{padding:2px 6px}body.board-playing #mobile-game-panel .reaction-hud .reaction-toggle{min-height:32px}body.board-playing #last-move{max-height:1.5em}body.board-playing .game-footer{padding-block:1px}}
+#lobby:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr);place-items:center;align-content:center;overflow:auto;padding:12px}
+#lobby .card{justify-self:center;max-width:100%;width:min(760px,96vw)}
+body.startup-loading>:not(#startup-splash){visibility:hidden!important}
+#startup-splash{position:fixed;inset:0;z-index:10000;display:grid;place-content:center;justify-items:center;gap:8px;padding:clamp(12px,3vw,32px);background:radial-gradient(ellipse at 50% 40%,#21344a,#080c15 75%);color:#f9d686;text-align:center;opacity:1;transition:opacity .35s ease}
+#startup-splash[hidden]{display:none!important}#startup-splash.fade-out{opacity:0;pointer-events:none}
+#startup-splash figure{margin:0;min-width:0;max-width:1200px;width:100%;justify-self:center}
+#startup-splash img{display:block;width:100%;height:auto;max-height:calc(100dvh - 112px);object-fit:contain;border:1px solid #98774a;border-radius:12px;box-shadow:0 8px 30px #0008}
+#startup-splash figcaption{font:700 clamp(14px,2vw,22px) Georgia,serif;letter-spacing:.08em;padding:8px}
+#startup-status{margin:0;font-size:clamp(12px,2vw,16px);color:#e8ddc7}
+#startup-retry[hidden]{display:none!important}
+@media(max-width:720px){#lobby:not([hidden]){align-content:start;align-items:start;padding:8px}#lobby .card{width:min(100%,390px)}#startup-splash img{max-height:calc(100dvh - 100px)}}
+@media(prefers-reduced-motion:reduce){#startup-splash{transition:none}}
+body.board-playing[data-mobile-panel=entourage] .footer-three [data-mobile-panel=entourage]{display:grid}
+body.board-playing #company{position:static;max-width:none;max-height:none;padding:5px;margin:3px 0;overflow:visible;border-radius:6px}
+.entourage-list{display:grid;gap:6px}.entourage-member{display:grid;gap:4px;padding:6px;border:1px solid #675747;border-radius:6px;min-width:0}.entourage-member small{color:#d9caac}.entourage-member p{margin:0;overflow-wrap:anywhere}.entourage-controls{display:flex;gap:4px;flex-wrap:wrap}.entourage-member button{min-height:40px;padding:5px 8px;font-size:12px}
+#opening-intro{width:min(92vw,480px);max-height:88dvh;overflow:auto;background:linear-gradient(145deg,#263b35,#172638);color:#f7e8c6;border:1px solid #d7ba7a;border-radius:13px;padding:16px;box-shadow:0 15px 45px #000b}
+#opening-intro::backdrop{background:#070b14a8}#opening-intro h2{font-family:Georgia,serif;margin:0 0 8px;color:#f3d88c}#opening-intro p{font-size:14px;color:#f5e7cb;line-height:1.5}.opening-buttons{display:flex;gap:6px;flex-wrap:wrap}.opening-buttons button{flex:1;min-height:44px}
+body.board-playing #opening-hint:not([hidden]){order:4;flex:1 0 100%;font-size:11px;color:#ead6a1;padding:2px 0}
+#opening-action[hidden]{display:none!important}body.board-playing #opening-action{order:5;min-height:34px;flex:0 1 auto;padding:5px 9px;font-size:12px}
+
+/* Decision prompts are transient and overlay only the upper half of the board. */
+body.board-playing .view{position:relative}
+body.board-playing .view>#incoming-proposals:not([hidden]),
+body.board-playing .view>.quest-invitation{
+ position:absolute;top:8%;left:50%;right:auto;transform:translateX(-50%);
+ width:min(94%,560px);max-height:46%;overflow:auto;z-index:40;
+ padding:8px;background:#1e2d3f;border:2px solid #e1bd7c;border-radius:10px;
+ color:#fff2d5;box-shadow:0 8px 24px #0009;
+}
+#incoming-proposals[hidden]{display:none!important}
+#incoming-proposals .proposal-entry{display:grid;gap:6px}
+#incoming-proposals .proposal-entry span{min-width:0;overflow-wrap:anywhere}
+#incoming-proposals .proposal-buttons{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+#incoming-proposals .proposal-buttons button,.quest-invitation button,#guard-choices button{
+ min-height:44px;min-width:88px;padding:8px 12px;font-size:clamp(14px,2vw,17px);font-weight:700;
+}
+#incoming-proposals .proposal-buttons button,.quest-invitation button{flex:1 1 88px}
+#incoming-proposals button[data-trade-response=accept],#incoming-proposals button[data-proposal-kind$=accept],#incoming-proposals button[data-proposal-kind=market-commit],.quest-invitation button[data-decision=accept]{background:#236b4b;border-color:#80e3ad;color:white}
+#incoming-proposals button[data-trade-response=reject],#incoming-proposals button[data-proposal-kind$=decline],#incoming-proposals button[data-proposal-kind=market-cancel],.quest-invitation button[data-decision=deny]{background:#8a3439;border-color:#f7a0a0;color:white}
+#incoming-proposals button[data-trade-response=counter],#incoming-proposals button[data-proposal-kind=market-counter]{background:#87591a;border-color:#eecb86;color:white}
+body.board-playing .view>#dialogue-resolve:has(#guard-choices:not([hidden])){
+ position:absolute;top:8%;bottom:auto;left:50%;transform:translateX(-50%);
+ max-height:46%;width:min(94%,560px);z-index:39;border-radius:10px;
+}
