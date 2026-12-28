@@ -1,14 +1,17 @@
+import {openModal,activeModal} from './modal-stack.js';
+import {installPrivateMap,updatePrivateMap,visitedMapLevels} from './private-map.js';
 import {RealmMusic,musicScene} from './realm-music.js';
 import {finishStartup,failStartup} from './startup-splash.js';
 import {DialoguePager} from './dialogue-pager.js';
 import {ReactionHud} from './reaction-ui.js';
 import {renderTurnWatch} from './turn-watch-ui.js';
 import {DicePrompt, annotatedAction, diceResult} from './dice-prompt.js';
+import {BattleScene} from './battle-scene.js';
 import {setupCampaignControls,renderCampaign,receiveResumeKey} from './campaign-ui.js';
 import {showQuestInvitation} from './quest-party-ui.js';
 import {showActivity} from './activity-ui.js';
 import {showRiverFishing} from './river-fishing-ui.js';
-import {previewCharacter,setupCharacterPicker,currentAppearance,currentCharacter,characterCanStart,markCharacterStarted} from './character-picker.js';
+import {previewCharacter,setupCharacterPicker,currentAppearance,currentCharacter,characterCanStart,markCharacterStarted,resetCharacterWizard,rememberResumedAppearance} from './character-picker.js';
 import {characterPortrait} from './wooden-adventurer.js';
 import {PLAYER_COLORS,COLOR_NAMES,avatarKey} from './player-colors.js';
 import {RACE_ROLES} from './races.js';
@@ -34,11 +37,12 @@ const acquisitions=new AcquisitionScene(view,$('acquisition-scene'),effects);vie
 let rewardNotice,prizeSignature='',rewardTimer;
 function flashReward(events,code){const cue=(events||[]).filter(e=>e.cue==='loot'||e.cue==='victory').at(-1);if(!cue)return;const key=code+':'+cue.id;if(key===prizeSignature)return;prizeSignature=key;if(!rewardNotice){rewardNotice=document.createElement('div');rewardNotice.id='reward-fanfare';rewardNotice.setAttribute('role','status');document.querySelector('.view').append(rewardNotice);}rewardNotice.textContent='★ Reward earned! ★';rewardNotice.hidden=false;clearTimeout(rewardTimer);rewardNotice.classList.remove('reward-flash');void rewardNotice.offsetWidth;rewardNotice.classList.add('reward-flash');rewardTimer=setTimeout(()=>rewardNotice.hidden=true,2200);}
 let rotateMode=false,turnTokenArmed=false,focusPlayerId=null,characterViewActive=false,focusCameraPending=false,focusCameraFresh=true;
-let drawerUI=null,lastOfferSignature='';
+let drawerUI=null,lastOfferSignature='',contextDialog=null;
 let newCharacterPending=null;
 let followup=null, menuOwner=null, menuTarget=null, matchEvents=[], activeSpeech=null, guardQuote=null, closedGuardQuote=null, bribePrompt=false;
 let socket,ready=false,connected=false,game=null,room=null,you=null,legal=[],level=0,selected=null,interaction=null,pending=false,autoStarted=false,showMoves=false,lastClueCount=0;
-const dicePrompt=new DicePrompt(()=>{renderActions();renderInteractionDeck();renderGuardChoices();});
+const battleScene=new BattleScene(view,{openModal,getLegal:()=>mayAct()?legal:[],getViewer:()=>you,describe:a=>describe(a),choose:a=>act(a)});
+const dicePrompt=new DicePrompt(()=>{renderActions();renderInteractionDeck();renderGuardChoices();},(report,close)=>battleScene.content(report,close),()=>battleScene.camera.stop());
 const inspection=new Inspection($('scene').parentElement,(target)=>pick(target),()=>!!game&&!activeSpeech&&!pending&&$('scene-context').hidden&&$('acquisition-scene').hidden);view.inspection=inspection;
 const params=new URLSearchParams(location.search);
 let floorNames=['Sixfold Lock','Warden','Red Dragon','Gate hall','Masquerade','Throne room','Enchanted Forest'];
@@ -88,7 +92,7 @@ function lobbyAction(solo){
   newCharacterPending=currentCharacter();
   const name=$('name').value.trim();
   if(!name){$('lobby-status').textContent='Enter your adventurer name.';return;}
-  send({type:'create',name,role:$('role').value,race:$('race').value,sex:$('sex').value,color:$('player-color').value,appearance:currentAppearance(),mode:$('mode').value,max:Number($('max').value),solo});
+  send({type:'create',name,role:$('role').value,race:$('race').value,sex:$('sex').value,color:$('player-color').value,appearance:currentAppearance(),mode:$('mode').value,max:Number($('max').value),solo,lobbyReady:true});
 }
 function maybeDemo(){
   if(params.get('demo')==='1'&&ready&&!autoStarted){
@@ -126,9 +130,11 @@ function connect(initial){
         const self=game.players.find(p=>p.id===you);
         if(self)for(const other of game.players)if(other.coLocated&&other.pos===null){other.pos=self.pos;other.level=self.level;}
       }
+      if(game?.phase==='playing'&&initial.type==='resume'&&!previous){const self=game.players.find(p=>p.id===you);if(self)rememberResumedAppearance(self,room.code);}
       if(game?.phase==='playing'&&newCharacterPending&&room?.code&&game.players.some(p=>p.id===you)){markCharacterStarted(newCharacterPending,room.code);newCharacterPending=null;}
       if(!guardQuote||activeSpeech?.speaker===guardQuote.target&&activeSpeech.canDismiss){closedGuardQuote=null;bribePrompt=false;}
       dicePrompt.state(diceContext(), diceResult(game,you));
+      battleScene.update(game?.battleReport,room?.code);
       if(game)syncPlayerFocus(previousTurnId,previousPlayers);
       else{focusPlayerId=null;characterViewActive=false;focusCameraPending=false;}
       render();if((awaitingQuestInvite||game?.remoteQuest&&!previousRemoteQuest)&&game){const type=game.remoteQuest||(game.activity?.party?.joined?'activity':game.riverFishing?.party?.joined?'fish':game.sideChallenge?.party?.joined?'puzzle':null);if(type){awaitingQuestInvite=false;const button=$(type==='fish'?'river-fishing-open':type==='puzzle'?'side-challenge-open':'activity-open');if(button&&!button.hidden)button.click();}}for(const answer of m.consultations||[])reactionHud.receiveConsultation(answer,game);view.showSpeech(m.speech??null);effects.updates(m.sounds,room?.code,!!m.acquired?.length);flashReward(m.sounds,room?.code);acquisitions.update(m.acquired,room?.code,m.speech);
@@ -146,9 +152,9 @@ function connect(initial){
         else if(!previous)notice.hidden=true;
       }else $('alliance-notice').hidden=true;
     }else if(m.type==='error'){dicePrompt.error(m.message);awaitingQuestInvite=false;pending=false;$('dialogue-done').disabled=false;status(m.message,true);$('lobby-status').textContent=m.message;$('waiting-status').textContent=m.message;renderActions();renderGuardChoices();campaignView();}
-    else if(m.type==='left'){dicePrompt.reset();newCharacterPending=null;closeContext();view.showSpeech(null);acquisitions.update([],null,false);matchEvents=[];activeSpeech=null;guardQuote=null;closedGuardQuote=null;effects.updates([],null,false);room=null;game=null;legal=[];you=null;pending=false;$('alliance-notice').hidden=true;render();}
+    else if(m.type==='left'){resetCharacterWizard();battleScene.reset();dicePrompt.reset();newCharacterPending=null;closeContext();view.showSpeech(null);acquisitions.update([],null,false);matchEvents=[];activeSpeech=null;guardQuote=null;closedGuardQuote=null;effects.updates([],null,false);room=null;game=null;legal=[];you=null;pending=false;$('alliance-notice').hidden=true;render();if(m.reason)$('lobby-status').textContent=m.reason;}
   };
-  socket.onclose=()=>{if(socket!==next)return;connected=false;dicePrompt.reset();pending=false;$('network').textContent='DISCONNECTED';status('Disconnected. Open Campaign or return to a saved campaign to reconnect.',true);campaignView();};
+  socket.onclose=()=>{if(socket!==next)return;connected=false;battleScene.reset();dicePrompt.reset();pending=false;$('network').textContent='DISCONNECTED';status('Disconnected. Open Campaign or return to a saved campaign to reconnect.',true);campaignView();};
   socket.onerror=()=>{if(socket===next){$('lobby-status').textContent='Could not connect to the room. Try again.';status('Could not connect to game host.',true);}};
 }
 function rosterCards(players){
@@ -237,7 +243,7 @@ function renderOpening(){
   if(action){guide.hidden=false;guide.textContent=action.kind==='rotate'&&p.pos===13?'Rotate merchant clearing':label;guide.onclick=()=>act(action);}
  }
  if(!game||stage!=='start'){if(dialog.open)dialog.close();return;}
- if(room.code!==openingShown){openingShown=room.code;let seen=false;try{seen=localStorage.getItem('vault-shift.intro.'+room.code)==='seen';}catch{}if(!seen&&!dialog.open){dialog.showModal();}}
+ if(room.code!==openingShown){openingShown=room.code;let seen=false;try{seen=localStorage.getItem('vault-shift.intro.'+room.code)==='seen';}catch{}if(!seen&&!dialog.open){openModal(dialog);}}
  $('opening-skip').disabled=!skip||pending;
 }
 function closeOpening(){const dialog=$('opening-intro');try{if(room?.code)localStorage.setItem('vault-shift.intro.'+room.code,'seen');}catch{}if(dialog.open)dialog.close();}
@@ -251,14 +257,15 @@ function render(){
   characterButton.textContent=characterViewActive?'Exit Character View':'Character View';
   campaignView();
   document.body.classList.toggle('in-game',!!game);
+  updatePrivateMap(game,you);
   if(!game){lastOfferSignature='';drawerUI?.reset();}else drawerUI?.refresh();
   $('mobile-game-panel').hidden=!game;
   $('match-log').hidden=!game;
   renderProposals();
   const offerPanel=$('incoming-proposals');
   const offerSignature=offerPanel.hidden?'':offerPanel.textContent;
-  // Incoming decisions are shown over the upper board, never in a drawer.
-  lastOfferSignature=offerSignature;
+  // A new decision opens only if no other modal is active; its button remains available.
+  drawerUI?.syncOffers(offerSignature,lastOfferSignature);lastOfferSignature=offerSignature;
   $('match-log').ontoggle=()=>{if($('match-log').open)$('match-log-items').scrollTop=$('match-log-items').scrollHeight;};
   $('dialogue-resolve').hidden=!activeSpeech;
   dialoguePager.update(activeSpeech);
@@ -266,7 +273,7 @@ function render(){
   syncRealmMusic();
   $('dialogue-done').hidden=!activeSpeech?.canDismiss;
   $('dialogue-done').disabled=pending;
-  renderGuardChoices();
+  renderGuardChoices();drawerUI?.syncDialogue();
   const eventsList=$('match-log-items'),signature=JSON.stringify(matchEvents);
   if(eventsList.dataset.signature!==signature){
     const atEnd=eventsList.scrollTop+eventsList.clientHeight>=eventsList.scrollHeight-12;
@@ -279,8 +286,18 @@ function render(){
   $('roster').hidden=!game; $('lobby').hidden=!!room;$('waiting').hidden=!room||!!game;$('ending').hidden=!game||game.phase!=='finished';
   if(!room){$('roster').replaceChildren();$('actions').replaceChildren();$('end-turn').disabled=true;return;}
   if(!game){
-    $('room-code').textContent=room.code;$('waiting-roster').replaceChildren(...rosterCards(room.roster));
-    $('start').disabled=room.host!==you;$('waiting-status').textContent=room.host===you?'You are the host. Start when everyone is ready.':'Waiting for the host.';
+    $('room-code').textContent=room.code;
+    const isHost=room.host===you,allReady=room.roster.every(p=>p.ready!==false);
+    $('waiting-roster').replaceChildren(...room.roster.map(p=>{
+      const row=el('div','','waiting-player'),dot=el('span','','ready-dot');dot.classList.toggle('ready',p.ready!==false);dot.setAttribute('aria-label',p.ready!==false?'Ready':'Not ready');
+      const name=el('span',p.name+(p.id===room.host?' (host)':'')),state=el('small',p.ready!==false?'Ready':'Not ready');
+      row.append(dot,name,state);
+      if(isHost&&p.id!==you){const button=el('button','Remove');button.type='button';button.setAttribute('aria-label','Remove '+p.name);button.onclick=()=>send({type:'lobby-remove',target:p.id});row.append(button);}
+      return row;
+    }));
+    $('copy-invite').hidden=!isHost;$('fill-bots').closest('label').hidden=!isHost;$('start').hidden=!isHost;$('start').disabled=!connected||!isHost||!allReady;
+    const self=room.roster.find(p=>p.id===you);$('lobby-ready').hidden=isHost;$('lobby-ready').textContent=self?.ready===false?'Ready':'Not ready';$('lobby-ready').onclick=()=>send({type:'lobby-ready',ready:self?.ready===false});
+    $('waiting-status').textContent=isHost?(allReady?'All players are ready.':'Waiting for adventurers to mark ready.'):(self?.ready===false?'Mark yourself ready when you are set.':'Ready. Waiting for the host.');
     return;
   }
   const player=game.players.find(p=>p.id===you),active=game.players[game.turn],mapFocus=resolveFocusPlayer(game,you,focusPlayerId);
@@ -299,10 +316,11 @@ function render(){
   $('round').textContent='Round '+game.round;$('level-title').textContent='LEVEL '+(level===forestLevel?1:level+(forest?2:1))+' · '+floorNames[level].toUpperCase()+(mapFocus?.level===level&&game.boards[level][mapFocus.pos]?.grandChamber?' | '+game.boards[level][mapFocus.pos].grandChamber.toUpperCase():'');
   floorNames=game.levelNames||floorNames;
   const nav=$('level-nav');
-  const order=forest?[forestLevel,...Array.from({length:forestLevel},(_,i)=>i)]:floorNames.map((_,i)=>i),mayView=i=>i===forestLevel||i===game.players[game.turn]?.level||i===mapFocus?.level||i<=game.unlockedLevel&&(!forest||player.explored?.[0]?.length>0);
-  const key=floorNames.join('|')+':'+game.unlockedLevel+':'+mapFocus?.level+':'+game.players[game.turn]?.level+':'+mayView(0);
-  if(nav.dataset.key!==key){nav.replaceChildren(...order.map(index=>{const option=el('option',(!mayView(index)?'Locked: ':'')+floorNames[index]);option.value=String(index);option.disabled=!mayView(index);return option;}));nav.dataset.key=key;}
-  nav.value=String(level);
+  // Never put an unexplored level's name in the selector, even as a disabled option.
+  const levels=visitedMapLevels(game,you),key=levels.map(l=>l.level+':'+l.label).join('|');
+  if(nav.dataset.key!==key){const placeholder=el('option','Choose an explored level');placeholder.value='';placeholder.disabled=true;
+    nav.replaceChildren(placeholder,...levels.map(l=>{const option=el('option',l.label);option.value=String(l.level);return option;}));nav.dataset.key=key;}
+  nav.value=levels.some(l=>l.level===level)?String(level):'';
   $('turn-banner').style.setProperty('--turn-color',active.color||'#f5ca76');document.documentElement.style.setProperty('--my-player-color',player.color||'#f5ca76');
   $('turn-banner').textContent=room.paused?'Campaign paused':activeSpeech?(active.name+' · dialogue in progress'):game.phase==='finished'?'Game complete':active.name+(active.jailTurns?' · '+(active.custody==='rack'?'RACK':'JAILED')+' ('+active.jailTurns+' turns)':' · choose one action');
   $('player-panel').textContent=player.name+' · '+player.race+' '+roleLabels[player.role]+' · '+player.hp+'/'+player.maxHp+' HP · XP '+player.xp+' · '+player.gold+' relics · '+(['mage','healer'].includes(player.role)?'Magic rank '+player.spell:'Weapon rank '+player.weapon)+' · Armor '+player.armor;
@@ -336,7 +354,7 @@ function render(){
   }
 }
 function closeContext(restore=false){
-  const menu=$('scene-context');menu.hidden=true;menuTarget=null;view.previewItem(null);inspection.hide();
+  const menu=$('scene-context');menu.hidden=true;if(contextDialog?.open)contextDialog.close();menuTarget=null;view.previewItem(null);inspection.hide();
   if(restore&&menuOwner?.isConnected)menuOwner.focus({preventScroll:true});
   menuOwner=null;
 }
@@ -399,11 +417,12 @@ function openContext(target,anchor,trigger){
   heading.append(el('strong',target.mode==='dialogue'?'Speak to '+title:title));
   const dismiss=el('button',offer?'Put back':'×');dismiss.type='button';dismiss.setAttribute('aria-label',offer?'Put back without grabbing':'Close context');dismiss.onclick=()=>closeContext(true);heading.append(dismiss);menu.append(heading);
   if(target.mode==='dialogue'&&person&&game.players.some(x=>x.id===person.id)&&person.id!==you&&!person.bot&&person.level===player.level&&person.pos===player.pos)reactionHud.appendQuestions(menu,person);
+  if(target.item&&player.load&&local){const l=player.load;menu.append(el('p','Bag space: '+Math.max(0,l.slotLimit-l.slots)+' slots left · Weight: '+l.weight.toFixed(1)+' / '+l.weightLimit,'pickup-capacity'));}
   for(const choice of roomOptions){
-   const a=legal.find(action=>action.kind==='grab-item'&&action.target===choice.key), label='Stash '+choice.label+(choice.quantity>1?' (1 of '+choice.quantity+')':'');
+   const a=legal.find(action=>action.kind==='grab-item'&&action.target===choice.key), label='Stow '+choice.label+(choice.quantity>1?' (1 of '+choice.quantity+')':'');
    const item=el('button',label,'scene-context-choice');item.dataset.kind='grab-item';item.disabled=!a||pending;
    item.onclick=()=>{const approved=legal.find(x=>x.kind==='grab-item'&&x.target===choice.key);if(approved&&!pending)act(approved);else closeContext(true);};
-   menu.append(item);
+   if(a&&!pending)menu.append(item);
    for(const transfer of legal.filter(a=>a.target===choice.key&&['use-room-item','swap-room-item','give-room-item','cargo-room-item'].includes(a.kind))){
     const recipient=[...game.players,...game.monsters,...game.prisoners,...game.guards].find(n=>n.id===transfer.give);
     const label=transfer.kind==='use-room-item'?(choice.kind==='food'?'Eat':choice.kind==='flask'?'Drink':'Use now'):transfer.kind==='swap-room-item'?'Swap for '+transfer.give.replaceAll('-',' '):transfer.kind==='cargo-room-item'?'Courier: '+(recipient?.name||'Send'):'Give to '+(recipient?.name||'ally');
@@ -449,12 +468,8 @@ function openContext(target,anchor,trigger){
    else if(target.item&&target.cell!==player.pos)reason='Enter this chamber to use its items.';
    menu.append(el('small',reason));
   }
-  menu.hidden=false;
-  const wantedX=(anchor?.clientX??(r.left+r.width/2))-r.left;
-  let wantedY=(anchor?.clientY??(r.top+r.height/2))-r.top+10;
-  if(wantedY+menu.offsetHeight>r.height-6)wantedY=Math.max(6,wantedY-menu.offsetHeight-20);
-  menu.style.left=Math.min(Math.max(6,wantedX-14),Math.max(6,r.width-menu.offsetWidth-6))+'px';
-  menu.style.top=Math.min(Math.max(6,wantedY),Math.max(6,r.height-menu.offsetHeight-6))+'px';
+  menu.hidden=false;openModal(contextDialog);
+  menu.style.removeProperty('left');menu.style.removeProperty('top');
   (menu.querySelector('.scene-context-choice:not([disabled])')||dismiss).focus({preventScroll:true});
 }
 function pick(target,anchor,trigger){
@@ -661,7 +676,7 @@ function act(a){
    // A stale selection must never submit an action or consume a turn.
    return current.room===expected.room&&current.player===expected.player&&current.revision===expected.revision&&
      fresh?.rollRequirement===annotation.rollRequirement&&submitAction(a);
-  });
+  },()=>battleScene.preview(game,you,annotation));
   return;
  }
  submitAction(a);
@@ -850,7 +865,7 @@ function renderActionPicker(actions,p){
   type.append(select,confirm);$(group==='items'?'item-actions':'actions').append(type);
  }
 }
-$('waystone-open').onclick=()=>{if(!$('waystone').open)$('waystone').showModal();};
+$('waystone-open').onclick=()=>{if(!$('waystone').open)openModal($('waystone'));};
 $('waystone-close').onclick=()=>$('waystone').close();
 function renderWaystone(){
  const panel=$('waystone'),entry=$('waystone-open'),trial=game?.equipmentTrial;
@@ -1007,17 +1022,18 @@ $('dialogue-done').onclick=()=>{
  send({type:'dismiss-dialogue',revision:game.revision});
 };
 $('solo').onclick=()=>lobbyAction(true);$('host').onclick=()=>lobbyAction(false);
-$('join').onclick=()=>{if(!characterCanStart()){$('lobby-status').textContent='Create a new character or load an unused draft before joining a new campaign.';return;}newCharacterPending=currentCharacter();send({type:'join',code:$('room-input').value.trim(),name:$('name').value.trim(),role:$('role').value,race:$('race').value,sex:$('sex').value,color:$('player-color').value,appearance:currentAppearance()});};
+$('join').onclick=()=>{if(!characterCanStart()){$('lobby-status').textContent='Create a new character or load an unused draft before joining a new campaign.';return;}newCharacterPending=currentCharacter();send({type:'join',code:$('room-input').value.trim(),name:$('name').value.trim(),role:$('role').value,race:$('race').value,sex:$('sex').value,color:$('player-color').value,appearance:currentAppearance(),lobbyReady:false});};
 $('start').onclick=()=>send({type:'start',fillBots:$('fill-bots').checked});
+$('waiting-leave').onclick=()=>send({type:'leave'});
 $('copy-invite').onclick=async()=>{if(room){const url=location.origin+'/vault-shift/play?room='+room.code;await navigator.clipboard.writeText(url);$('waiting-status').textContent='Invitation copied. Share with players who can reach this server.';}};
-$('level-nav').onchange=()=>{closeContext();const chosen=Number($('level-nav').value),focused=resolveFocusPlayer(game,you,focusPlayerId);if(game&&(chosen===game.forest?.level||chosen===focused?.level||chosen===game.players[game.turn]?.level||chosen<=game.unlockedLevel)){level=chosen;selected=null;render();}};
+$('level-nav').onchange=()=>{closeContext();const val=$('level-nav').value;if(val==='')return;const chosen=Number(val);if(game&&visitedMapLevels(game,you).some(l=>l.level===chosen)){level=chosen;selected=null;render();}};
 for(const button of document.querySelectorAll('[data-walk]'))button.onclick=()=>walk(button.dataset.walk);
 $('rotate-mode').onclick=()=>{rotateMode=!rotateMode;renderActions();};
 $('rotate-current').onclick=()=>{
   if(!game||pending)return;const p=game.players.find(p=>p.id===you);
   const choice=legal.find(a=>a.kind==='rotate'&&a.to===p.pos&&a.dir===1);if(choice&&level===p.level)act(choice);
 };
-document.addEventListener('pointerdown',e=>{if(!e.target.closest('#scene-context,#item-inspection')&&e.target!==$('scene'))closeContext();});
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#context-modal,#scene-context,#item-inspection')&&e.target!==$('scene'))closeContext();});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('scene-context').hidden){e.preventDefault();closeContext(true);}});
 $('scene').addEventListener('keydown',e=>{
  if(!game||!(e.key==='Enter'||e.key==='F10'&&e.shiftKey||e.key==='ContextMenu'))return;
@@ -1031,7 +1047,7 @@ function toggleMoves(){
 }
 $('toggle-moves').onclick=toggleMoves;
 window.addEventListener('keydown',e=>{
-  if(!game||document.querySelector('dialog[open]')||e.repeat||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;
+  if(!game||activeModal()||e.repeat||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;
   if(e.key==='Shift'){e.preventDefault();toggleMoves();return;}
   const direction={ArrowUp:'northeast',ArrowDown:'southwest',ArrowLeft:'west',ArrowRight:'east',q:'northwest',w:'northeast',e:'east',a:'west',s:'southwest',d:'southeast','7':'northwest','9':'northeast','4':'west','6':'east','1':'southwest','3':'southeast'}[e.key];
   if(direction){e.preventDefault();walk(direction);}
@@ -1051,7 +1067,7 @@ $('leave').onclick=()=>{if(room)send({type:'leave'});};
 $('play-again').onclick=()=>send({type:'leave'});
 if(params.get('room'))$('room-input').value=params.get('room').toUpperCase();
 $('network').textContent='ONLINE ROOMS';
-view.load().then(()=>{ready=true;previewCharacter();finishStartup();$('lobby-status').textContent='Blender asset library ready.';status('One action per turn. Dice resolve automatically.');maybeDemo();}).catch(e=>{status(e.message,true);$('lobby-status').textContent='Could not load the dungeon models.';});
+view.load().then(()=>{ready=true;previewCharacter();finishStartup();$('lobby-status').textContent='Blender asset library ready.';status('One action per turn. Click the die when chance is required.');maybeDemo();}).catch(e=>{status(e.message,true);$('lobby-status').textContent='Could not load the dungeon models.';});
 
 
 
@@ -1083,15 +1099,15 @@ $('open-glossary').onclick=()=>{
  for(const [icon,name,description] of glossaryEntries){
    const card=el('article','','glossary-card'),img=el('img','','glossary-avatar');img.alt=name+' 3D portrait';img.src=icons[icon];const body=el('div','');body.append(el('h3',name),el('p',description));card.append(img,body);list.append(card);
  }
- $('anpc-glossary').showModal();
+ openModal($('anpc-glossary'));
 };
 $('close-glossary').onclick=()=>$('anpc-glossary').close();
 
-$('open-rules').onclick=()=>$('rules-guide').showModal();
+$('open-rules').onclick=()=>openModal($('rules-guide'));
 $('close-rules').onclick=()=>$('rules-guide').close();
 let lastPadButtons=[],lastPadDirection='',padFocus=-1,lastPadId='';
 function focusableControls(){
- const modal=document.querySelector('dialog[open]'),context=$('scene-context');
+ const modal=activeModal(),context=$('scene-context');
  const root=modal||(!context.hidden?context:document);
  return [...root.querySelectorAll('button:not([disabled])')].filter(b=>b.getClientRects().length&&getComputedStyle(b).visibility!=='hidden');
 }
@@ -1114,10 +1130,10 @@ function readPad(){
  if(!pad){lastPadButtons=[];lastPadDirection='';if(lastPadId){$('gamepad-status').textContent='Gamepad disconnected.';lastPadId='';}return;}
  if(pad.id!==lastPadId){lastPadId=pad.id;$('gamepad-status').textContent='Connected: '+pad.id;}
  const pressed=pad.buttons.map(b=>!!b.pressed),edge=i=>pressed[i]&&!lastPadButtons[i],direction=gamepadDirection(pad);
- const modal=document.querySelector('dialog[open]');
+ const modal=activeModal();
  if(edge(4))focusPad(-1);else if(edge(5))focusPad(1);
  else if(edge(0)){const active=document.activeElement;if(active?.tagName==='BUTTON'&&!active.disabled&&active.getClientRects().length)active.click();else focusPad(1);}
- else if(edge(1)){if(modal)modal.close();else if(!$('scene-context').hidden)closeContext(true);else if(game){interaction=null;renderInteractionDeck();renderTrades();}}
+ else if(edge(1)){if(modal){if(typeof modal.requestClose==="function")modal.requestClose();else modal.close();}else if(!$('scene-context').hidden)closeContext(true);else if(game){interaction=null;renderInteractionDeck();renderTrades();}}
  else if(game&&!modal&&!pending){
    if(edge(2))toggleMoves();
    else if(edge(3)){const p=game.players.find(p=>p.id===you);locker(p,view.portraits(),game,you);}
@@ -1146,58 +1162,74 @@ function organizeFooter(){
  append(options,$('movement').parentElement,$('end-turn'),$('context-actions'),$('item-actions'),$('room-item-fallback'),
   $('interaction-context'),$('selection').parentElement,$('supplies'),$('trade-menu'),$('alliance-menu'),$('clue-menu'),old.querySelector('.game-quest'),old.querySelector('.help'));
  near.append(options);
- // Keep dialogue and game controls on their original UI elements.
- document.querySelector('.view').append($('dialogue-resolve'),$('incoming-proposals'));
+ // Modal panels reuse the real inputs and buttons, never a second copy.
  const mobile=$('mobile-game-panel'),toggle=$('mobile-game-toggle'),pop=$('mobile-game-menu');
- const root=document.body,header=document.querySelector('body > header');
+ const header=document.querySelector('body > header'),root=document.body;
  const entourage=column('Entourage');entourage.dataset.mobilePanel='entourage';
  const entourageList=el('div','','entourage-list');entourageList.id='entourage-list';
  entourage.append(entourageList,$('company'));
- const logPanel=column('Match log');logPanel.dataset.mobilePanel='log';logPanel.append($('match-log'));
- const extra=(label,pick)=>{const b=el('button',label,'drawer-tab');b.type='button';b.dataset.mobilePick=pick;pop.append(b);};
- extra('Entourage','entourage');extra('Log','log');
- old.hidden=true;deck.hidden=true;footer.append(grid,near);
- // Camera and campaign buttons stay in the single header; player and party controls are not duplicated.
- header.append($('world-label'),$('turn-banner'),$('roster'),reactionHud.root,$('open-rules'),$('open-glossary'));
- document.body.append($('rules-guide'),$('anpc-glossary'));
- footer.prepend(mobile);toggle.hidden=true;pop.hidden=false;pop.setAttribute('aria-label','Choose game controls');
- const makeDrawer=(container,name,label)=>{
-   const content=el('div','','drawer-content');content.id=name+'-drawer-content';
-   content.append(...Array.from(container.children));
-   const handle=el('button',label,'drawer-handle');handle.type='button';handle.id=name+'-drawer-handle';
-   handle.setAttribute('aria-controls',content.id);handle.setAttribute('aria-expanded','false');
-   if(name==='header')container.append(content,handle);else container.append(handle,content);
-   return {container,content,handle};
+ const logPanel=column('Match log');logPanel.dataset.mobilePanel='log';logPanel.append($('match-log'),$('last-move'),$('status'));
+ const modal=(id,title,...nodes)=>{
+  const d=el('dialog','','game-modal');d.id=id;d.setAttribute('aria-label',title);
+  const heading=el('div','','game-modal-bar'),h=el('h2',title),close=el('button','Close');close.type='button';close.onclick=()=>d.close();heading.append(h,close);
+  const contents=el('div','','game-modal-content');append(contents,...nodes);d.append(heading,contents);root.append(d);return d;
  };
- const drawers={header:makeDrawer(header,'header','Menu'),footer:makeDrawer(footer,'footer','Actions')};
- let selectedDrawer=null;
- const tabs=[...pop.querySelectorAll('button[data-mobile-pick]')];
- function selectPanel(chosen){
-   root.dataset.mobilePanel=chosen;near.open=chosen==='controls';
-   if(chosen==='log')$('match-log').open=true;
-   for(const b of tabs)b.setAttribute('aria-pressed',String(b.dataset.mobilePick===chosen));
+ const playerDialog=modal('player-modal','Character',left);
+ const groupDialog=modal('group-modal','Group',middle,$('roster'),reactionHud.root);
+ const inventoryDialog=modal('inventory-modal','Inventory & nearby loot',right,$('room-item-fallback'));
+ const entourageDialog=modal('entourage-modal','Entourage',entourage);
+ const logDialog=modal('log-modal','Match log',logPanel);
+ const controlDialog=modal('actions-modal','Game actions',mobile,near);
+ const settingsDialog=modal('settings-modal','Settings & map',header.querySelector('.top-tools'),$('network'),$('open-rules'),$('open-glossary'));
+ const activityNodes=['waystone-open','stairs-controls','jail-escape','activity-open','river-fishing-open','side-challenge-open','six-lock-launcher','six-lock','forest-trial-panel','seer-stone','quest-kit','court-actions','combat-rubric','armorer'].map(id=>$(id));
+ const activitiesDialog=modal('activities-modal','Nearby activities',...activityNodes);
+ const dialogueDialog=modal('dialogue-modal','Conversation',$('dialogue-resolve'));
+ const offersDialog=modal('offers-modal','Offers & decisions',$('incoming-proposals'));
+ contextDialog=modal('context-modal','Chamber interaction',$('scene-context'));
+ contextDialog.addEventListener('close',()=>{if(!$('scene-context').hidden)closeContext(true);});
+ contextDialog.addEventListener('cancel',e=>{e.preventDefault();closeContext(true);});
+ // The board context already has its own explicit Dismiss/Put back button.
+ contextDialog.querySelector('.game-modal-bar').hidden=true;
+ $('rules-guide').classList.add('game-modal-native');$('anpc-glossary').classList.add('game-modal-native');
+ const menuDialog=modal('game-menu-dialog','Game menu',pop);
+ old.hidden=true;deck.hidden=true;grid.hidden=true;
+ const pickDialogs={player:playerDialog,group:groupDialog,items:inventoryDialog,controls:controlDialog,entourage:entourageDialog,log:logDialog,settings:settingsDialog,activities:activitiesDialog,dialogue:dialogueDialog,offers:offersDialog};
+ for(const [label,pick] of [['Entourage','entourage'],['Match log','log'],['Settings & map','settings'],['Nearby activities','activities'],['Conversation','dialogue'],['Offers & decisions','offers']]){
+  const b=el('button',label);b.type='button';b.dataset.mobilePick=pick;pop.append(b);
  }
- function finishState(target){
-   selectedDrawer=target;
-   for(const [name,d] of Object.entries(drawers)){
-     const expanded=name===target;d.container.classList.toggle('drawer-open',expanded);
-     d.handle.setAttribute('aria-expanded',String(expanded));d.content.inert=!!game&&!expanded;
-     const active=game?.players?.[game.turn];
-     const turn=active?(active.id===you?'Your turn':active.name+"'s turn"):'Menu';
-     d.handle.textContent=name==='header'?(expanded?'Close menu':'Menu: '+turn):(expanded?'Close actions':'Actions');
-   }
+ for(const b of pop.querySelectorAll('button[data-mobile-pick]'))b.onclick=()=>{menuDialog.close();openModal(pickDialogs[b.dataset.mobilePick]);};
+ const privateMap=installPrivateMap(dialog=>{menuDialog.close();openModal(dialog);});pop.append(privateMap.button,battleScene.button);battleScene.button.onclick=()=>{menuDialog.close();battleScene.show();};
+ toggle.hidden=true;pop.hidden=false;near.open=true;
+ const makeTrigger=(label,title,dialog,id)=>{const b=el('button',label);b.type='button';b.id=id;b.setAttribute('aria-label',title);b.setAttribute('aria-haspopup','dialog');b.onclick=()=>openModal(dialog);return b;};
+ const headerTrigger=makeTrigger('☰ Menu','Open game menu',menuDialog,'header-drawer-handle');
+ const actionsTrigger=makeTrigger('Actions','Open game actions',controlDialog,'footer-drawer-handle');
+ const activitiesTrigger=makeTrigger('Activities','Open nearby activities',activitiesDialog,'modal-activities-trigger');
+ const dialogueTrigger=makeTrigger('Dialogue','Open pending conversation',dialogueDialog,'modal-dialogue-trigger');
+ const offersTrigger=makeTrigger('Offers','Open pending decisions',offersDialog,'modal-offers-trigger');
+ header.append(headerTrigger,$('world-label'),$('turn-banner'),$('match-clock'));
+ footer.append(actionsTrigger,activitiesTrigger,dialogueTrigger,offersTrigger);
+ const reset=()=>{for(const d of [...Object.values(pickDialogs),menuDialog,contextDialog])if(d.open)d.close();dialogueTrigger.hidden=true;offersTrigger.hidden=true;pop.querySelector('[data-mobile-pick=dialogue]').hidden=true;pop.querySelector('[data-mobile-pick=offers]').hidden=true;};
+ let previousDialogue='';
+ function syncDialogue(){
+  const showing=!$('dialogue-resolve').hidden;
+  dialogueTrigger.hidden=!showing;pop.querySelector('[data-mobile-pick=dialogue]').hidden=!showing;
+  const signature=showing?String(room?.code)+':'+String(activeSpeech?.speaker??guardQuote?.target)+':'+String(activeSpeech?.text??guardQuote?.phase):'';
+  if(!showing&&dialogueDialog.open)dialogueDialog.close();
+  if(showing&&signature!==previousDialogue&&!activeModal())openModal(dialogueDialog);
+  previousDialogue=signature;
  }
- function open(name,panel){if(!game)return;if(panel)selectPanel(panel);finishState(name);}
- function close(restore=false){const previous=selectedDrawer;finishState(null);if(restore&&previous)drawers[previous].handle.focus({preventScroll:true});}
- function reset(){selectPanel('controls');finishState(null);}
- for(const [name,d] of Object.entries(drawers))d.handle.onclick=()=>selectedDrawer===name?close(true):open(name);
- for(const b of tabs)b.onclick=()=>{selectPanel(b.dataset.mobilePick);open('footer');};
- document.addEventListener('keydown',e=>{
-   if(e.key==='Escape'&&selectedDrawer&&!document.querySelector('dialog[open]')&&$('scene-context').hidden)close(true);
- });
- $('scene').addEventListener('pointerdown',()=>{if(selectedDrawer&&!$('incoming-proposals').hidden)return;close();});
- drawerUI={open,reset,close,refresh:()=>finishState(selectedDrawer)};
+ function syncOffers(signature,previous){
+  offersTrigger.hidden=!signature;pop.querySelector('[data-mobile-pick=offers]').hidden=!signature;
+  if(!signature&&offersDialog.open)offersDialog.close();
+  if(signature&&signature!==previous&&!activeModal())openModal(offersDialog);
+ }
+ function open(name,panel){
+  if(!game)return;
+  openModal(name==='header'?groupDialog:pickDialogs[panel||'controls']);
+ }
+ drawerUI={open,reset,close:()=>{const d=activeModal();if(d?.classList.contains('game-modal'))d.close();},refresh:()=>{},syncOffers,syncDialogue};
  reset();
+
 }
 organizeFooter();
 
@@ -1215,5 +1247,5 @@ musicButton.setAttribute('aria-pressed',String(musicEnabled));
 function updateClock(){const stamp=room?.deadline;if(!stamp&&!room?.paused){$('match-clock').textContent='60:00';return;}const remaining=Math.max(0,Math.ceil((room?.paused?room.remainingMs:stamp-Date.now())/1000));$('match-clock').textContent=String(Math.floor(remaining/60))+':'+String(remaining%60).padStart(2,'0');}
 setInterval(updateClock,250);
 
-setupCampaignControls({resume:t=>{newCharacterPending=null;send({type:'resume',code:t.code,token:t.token});},command:(type,fillBots=false)=>{if(!connected||pending||!game)return;pending=true;campaignView();send({type,revision:game.revision,fillBots});},exportOffline:token=>socket.exportOfflineCheckpoint(token),importOffline:typeof LocalTable==='function'?doc=>LocalTable.importOfflineCheckpoint(doc):null});
+setupCampaignControls({resume:(t,cosmetic)=>{newCharacterPending=null;send({type:'resume',code:t.code,token:t.token,...(cosmetic?{cosmetic}:{})});},command:(type,fillBots=false)=>{if(!connected||pending||!game)return;pending=true;campaignView();send({type,revision:game.revision,fillBots});},exportOffline:token=>socket.exportOfflineCheckpoint(token),importOffline:typeof LocalTable==='function'?doc=>LocalTable.importOfflineCheckpoint(doc):null});
 

@@ -113,3 +113,56 @@ body.board-playing .view>#dialogue-resolve:has(#guard-choices:not([hidden])){
  position:absolute;top:8%;bottom:auto;left:50%;transform:translateX(-50%);
  max-height:46%;width:min(94%,560px);z-index:39;border-radius:10px;
 }
+
+/* Board stays unobstructed: two small control rails, everything else in native dialogs. */
+body.in-game>header,body.in-game>.game-footer{transform:none;display:flex;flex-direction:row;align-items:center;justify-content:center;gap:6px;padding:3px 6px;min-height:40px;max-height:none;background:#192435ee;border:0;pointer-events:none;transition:none}
+body.in-game>header>* ,body.in-game>.game-footer>button{pointer-events:auto}
+body.in-game>header .brand,body.in-game>.game-footer>:not(button){display:none!important}
+body.in-game>header #world-label,body.in-game>header #turn-banner{max-width:35%;font-size:11px;background:none;padding:2px;flex:0 1 auto;white-space:normal}
+body.in-game>header #world-label strong{font-size:11px}
+body.in-game>header #match-clock{flex:none}
+body.in-game>header>button,body.in-game>.game-footer>button{min-height:40px;font-weight:700;padding:5px 10px;background:#192435;color:#ffe0a1;border:1px solid #b79a62;border-radius:8px}
+body.in-game [hidden]{display:none!important}
+body:not(.in-game)>header>#header-drawer-handle,body:not(.in-game)>.game-footer>button{display:none}
+.game-modal,.quest-invitation{position:fixed;inset:auto;margin:auto;max-width:calc(100vw - 20px);width:min(600px,94vw);max-height:calc(100dvh - 24px);padding:12px;background:#192435;color:#fff1ce;border:2px solid #c6a56a;border-radius:12px;box-shadow:0 8px 40px #000b;overflow:auto}
+.game-modal[open]{display:flex;flex-direction:column;gap:8px}
+.game-modal::backdrop,.quest-invitation::backdrop{background:#050a1280}
+.game-modal-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;position:sticky;top:0;background:#192435;z-index:3}
+.game-modal-bar h2{font:700 21px Georgia,serif;margin:0}
+.game-modal-bar button,.game-modal button,.quest-invitation button{min-height:44px}
+.game-modal-content{min-height:0;overflow:auto;overscroll-behavior:contain}
+.game-modal .footer-column{display:grid;gap:6px}
+.game-modal #board-fallback{display:block;max-height:none;overflow:visible}
+.game-modal #mobile-game-panel{display:flex;flex-wrap:wrap;gap:6px;position:static;padding:0}
+.game-modal #mobile-game-menu{display:grid;grid-template-columns:1fr;width:100%;gap:6px;max-height:none}
+.game-modal #mobile-game-menu button{width:100%;text-align:left}
+.game-modal #status,.game-modal #last-move,.game-modal #match-log:not([hidden]){display:block!important}
+.game-modal #scene-context,.game-modal #incoming-proposals,.game-modal #dialogue-resolve,.game-modal #six-lock,.game-modal #six-lock-launcher,.game-modal #forest-trial-panel,.game-modal #quest-kit,.game-modal #seer-stone,.game-modal #court-actions,.game-modal #combat-rubric,.game-modal #armorer,.game-modal #stairs-controls,.game-modal #jail-escape,.game-modal #waystone-open,.game-modal #activity-open,.game-modal #river-fishing-open,.game-modal #side-challenge-open{position:static!important;inset:auto!important;transform:none!important;max-width:100%!important;width:100%;max-height:none!important;margin:4px 0;overflow:visible}
+.game-modal #scene-context{border:0;box-shadow:none;padding:0;background:transparent}
+.game-modal #scene-context .scene-context-choice{min-height:44px}
+.game-modal #dialogue-resolve{display:flex;flex-wrap:wrap}
+.game-modal #dialogue-copy{flex:1 0 100%}
+.game-modal .pickup-capacity{color:#ead4a1;font-weight:700}
+#dialogue-modal,#offers-modal,#context-modal,.quest-invitation{inset:9dvh 0 auto;margin:0 auto;max-height:78dvh}
+dialog[data-modal-suspended]{visibility:hidden!important;pointer-events:none!important}
+dialog[data-modal-suspended]::backdrop{background:transparent!important}
+@media(max-width:480px){body.in-game>header{justify-content:space-between;gap:3px}body.in-game>header #world-label{display:none!important}body.in-game>header #turn-banner{max-width:45%}body.in-game>.game-footer>button{font-size:12px;padding:3px 7px}.game-modal{padding:9px}.game-modal-content{overflow-y:auto}.game-modal-bar h2{font-size:18px}}
+
+/* Higher-specificity rules replace the old drawer-only visibility. */
+.game-modal:not(#dialogue-modal):not(#offers-modal):not(#context-modal){inset:0;margin:auto}
+body.in-game .game-modal #board-fallback{display:block;max-height:none;overflow:visible}
+body.in-game .game-modal #board-fallback>.board-fallback-body{display:grid;max-height:none}
+
+/* Setup is a single modal; scroll only its content, never its navigation. */
+#lobby:not([hidden]),#waiting:not([hidden]){position:fixed;inset:0;z-index:150;display:grid;place-items:center;align-content:center;padding:8px;overflow:hidden;background:radial-gradient(ellipse at 50% 20%,#253951,#080c15 75%)}
+#lobby .card,#waiting .card{display:flex;flex-direction:column;gap:.25rem;max-height:calc(100dvh - 16px);max-width:100%;width:min(680px,100%);overflow:hidden;padding:12px 16px}
+#lobby .card>.character-wizard{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.character-wizard .wizard-step{min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 2px}
+.character-wizard .wizard-actions{flex-shrink:0;position:relative;background:inherit}
+.character-wizard .wizard-actions:has(button:not([hidden])){margin-top:.5rem}
+#lobby-status{flex-shrink:0;overflow-wrap:anywhere}
+#waiting-roster{min-height:0;overflow:auto}
+#waiting .card>button,#waiting .card>label{flex-shrink:0}
+@media(max-width:620px){#lobby .card,#waiting .card{width:min(100%,420px);padding:9px 12px}#lobby .card>p{display:none}#character-builder{padding:6px}#lobby-avatar{width:115px;height:115px}.wizard-step button{min-height:40px}}
+
+.wizard-exit{display:block;color:#e7c98e;font-size:.84rem;margin:.6rem 0}.wizard-resume summary{padding:.5rem 0}#lobby button.primary:hover:not(:disabled),#waiting button.primary:hover:not(:disabled){background:#ffd98a;color:#30230f}

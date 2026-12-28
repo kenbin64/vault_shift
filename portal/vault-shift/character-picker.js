@@ -1,9 +1,12 @@
 // All customization is cosmetic and profile files are saved on the player's device.
 import {appearanceDefaults,normalizeAppearance,createPreset,readPreset,EYE_STYLES,HAT_STYLES,starterHat,LOWER_STYLES,HAIR_STYLES,BEARD_STYLES} from './character-profile.js';
+import {resumeSavedCharacter} from './campaign-ui.js';
 import {characterPortrait} from './wooden-adventurer.js';
 const $=id=>document.getElementById(id),key='vault-shift.saved-character.v1',libraryKey='vault-shift.character-library.v1';
 const colors={skin:'skin',eyes:'eyes',hair:'hair',body:'body'};
-let angle=.42,refreshTimer,lastRace='Human',onStarted=()=>{},canStart=()=>true;
+let angle=.42,refreshTimer,lastRace='Human',onStarted=()=>{},canStart=()=>true,resetWizard=()=>{},onResumed=()=>{};
+export function rememberResumedAppearance(character,campaign){onResumed(character,campaign);}
+export function resetCharacterWizard(){resetWizard();}
 export function markCharacterStarted(character,campaignCode){onStarted(character,campaignCode);}
 export function characterCanStart(){return canStart();}
 export function currentAppearance(){
@@ -24,13 +27,15 @@ function installWizard(){
  const make=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text)n.textContent=text;return n;};
  const label=id=>$(id).closest('label');
  const oldRaceBox=$('race').closest('.character-choices'),oldColorBox=$('player-color').closest('.character-choices');
- const preset=controls.querySelector('.preset-buttons'),status=$('character-status'),header=make('div','wizard-header');
- const titles=['Type & class','Appearance','Name & color','Ready to play'],descriptions=['Choose your adventurer type. All heroes begin with simple wooden-toy clothes.','Mix and match any look. Race-specific clothes and wooden props are cosmetic.','Choose your name, banner and base color. Save a reusable character if you wish.','Start a new game or join your friends.'];
+ const preset=controls.querySelector('.preset-buttons');$('avatar-load').hidden=true;const status=$('character-status'),header=make('div','wizard-header');
+ const titles=['Your character','Name & color','Character type','Appearance','How to play','Game setup'];
+ const descriptions=['Create a new hero, load an unused draft, or return to an existing campaign.','Choose your player color and name.','Choose your race and class.','Customize your carved wooden adventurer.','Choose how you want to play.','Choose the settings for your selected game.'];
  const steps=titles.map((t,i)=>{const panel=make('section','wizard-step');panel.id='character-step-'+(i+1);panel.append(make('h3','wizard-heading',t),make('p','wizard-description',descriptions[i]));return panel;});
  const wizard=make('div','character-wizard');builder.before(wizard);
- const indicator=make('ol','wizard-progress');const dots=titles.map((t,i)=>{const li=make('li','',String(i+1)+' · '+t);indicator.append(li);return li;});header.append(indicator);
+ const indicator=make('p','wizard-progress-line');indicator.setAttribute('aria-live','polite');header.append(indicator);
  wizard.append(header,...steps);
- steps[0].append(label('race'),label('role'));
+ steps[1].append(label('player-color'),label('name'));
+ steps[2].append(label('race'),label('role'));
  const library=make('section','');library.setAttribute('aria-label','Character library');
  const pickerLabel=make('label','','Saved characters'),picker=make('select');picker.id='character-library';pickerLabel.append(picker);
  const libraryActions=make('div','preset-buttons');
@@ -63,21 +68,57 @@ function installWizard(){
  beardSelect.addEventListener('change',()=>{$('avatar-beard').checked=true;});
  controls.querySelector('.avatar-colors').setAttribute('aria-label','Choose any skin, iris, hair or clothing color');
  preview.querySelector('small').textContent='Race sets the outfit style. Wooden props and hats are cosmetic. Combat weapons, protective helmets, armor and shields must be earned.';
- steps[1].append(builder);
- steps[2].append(label('name'),label('player-color'),preset,status);
- steps[3].append(label('mode'),label('max'),$('solo'),$('host'),$('join').closest('.join-row'));
+ steps[3].append(builder,preset,status);
+ const saved=$('saved-campaign-tools');const newButton=$('character-create-new');newButton.classList.add('primary');steps[0].append(newButton);
+ const manage=make('details','wizard-resume'),manageSummary=make('summary','','Load or manage saved characters');manage.append(manageSummary,library);steps[0].append(manage);
+ const exit=make('a','wizard-exit','Return to game portal');exit.href='https://playbutterflyfx.com/vault-shift/';steps[0].append(exit);
+ const resumeDetails=make('details','wizard-resume'),resumeSummary=make('summary','','Reconnect to a saved campaign');resumeDetails.append(resumeSummary,saved);steps[0].append(resumeDetails);
+ const choiceButtons=make('div','wizard-choices');
+ let loaded=false,bound=null,active=0;
+ for(const [value,title] of [['solo','Solo or with AI'],['host','Host and invite friends'],['join','Join an invitation']]){const button=make('button','',title);button.type='button';button.dataset.playChoice=value;button.onclick=()=>choose(value);choiceButtons.append(button);}
+ steps[4].append(choiceButtons);
+ const modeLabel=label('mode'),maxLabel=label('max'),solo=$('solo'),host=$('host'),joinRow=$('join').closest('.join-row'),max=$('max');
+ const maxText=maxLabel.firstChild;for(const option of max.options)option.value=option.value;steps[5].append(modeLabel,maxLabel,solo,host,joinRow);
+ const skip=make('button','','Keep loaded look & continue');skip.type='button';skip.id='character-skip-look';steps[1].append(skip);
+ const boundActions=make('div','wizard-choices'),keep=make('button','','Resume with existing look'),change=make('button','primary','Resume with this look');keep.type=change.type='button';boundActions.append(keep,change);steps[3].append(boundActions);
+ const boundNote=make('p','wizard-description','This character belongs to the saved campaign. Only appearance can change; race, class, name, player color and progress stay intact.');steps[3].append(boundNote);
+ const resume=(edit)=>{try{resumeSavedCharacter(bound.campaign,bound.preset.name,edit?{appearance:currentAppearance(),sex:$('sex').value}:undefined);showStatus('Connecting to your saved campaign.');}catch(e){showStatus(e.message);}};
+ keep.onclick=()=>resume(false);change.onclick=()=>resume(true);
  oldRaceBox.remove();oldColorBox.remove();
  const actions=make('div','wizard-actions'),back=make('button','','Back'),next=make('button','primary','Next');back.type=next.type='button';back.id='character-back';next.id='character-next';actions.append(back,next);wizard.append(actions);
- const resume=$('saved-campaign-tools');if(resume)resume.classList.add('wizard-resume');
- let active=0;const show=(i,focus=true)=>{active=i;if(i===2)steps[2].append(preview);else builder.append(preview);steps.forEach((n,j)=>n.hidden=j!==i);dots.forEach((n,j)=>{if(j===i)n.setAttribute('aria-current','step');else n.removeAttribute('aria-current');});back.hidden=i===0;next.hidden=i===3;next.textContent=i===2?'Review & play':'Next';if(focus){steps[i].querySelector('select,input,button')?.focus();card.scrollTop=0;}};
- back.onclick=()=>show(active-1);next.onclick=()=>{if(active===2){const name=$('name');if(!name.value.trim()){name.focus();showStatus('Enter an adventurer name first.');return;}}show(active+1);};
- // An unassigned color previews Yellow; choosing a color changes the base immediately.
- // Existing auto-assigned presets remain compatible with multiplayer.
- show(0,false);return show;
+ const show=(i,focus=true)=>{active=i;builder.append(preview);
+  steps.forEach((n,j)=>n.hidden=j!==i);indicator.textContent='Step '+(i+1)+' of '+steps.length+' · '+titles[i];
+  back.hidden=i===0;next.hidden=![1,2,3].includes(i)||!!bound;next.textContent=i===3?'Continue':'Next';
+  skip.hidden=!loaded||!!bound;boundActions.hidden=!bound;boundNote.hidden=!bound;preset.hidden=!!bound;
+  if(focus){steps[i].querySelector('select,input,button')?.focus();card.scrollTop=0;}
+ };
+ function choose(value){modeLabel.hidden=value==='join';maxLabel.hidden=value==='join';solo.hidden=value!=='solo';host.hidden=value!=='host';joinRow.hidden=value!=='join';
+  if(value==='solo'){maxText.textContent='Adventurers (you plus AI)';max.options[0].textContent='Just me';for(let i=1;i<max.options.length;i++)max.options[i].textContent=i+' AI companion'+(i===1?'':'s');solo.textContent='Enter the game';max.value='1';}
+  else if(value==='host'){maxText.textContent='Maximum party size';for(let i=0;i<max.options.length;i++)max.options[i].textContent=String(i+1);max.value='4';host.textContent='Create invitation room';}
+  show(5);
+ }
+ const identityOk=()=>{if(!$('name').value.trim()){$('name').focus();$('lobby-status').textContent='Enter an adventurer name first.';return false;}return true;};
+ const play=()=>{if(new URLSearchParams(location.search).get('room'))choose('join');else show(4);};
+ back.onclick=()=>{if(bound){bound=null;loaded=false;show(0);}else if(active===5)show(4);else if(active===4)show(3);else show(active-1);};
+ next.onclick=()=>{if(active===1&&!identityOk())return;if(active===3)play();else show(active+1);};
+ skip.onclick=()=>{if(identityOk())play();};
+ resetWizard=()=>{bound=null;loaded=false;show(0,false);};
+ document.addEventListener('keydown',e=>{
+  if(e.key!=='Tab')return;
+  const modal=['lobby','waiting'].map($).find(x=>!x.hidden&&!x.inert);
+  if(!modal)return;
+  const controls=[...modal.querySelectorAll('a[href],button,input,select,summary')].filter(n=>!n.disabled&&n.getClientRects().length&&getComputedStyle(n).visibility!=='hidden');
+  if(!controls.length)return;
+  const first=controls[0],last=controls.at(-1),inside=modal.contains(document.activeElement);
+  if(!inside||e.shiftKey&&document.activeElement===first||!e.shiftKey&&document.activeElement===last){e.preventDefault();(e.shiftKey?last:first).focus();}
+ });
+ show(0,false);
+ return {show,begin(fresh,entry=null){bound=entry?.campaign?entry:null;loaded=!fresh;show(bound?3:1);}};
+
 }
 function showStatus(text){$('character-status').textContent=text;$('character-library-status').textContent=text;}
 export function setupCharacterPicker(raceOptions){
- const show=installWizard();setAppearance(appearanceDefaults($('race').value));
+ const flow=installWizard(),show=flow.show;setAppearance(appearanceDefaults($('race').value));
  const apply=p=>{$('name').value=p.name;$('race').value=p.race;raceOptions();$('role').value=p.role;$('sex').value=p.sex;$('player-color').value=p.color;lastRace=p.race;setAppearance(p.appearance);previewCharacter();};
  // A reusable cosmetic template is not a campaign save. Never touch campaign or resume keys.
  let catalog={entries:[],activeId:null,used:[]},draftClosed=false,explicitFresh=false;
@@ -87,7 +128,7 @@ export function setupCharacterPicker(raceOptions){
  const isBound=p=>catalog.used.some(e=>e.signature===signature(p));
  const selectedEntry=()=>catalog.entries.find(e=>e.id===picker.value);
  canStart=()=>{try{return !draftClosed&&(explicitFresh||catalog.entries.some(e=>e.id===catalog.activeId&&!e.campaign)||!isBound(createPreset(currentCharacter())))&&!!createPreset(currentCharacter());}catch{return false;}};
- const buttonState=()=>{const entry=selectedEntry();$('character-load-local').disabled=!entry||!!entry.campaign;$('character-delete-local').disabled=!entry;};
+ const buttonState=()=>{const entry=selectedEntry();$('character-load-local').disabled=!entry;$('character-delete-local').disabled=!entry;};
  const freshId=()=>{let id;do{id='character-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,10);}while(catalog.entries.some(e=>e.id===id));return id;};
  const refreshLibrary=(selected=catalog.activeId)=>{
   picker.replaceChildren();
@@ -113,12 +154,12 @@ export function setupCharacterPicker(raceOptions){
   if(active&&!active.campaign){apply(active.preset);showStatus('Loaded your saved character.');}
  }catch{showStatus('Saved character library not available; customize a new one.');}
  refreshLibrary();
- const activate=entry=>{if(entry.campaign)return;draftClosed=false;explicitFresh=false;catalog.activeId=entry.id;apply(entry.preset);try{persist();}catch{}refreshLibrary();showStatus('Loaded '+entry.preset.name+'.');};
+ const activate=entry=>{draftClosed=!!entry.campaign;explicitFresh=false;catalog.activeId=entry.id;apply(entry.preset);try{persist();}catch{}refreshLibrary();flow.begin(false,entry);showStatus('Loaded '+entry.preset.name+'.');};
  $('character-load-local').onclick=()=>{const entry=catalog.entries.find(e=>e.id===picker.value);if(entry)activate(entry);};
  $('character-create-new').onclick=()=>{
   draftClosed=false;explicitFresh=true;catalog.activeId=null;try{persist();}catch{}
   apply({name:'',race:'Human',role:'warrior',sex:'Other',color:'',appearance:appearanceDefaults('Human')});
-  angle=.42;previewCharacter();refreshLibrary();show(0);showStatus('New character ready to customize. Saved characters and campaigns are unchanged.');
+  angle=.42;previewCharacter();refreshLibrary();flow.begin(true);showStatus('New character ready to customize. Saved characters and campaigns are unchanged.');
  };
  $('character-delete-local').onclick=()=>{
   const entry=catalog.entries.find(e=>e.id===picker.value);if(!entry)return;
@@ -131,7 +172,7 @@ export function setupCharacterPicker(raceOptions){
   refreshLibrary();showStatus('Deleted '+entry.preset.name+' from the character library. Campaigns are unchanged.');
  };
  $('character-import').onclick=()=>$('avatar-file').click();
- const load=t=>{const preset=readPreset(t);if(isBound(preset))throw Error('This character is already in a campaign. Use its private campaign resume key.');draftClosed=false;explicitFresh=false;apply(preset);catalog.activeId=null;try{persist();}catch{}refreshLibrary();};
+ const load=t=>{const preset=readPreset(t);if(isBound(preset))throw Error('This character is already in a campaign. Use its private campaign resume key.');draftClosed=false;explicitFresh=false;apply(preset);catalog.activeId=null;try{persist();}catch{}refreshLibrary();flow.begin(false);};
   // Called only once a newly created/joined player has actually entered a started game.
  // Keep a used-template ledger independent of deletable housekeeping records.
  onStarted=(character,campaignCode)=>{
@@ -146,6 +187,7 @@ export function setupCharacterPicker(raceOptions){
    persist();refreshLibrary(id);showStatus('Character belongs to campaign '+campaign+'. Use its private campaign key to reconnect.');
   }catch{}
  };
+ onResumed=(character,campaign)=>{try{const entry=catalog.entries.find(e=>e.campaign===campaign&&e.preset.name===character.name);if(!entry)return;const preset=createPreset({...entry.preset,appearance:character.appearance,sex:character.sex||'Other'});entry.preset=preset;persist();refreshLibrary(entry.id);}catch{}};
  const later=()=>{clearTimeout(refreshTimer);refreshTimer=setTimeout(previewCharacter,90);};
  for(const field of ['skin','eyes','hair','body','eyestyle','hairstyle','hatstyle','hatcolor','beltcolor','bucklecolor','lowerstyle','glasses','beard','beardstyle'])$('avatar-'+field).addEventListener('input',later);
  $('name').addEventListener('input',later);$('sex').addEventListener('change',previewCharacter);

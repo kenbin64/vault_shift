@@ -355,7 +355,7 @@ export function executeTurn(state,id,action,{trace=null,holdTurn=false}={}){
   const wantBonus=action.useTurnToken===true,oldActor=active(state);
   if(action.useTurnToken!==undefined&&typeof action.useTurnToken!=='boolean')throw new Error('Invalid turn token request.');
   if(wantBonus&&(!(oldActor.turnTokens>0)||state.bonusTurn===id||oldActor.jailTurns||['end','submit-jail'].includes(action.kind)))throw new Error('A turn token is unavailable for this action.');
-  const next=structuredClone(state);next.interactionEvents=[];next.privateLogActor=id;if(wantBonus)next.deferGuardCounterFor=id;
+  const next=structuredClone(state);next.interactionEvents=[];next.battleEvents=[];next.privateLogActor=id;if(wantBonus)next.deferGuardCounterFor=id;
   applyCore(next,id,action);delete next.deferGuardCounterFor;if(next.ap!==0)throw new Error('An accepted action must use exactly one action point.');next.committedActions=(next.committedActions??0)+1;const actor=next.players.find(p=>p.id===id);actor.actionsTaken=(actor.actionsTaken??0)+1;
   if(state.bonusTurn===id){delete next.bonusTurn;resolvePendingGuardCounter(next,actor);}
   if(wantBonus&&next.phase==='playing'&&!actor.jailTurns){if(!removeItem(actor,'turn-token'))throw new Error('Keep one turn token for the bonus action.');next.pendingBonus=id;log(next,actor.name+' spent one turn token for a single bonus action.',id);}

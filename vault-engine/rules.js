@@ -1,6 +1,7 @@
 import {restoreOccupiedRoutes,rotationKeepsRoutes} from './rotation-navigation.js';
 import {OPENING,configureOpeningMap,resetOpeningLoadout,openingProtected,introWords,guidedActions,restrictOpeningActions,equippedForWilds} from './guided-opening.js';
 import {publicTurnWatch,rememberTurnAction} from './turn-watch.js';
+import {battleAudience,recordBattleStrike,publicBattleReport} from './battle-report.js';
 import {chestEquipment,sealChestProfile,projectChestGear,eligibleReward,participate,earnedItems} from './chest-rewards.js';
 import {pruneQuestMembership,publicQuestParty,questKey,isRemoteQuest,questMembership,questByKey} from './quest-parties.js';
 import {installActivities,activityActions,applyActivity,publicActivity,ACTIVITY_ACTIONS} from './activity-scenes.js';
@@ -414,7 +415,7 @@ function relationshipAction(s,p,a){
   return;
  }
  if(a.kind==='npc-fight'){
-  distrust(s,n.id,p.id);exert(p);n.hp=Math.max(0,n.hp-mitigateDamage(n,performStrike(s,p,n).damage).lost);wearWeapon(s,p);
+  distrust(s,n.id,p.id);exert(p);const before=n.hp,audience=battleAudience(s,p,canWatchDetails),roll=performStrike(s,p,n),protection=mitigateDamage(n,roll.damage);n.hp=Math.max(0,n.hp-protection.lost);recordBattleStrike(s,p,n,roll,before,n.hp,protection.lost,p,audience,protection);wearWeapon(s,p);
   n.allyTo=null;n.mercyTo=null;n.loyalty=null;n.betrayal=null;n.courierFor=null;delete n.companyContract;
   if(n.hp===0){
    if(isImmortal(n)){n.disposition='subdued';n.subduedBy=p.id;n.mercyConsidered=true;n.departure=null;if(!n.defeated){n.defeated=true;p.xp++;levelUp(s,p);}log(s,n.name+' is immortal: temporarily subdued, never killed.');return;}
@@ -698,6 +699,7 @@ export function viewFor(s,id){
   result.players=result.players.map(other=>{const {acquiredKinds,explored:knowledge,flasks,mushrooms,foodQuality,hints,paidPrisoners,paidDirections,paidDirection:rawDirection,paidClueKeys:rawClueKeys,revealedClues:rawClues,tradedMerchants,jailOrigin,followPath,npcOffer,...rest}=other;rest.flasks=flasks.length;rest.mushrooms=mushrooms?.length||0;rest.currencyMushrooms=currencyMushrooms(other);rest.fineFood=(foodQuality||[]).filter(x=>x==='fine').length;rest.load=inventoryStats(other);return other.id===id?{...rest,identifiedSupplies:[...flasks.filter(x=>x?.known===true).map(x=>x.contents),...(mushrooms||[]).filter(x=>x?.known===true).map(x=>x.contents)],explored:knowledge,hints,paidPrisoners,paidDirections,tradedMerchants,jailOrigin,followPath:followPath||[],npcOffer:npcOffer&&validNpcOffer(s,other,npcOffer)?{target:npcOffer.target,give:npcOffer.give,item:{...publicItem(npcOffer.item),...(npcOffer.item.known===true?{contents:npcOffer.item.contents}:{})}}:null} :{id:rest.id,name:rest.name,role:rest.role,race:rest.race,sex:rest.sex,appearance:rest.appearance,bot:rest.bot,color:rest.color,...(known(other.level,other.pos)?{armor:rest.armor,helmet:rest.helmet,mask:rest.mask,weapon:rest.weapon,shield:rest.shield,shieldIntegrity:rest.shieldIntegrity,spell:rest.spell}:{}),riverVoyage:known(other.level,other.pos)&&!!rest.riverVoyage,dance:known(other.level,other.pos)?rest.dance:undefined,coLocated:colocated(other),level:mayLocate(other)?rest.level:null,pos:mayLocate(other)?rest.pos:null,hp:rest.hp,maxHp:rest.maxHp,rank:rest.rank,xp:rest.xp,strength:rest.strength,maxStrength:rest.maxStrength,energy:rest.energy,jailTurns:rest.jailTurns,custody:rest.custody};});
   const visibleActors=new Set([...result.players.filter(n=>Number.isInteger(n.pos)||n.coLocated),...result.monsters,...result.guards,...result.merchants,...result.prisoners].map(n=>n.id));
   result.interactionEvents=(s.interactionEvents||[]).filter(e=>visibleActors.has(e.from)&&visibleActors.has(e.to));
+  delete result.battleEvents;result.battleReport=publicBattleReport(s,p,canWatchDetails);
   result.dragonPuzzle=dragonGateVisible(s,p)?{level:s.dragonPuzzle.level,pos:s.dragonPuzzle.pos,dials:s.dragonPuzzle.dials.slice(),clues:s.dragonPuzzle.target.map(i=>RUNE_CLUES[i]),solved:s.dragonPuzzle.solved,questSigilHolder:s.dragonPuzzle.questSigilHolder===id?id:null,remaining:s.dragonPuzzle.solved?cacheRemaining(s,p):[]}:null;
   return result;
 }
@@ -817,6 +819,17 @@ function incomingDamage(s,n,target){
  target.lastIncoming=r;delete target.mitigation
  log(s,r.name+' rolled '+r.roll+' + '+r.bonus+' vs '+r.defense+(r.hit?' and rolled '+r.dice.join(' + ')+' on d'+r.sides+' for '+r.damage+' before armor.':' and missed.'))
  return r.damage
+}
+// Preserve the existing incoming roll and damage functions. This wrapper merely records evidence
+// after the actual mitigation/capture, and is never used to decide an outcome.
+function incomingBattle(s,n,p,duringAction=false,defeatCause=null){
+ const before=p.hp,audience=battleAudience(s,p,canWatchDetails),damage=incomingDamage(s,n,p);
+ damagePlayer(s,p,damage,duringAction,defeatCause);recordIncoming(s,n,p,before,audience,0,defeatCause);return damage;
+}
+function recordIncoming(s,n,p,before,audience,fireBlocked=0,defeatCause=null){
+ const protection=p.mitigation||{},applied=protection.lost||0,after=Math.max(0,before-applied);
+ recordBattleStrike(s,n,p,p.lastIncoming,before,after,applied,p,audience,{...protection,fireBlocked,
+  resetHp:p.hp!==after?p.hp:null,defeat:after===0&&p.hp>0?(p.custody||defeatCause||'retreat'):null});
 }
 export function hostileGuard(n){return !isMagical(n)&&n.hp>0&&!['allied','deserted','surrendered','friendly','bribed'].includes(n.disposition);}
 export function progressDefeated(m){return m.defeated||!hostileGuard(m);}
@@ -985,7 +998,7 @@ function courtAction(s,p,a){
  p.monsterThreats=p.monsterThreats?.filter(id=>id!==n.id);
  log(s,join?(price?'A guard joins the paid entourage.':'A guard voluntarily joins your cause.'):'A guard lowers their weapon and stands aside.');
 }
-export function resolvePendingGuardCounter(s,p){const id=p.pendingGuardCounter;delete p.pendingGuardCounter;if(!id)return;const g=s.guards.find(x=>x.id===id);if(!g||!hostileGuard(g)||p.jailTurns||g.level!==p.level||!sharingRoom(g,p))return;damagePlayer(s,p,incomingDamage(s,g,p),false);log(s,'The surviving guard responded after your bonus turn.');}
+export function resolvePendingGuardCounter(s,p){const id=p.pendingGuardCounter;delete p.pendingGuardCounter;if(!id)return;const g=s.guards.find(x=>x.id===id);if(!g||!hostileGuard(g)||p.jailTurns||g.level!==p.level||!sharingRoom(g,p))return;incomingBattle(s,g,p,false);log(s,'The surviving guard responded after your bonus turn.');}
 function guardEncounterAt(s,p){
  const entry=p?.guardEncounter;
  const g=entry&&s.guards.find(x=>x.id===entry.target);
@@ -2004,15 +2017,15 @@ function applyCoreInternal(s,id,action){
       if(legal.kind!=='attack-magic'&&!canStrike(p,m))throw Error('Required quest equipment missing.');
       const magical=isMagical(m);if(magical){m.defensiveAgainst??=[];if(!m.defensiveAgainst.includes(p.id))m.defensiveAgainst.push(p.id);const points=reputationAggression(p,m,-2);log(s,p.name+' loses standing with '+faction(m)+'s ('+points+').');}else reputationAggression(p,m,-1);
       distrust(s,m.id,p.id);
-      const roll=performStrike(s,p,m,legal.kind==='cast-relic');exert(p);
-      if(!roll.hit){log(s,p.name+' missed '+m.name+' on a d20 roll of '+roll.roll+'.');break;}
+      const before=m.hp,audience=battleAudience(s,p,canWatchDetails),roll=performStrike(s,p,m,legal.kind==='cast-relic');exert(p);
+      if(!roll.hit){recordBattleStrike(s,p,m,roll,before,before,0,p,audience);log(s,p.name+' missed '+m.name+' on a d20 roll of '+roll.roll+'.');break;}
       const dragon=m.appearance==='dragon';
       let damage=roll.damage;
       if(magicUser(p)&&isImmortal(m))damage=Math.ceil(damage/2);
       const mitigation=mitigateDamage(m,damage);damage=mitigation.lost;
       if(dragon){m.lanceHits++;m.weakened=damage>=8;}
       p.lastRoll.applied=damage;
-      m.hp=Math.max(0,m.hp-damage);soundCue(s,p,magicUser(p)?'magic':'hit');
+      m.hp=Math.max(0,m.hp-damage);recordBattleStrike(s,p,m,roll,before,m.hp,damage,p,audience,mitigation);soundCue(s,p,magicUser(p)?'magic':'hit');
       if(!magical&&m.hp>0&&m.type!=='boss'&&!m.courierFor&&!hiredTo(m,p.id)){
         const threat=p.monsterThreats??=[];if(!threat.includes(m.id))threat.push(m.id);
         const pursuit=m.engagedAdventurers??=[];if(!pursuit.includes(p.id))pursuit.push(p.id);
@@ -2138,7 +2151,7 @@ function applyCoreInternal(s,id,action){
         const i=p.mushrooms.findIndex(x=>x?.known===true&&x.contents==='revival');const [item]=p.mushrooms.splice(i,1);eatMushroom(s,p,item);
       }
       const g=s.guards.find(x=>x.id===legal.target);
-      if(g&&guardEncounterAt(s,p)?.phase==='fight'){if(p.pendingGuardCounter===g.id)delete p.pendingGuardCounter;soundCue(s,p,'hit');damagePlayer(s,p,incomingDamage(s,g,p),true);log(s,'The guard struck while '+p.name+' recovered.');}
+      if(g&&guardEncounterAt(s,p)?.phase==='fight'){if(p.pendingGuardCounter===g.id)delete p.pendingGuardCounter;soundCue(s,p,'hit');incomingBattle(s,g,p,true);log(s,'The guard struck while '+p.name+' recovered.');}
       break;
     }
     case 'pacify-monster':{
@@ -2297,7 +2310,7 @@ function applyCoreInternal(s,id,action){
       if(legal.kind==='scry-mana')p.mana-=SCRY_COST;else if(!removeItem(p,'scry-relic'))throw Error('Scry relic missing.');
       p.magicGlimpse=makeGlimpse(s,p,legal.to,adjacentDanger);soundCue(s,p,'magic',true);log(s,p.name+' glimpsed an adjacent chamber in private.');break;
     }
-    case 'use-mana-crystal-here':{const i=groundManaIndex(s,p);if(i<0||!magicUser(p)||p.mana>=p.maxMana)throw Error('No loose mana crystal available.');tile(s,p).stash.splice(i,1);restoreMana(p,MANA_CRYSTAL_RESTORE);soundCue(s,p,'magic',true);log(s,p.name+' consumed one visible mana crystal in this chamber.');const encounter=guardEncounterAt(s,p);if(encounter?.phase==='fight'){if(p.pendingGuardCounter===encounter.g.id)delete p.pendingGuardCounter;damagePlayer(s,p,incomingDamage(s,encounter.g,p),true);log(s,'The guard struck while '+p.name+' recovered.');}break;}
+    case 'use-mana-crystal-here':{const i=groundManaIndex(s,p);if(i<0||!magicUser(p)||p.mana>=p.maxMana)throw Error('No loose mana crystal available.');tile(s,p).stash.splice(i,1);restoreMana(p,MANA_CRYSTAL_RESTORE);soundCue(s,p,'magic',true);log(s,p.name+' consumed one visible mana crystal in this chamber.');const encounter=guardEncounterAt(s,p);if(encounter?.phase==='fight'){if(p.pendingGuardCounter===encounter.g.id)delete p.pendingGuardCounter;incomingBattle(s,encounter.g,p,true);log(s,'The guard struck while '+p.name+' recovered.');}break;}
     case 'use-mana-crystal':{if(!magicUser(p)||p.mana>=p.maxMana||!removeItem(p,'mana-crystal'))throw Error('Mana crystal cannot be used.');restoreMana(p,MANA_CRYSTAL_RESTORE);soundCue(s,p,'magic',true);log(s,p.name+' consumed a mana crystal.');break;}
     case 'scry':{
       p.vision={level:p.level,pos:legal.to};
@@ -2357,16 +2370,16 @@ function applyCoreInternal(s,id,action){
       participate(guard,p);
       const mercyAlready=p.guardEncounter?.target===guard.id&&p.guardEncounter.mercyOffered;
       p.guardEncounter={target:guard.id,phase:'fight',mercyOffered:!!mercyAlready};
-      const roll=performStrike(s,p,guard,legal.kind==='guard-cast-relic'),damage=mitigateDamage(guard,roll.damage).lost;p.lastRoll.applied=damage;
+      const before=guard.hp,audience=battleAudience(s,p,canWatchDetails),roll=performStrike(s,p,guard,legal.kind==='guard-cast-relic'),protection=mitigateDamage(guard,roll.damage),damage=protection.lost;p.lastRoll.applied=damage;
       if(!damage)log(s,p.name+' missed the guard.');
-      reputationAggression(p,guard,-1);exert(p);guard.hp=Math.max(0,guard.hp-damage);soundCue(s,p,roll.magic?'magic':'hit');if(!roll.magic)wearWeapon(s,p);distrust(s,guard.id,p.id);
+      reputationAggression(p,guard,-1);exert(p);guard.hp=Math.max(0,guard.hp-damage);recordBattleStrike(s,p,guard,roll,before,guard.hp,damage,p,audience,protection);soundCue(s,p,roll.magic?'magic':'hit');if(!roll.magic)wearWeapon(s,p);distrust(s,guard.id,p.id);
       if(!guard.hp){
         if(!guard.defeated){p.xp++;levelUp(s,p);recordVictory(s,p,guard);}guard.defeated=true;guard.defeatedBy=p.id;guard.disposition='subdued';
         for(const other of s.players)if(other.arrestGuard===guard.id)other.arrestGuard=null;
         log(s,p.name+' defeated the doorway guard. Spare or finish the guard; the passage is open.');
       }
       else {
-        if(s.deferGuardCounterFor===p.id){p.pendingGuardCounter=guard.id;log(s,p.name+' struck the guard for '+damage+' damage; the guard waits until your bonus turn.');}else{if(p.pendingGuardCounter===guard.id)delete p.pendingGuardCounter;distrust(s,p.id,guard.id);damagePlayer(s,p,incomingDamage(s,guard,p),true);log(s,p.name+' struck the guard for '+damage+' damage; the guard struck back.');}
+        if(s.deferGuardCounterFor===p.id){p.pendingGuardCounter=guard.id;log(s,p.name+' struck the guard for '+damage+' damage; the guard waits until your bonus turn.');}else{if(p.pendingGuardCounter===guard.id)delete p.pendingGuardCounter;distrust(s,p.id,guard.id);incomingBattle(s,guard,p,true);log(s,p.name+' struck the guard for '+damage+' damage; the guard struck back.');}
         if(!p.jailTurns&&!mercyAlready&&p.hp<=p.maxHp/2){
           p.guardEncounter.mercyOffered=true;log(s,'Guard: Yield and I will spare you. You can go to jail or keep fighting.');
         }
@@ -2452,7 +2465,7 @@ function applyCoreInternal(s,id,action){
       else if(contents==='healing-potion'){healingPotion(s,p);log(s,p.name+' drank a healing potion and recovered health, strength and energy.');}
       else{restore(p,3,6,8);log(s,p.name+' drank fresh water directly from the room.');}break;
     }
-    case 'equip-spare-weapon':{if(!equipSpareWeapon(p,legal.to??null))throw Error('Cannot equip that weapon.');log(s,p.name+' changed weapons.');const encounter=guardEncounterAt(s,p);if(encounter?.phase==='fight'){if(p.pendingGuardCounter===encounter.g.id)delete p.pendingGuardCounter;damagePlayer(s,p,incomingDamage(s,encounter.g,p),true);log(s,'The guard struck while '+p.name+' changed weapons.');}break;}
+    case 'equip-spare-weapon':{if(!equipSpareWeapon(p,legal.to??null))throw Error('Cannot equip that weapon.');log(s,p.name+' changed weapons.');const encounter=guardEncounterAt(s,p);if(encounter?.phase==='fight'){if(p.pendingGuardCounter===encounter.g.id)delete p.pendingGuardCounter;incomingBattle(s,encounter.g,p,true);log(s,'The guard struck while '+p.name+' changed weapons.');}break;}
     case 'equip-spare-shield':equipSpareShield(p);break;
     case 'eat':eatRation(s,p,removeItem(p,'food'));break;
     case 'drink-ale':removeItem(p,'ale');restore(p,0,0,4);log(s,p.name+' drank ale and regained energy.');break;
@@ -2652,13 +2665,13 @@ export function applyMonster(s,id,action){
     log(s,m.name+' pursued a freed captive instead of an adventurer.');
     if(!npc.hp){npc.status='lost';if(npc.cargo?.length){s.boards[npc.level][npc.pos].stash.push(...npc.cargo.map(i=>({...i,groundStash:true,stashOwner:npc.cargoOwner})));npc.cargo=[];npc.cargoOwner=null;}npc.courierFor=null;log(s,'The captive was lost to the dungeon.');}
   }
-  if(a.kind==='defend-magic'){const p=s.players.find(x=>x.id===a.target);const damage=incomingDamage(s,m,p);if(damage)damagePlayer(s,p,damage);p.energy=Math.max(0,p.energy-1);log(s,m.name+' defensively repelled its aggressor.');}
+  if(a.kind==='defend-magic'){const p=s.players.find(x=>x.id===a.target);incomingBattle(s,m,p);p.energy=Math.max(0,p.energy-1);log(s,m.name+' defensively repelled its aggressor.');}
   if(a.kind==='attack'){
     if(s.interactionEvents)s.interactionEvents.push({from:m.id,to:a.target,kind:'attack'});
-    const p=s.players.find(x=>x.id===a.target);const dragon=m.appearance==='dragon';if(dragon)m.fireBreath=0;const dmg=incomingDamage(s,m,p);if(!dmg)return;
+    const p=s.players.find(x=>x.id===a.target),before=p.hp,audience=battleAudience(s,p,canWatchDetails);const dragon=m.appearance==='dragon';if(dragon)m.fireBreath=0;const dmg=incomingDamage(s,m,p);if(!dmg){recordIncoming(s,m,p,before,audience);return;}
     distrust(s,p.id,m.id);const fire=dragon&&p.fireMail;
     const breath=m.weakened?Math.max(1,dmg-2):dmg;delete m.weakened;const protection=fire?absorbFire(p,breath):{damage:breath,blocked:0};
-    damagePlayer(s,p,protection.damage,false,dragon?'dragon':null);if(m.species==='snake'&&(p.mitigation?.lost||0)>0){if(!p.venom)log(s,p.name+' was bitten by a venomous snake. A healing potion is required.');p.venom=true;}if(protection.blocked)log(s,'Fire armor absorbed '+protection.blocked+' heat; '+fireCondition(p)+' protection remains.');soundCue(s,p,'hit');if(!p.jailTurns&&m.type!=='boss'&&!m.courierFor&&!hiredTo(m,p.id)){const threats=p.monsterThreats??=[];if(!threats.includes(m.id))threats.push(m.id);const pursuit=m.engagedAdventurers??=[];if(!pursuit.includes(p.id))pursuit.push(p.id);}
+    damagePlayer(s,p,protection.damage,false,dragon?'dragon':null);recordIncoming(s,m,p,before,audience,protection.blocked,dragon?'dragon':null);if(m.species==='snake'&&(p.mitigation?.lost||0)>0){if(!p.venom)log(s,p.name+' was bitten by a venomous snake. A healing potion is required.');p.venom=true;}if(protection.blocked)log(s,'Fire armor absorbed '+protection.blocked+' heat; '+fireCondition(p)+' protection remains.');soundCue(s,p,'hit');if(!p.jailTurns&&m.type!=='boss'&&!m.courierFor&&!hiredTo(m,p.id)){const threats=p.monsterThreats??=[];if(!threats.includes(m.id))threats.push(m.id);const pursuit=m.engagedAdventurers??=[];if(!pursuit.includes(p.id))pursuit.push(p.id);}
     log(s,(m.name)+' struck '+p.name+' for '+dmg+'.');
   }
 }
@@ -2685,7 +2698,7 @@ export function applyPrisoner(s,id,action){
     if(item&&die(s,20)<=15){addNpcGood(n,removeItem(p,item.kind));distrust(s,p.id,n.id);log(s,(n.name||'A freed prisoner')+' stole '+itemLabel(item.item)+' from '+p.name+'.');}
     else log(s,(n.name||'A freed prisoner')+' reached for a loose item but took nothing.');
   }
-  if(a.kind==='attack'){if(s.interactionEvents)s.interactionEvents.push({from:n.id,to:a.target,kind:'attack'});const victim=s.players.find(p=>p.id===a.target);damagePlayer(s,victim,incomingDamage(s,n,victim));log(s,'A hostile freed captive attacked an adventurer.');}
+  if(a.kind==='attack'){if(s.interactionEvents)s.interactionEvents.push({from:n.id,to:a.target,kind:'attack'});const victim=s.players.find(p=>p.id===a.target);incomingBattle(s,n,victim);log(s,'A hostile freed captive attacked an adventurer.');}
 }
 export function endTurn(s,{retainActor=false}={}){
   const actor=active(s);payCompany(s,actor);if(actor.activeTorch?.lit&&--actor.activeTorch.fuel<=0){actor.activeTorch=null;log(s,actor.name+' s torch burned out.');}

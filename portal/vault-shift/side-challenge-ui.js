@@ -1,3 +1,4 @@
+import {openModal} from './modal-stack.js';
 import {questPartyControls,questPartyEntered} from './quest-party-ui.js';
 import {activityViewport} from './activity-viewport.js';
 import {renderTotem} from './totem-puzzle-ui.js';
@@ -9,7 +10,7 @@ const entry=el('button','Optional challenge');entry.id='side-challenge-open';ent
 document.querySelector('.view').append(entry);
 const dialog=el('dialog');dialog.id='side-challenge';dialog.setAttribute('aria-labelledby','side-challenge-title');document.body.append(dialog);
 let current=null,actions=[],takeAction=null,blocked=false,chosen=null,partySend;
-export function openSideChallenge(){if(current&&!dialog.open){render();dialog.showModal();questPartyEntered(dialog,current.party,partySend)}}
+export function openSideChallenge(){if(current&&!dialog.open){render();openModal(dialog);questPartyEntered(dialog,current.party,partySend)}}
 entry.onclick=openSideChallenge;
 const svgNS='http://www.w3.org/2000/svg';
 function svgElement(name,attrs={}){const node=document.createElementNS(svgNS,name);for(const [k,v] of Object.entries(attrs))node.setAttribute(k,String(v));return node}

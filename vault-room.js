@@ -131,6 +131,12 @@ export class VaultRoom extends DurableObject {
     if(!id)throw Error('Saved campaign or private resume key not found.');
     if(room.game.phase!=='playing')throw Error('This campaign has already ended.');
     const eligibility=rejoinEligibility(room,id,this.sockets().map(ws=>attachment(ws).id));if(!eligibility.allowed)throw Error(eligibility.reason);
+    if(m.cosmetic!==undefined){
+     if(!m.cosmetic||typeof m.cosmetic!=='object'||!['Female','Male','Other'].includes(m.cosmetic.sex))throw Error('Choose a valid cosmetic profile.');
+     const member=room.game.players.find(p=>p.id===id),row=room.roster.find(p=>p.id===id);
+     const appearance=normalizeAppearance(m.cosmetic.appearance,member.race);
+     member.appearance=appearance;member.sex=m.cosmetic.sex;row.appearance=appearance;row.sex=m.cosmetic.sex;
+    }
     for(const other of this.sockets())if(other!==ws&&attachment(other).id===id){other.serializeAttachment({});close(other);}
     ws.serializeAttachment({...attachment(ws),id});
     setHumanPresence(room,id,true);if(!room.paused){room.botBlocked=false;room.botBurst=0;}
@@ -144,18 +150,28 @@ export class VaultRoom extends DurableObject {
       throw new Error('Invalid game settings.');
      const code=a.code;
      if(!ROOM.test(code||''))throw new Error('Invalid room address.');
-     const p=player(m);room={code,host:p.id,mode:m.mode,max:m.max,roster:[p],created:Date.now()};
+     const p=player(m);room={code,host:p.id,mode:m.mode,max:m.max,roster:[p],created:Date.now()};p.ready=true;
      ws.serializeAttachment({...attachment(ws),id:p.id});
      if(m.solo===true){addBots(room);this.start(room);}
     }else{
      if(!room||room.game||Date.now()>room.created+LOBBY_MS||m.code!==room.code||room.roster.length>=room.max)
       throw new Error('Room not found, full or already started.');
-     const p=player(m,false,room.roster);room.roster.push(p);ws.serializeAttachment({...attachment(ws),id:p.id});
+     const p=player(m,false,room.roster);p.ready=m.lobbyReady!==false;room.roster.push(p);ws.serializeAttachment({...attachment(ws),id:p.id});
     }
     const id=attachment(ws).id,token=await issueResume(room,id);
     await this.publish(room);send(ws,{type:'resume-key',code:room.code,token,name:room.roster.find(p=>p.id===id).name,host:room.host===id});return;
    }
    if(!room||!a.id||!room.roster.some(p=>p.id===a.id))throw new Error('Create or join a room first.');
+   if(m.type==='lobby-ready'){
+    if(room.game||typeof m.ready!=='boolean')throw Error('Readiness is available only in the invitation lobby.');
+    room.roster.find(p=>p.id===a.id).ready=m.ready;await this.publish(room);return;
+   }
+   if(m.type==='lobby-remove'){
+    if(room.game||room.host!==a.id||m.target===a.id)throw Error('Only the host may remove another waiting player.');
+    const peer=this.sockets().find(s=>attachment(s).id===m.target);
+    if(!peer)throw Error('That player is not in the waiting room.');
+    await this.detach(peer);send(peer,{type:'left',reason:'The host removed you from the invitation room.'});close(peer);return;
+   }
    if(['social-question','social-answer','social-decline'].includes(m.type)){
     const now=Date.now(),member=room.game?.players.find(p=>p.id===a.id);
     const reject=message=>send(ws,{type:'social-error',message});
@@ -234,6 +250,7 @@ export class VaultRoom extends DurableObject {
    if(room.paused)throw Error('Campaign saved and paused. Only the host can resume.');
    if(m.type==='start'){
     if(room.host!==a.id||room.game||Date.now()>=room.created+LOBBY_MS)throw new Error('Only the host can start an open lobby.');
+    if(room.roster.some(p=>p.ready===false))throw Error('Wait for all players to be ready.');
     if(m.fillBots===true)addBots(room);
     this.start(room);await this.publish(room);return;
    }

@@ -1,3 +1,4 @@
+import {openModal} from './modal-stack.js';
 // First-person fishing modal. Every button uses the exact server legal action; motion is purely visual.
 import {questPartyControls,questPartyEntered} from './quest-party-ui.js';
 import {activityViewport} from './activity-viewport.js';
@@ -8,7 +9,7 @@ const spots=['Reeds by the bank','Midstream','Deep eddy'];
 const entry=el('button','River fishing');entry.id='river-fishing-open';entry.type='button';entry.hidden=true;document.querySelector('.view').append(entry);
 const dialog=el('dialog');dialog.id='river-fishing';dialog.setAttribute('aria-labelledby','river-fishing-title');document.body.append(dialog);
 let current=null,actions=[],takeAction=null,blocked=false,partySend;
-entry.onclick=()=>{if(current&&!dialog.open){render();dialog.showModal();questPartyEntered(dialog,current.party,partySend);}};
+entry.onclick=()=>{if(current&&!dialog.open){render();openModal(dialog);questPartyEntered(dialog,current.party,partySend);}};
 dialog.addEventListener('cancel',()=>entry.focus());
 export function openRiverFishing(){entry.click();}
 function staticScene(){

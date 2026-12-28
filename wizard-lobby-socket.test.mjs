@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import path from 'node:path';
+import {randomBytes} from 'node:crypto';
+import {WebSocket} from 'ws';
+const delay=ms=>new Promise(r=>setTimeout(r,ms));
+test('Invitation readiness, host removal, and campaign-only cosmetic resume',async()=>{
+ const port=process.env.VAULT_PORT||'7996',origin='http://127.0.0.1:'+port,dir=await mkdtemp(path.join(tmpdir(),'vault-wizard-test-'));
+ const server=spawn(process.execPath,['local.mjs'],{cwd:import.meta.dirname,windowsHide:true,env:{...process.env,VAULT_PORT:port,VAULT_SAVE_DIR:dir},stdio:'ignore'});
+ const clients=[];
+ const wait=async(fn,label)=>{for(let i=0;i<200;i++){if(fn())return;await delay(30);}throw Error(label);};
+ const code=randomBytes(5).toString('hex').toUpperCase();
+ const connect=async()=>{const ws=new WebSocket(origin.replace('http','ws')+'/vault-shift/socket/'+code,{headers:{Origin:origin}}),c={ws,error:null,state:null,key:null,left:null};clients.push(c);ws.on('message',raw=>{const m=JSON.parse(raw);if(m.type==='state')c.state=m;if(m.type==='error')c.error=m.message;if(m.type==='resume-key')c.key=m;if(m.type==='left')c.left=m;});await new Promise((r,j)=>{ws.once('open',r);ws.once('error',j);});return c;};
+ const send=async(c,msg)=>{await delay(110);c.error=null;c.ws.send(JSON.stringify(msg));};
+ try{
+  let live=false;for(let i=0;i<80;i++){try{if((await fetch(origin+'/vault-shift/play')).ok){live=true;break;}}catch{}await delay(100);}assert.ok(live);
+  const host=await connect(),guest=await connect(),extra=await connect();
+  await send(host,{type:'create',name:'Host',race:'Elf',role:'warrior',sex:'Other',color:'#006400',mode:'cooperative',max:3,solo:false,lobbyReady:true});
+  await wait(()=>host.state&&host.key,'host created');await send(guest,{type:'join',code,name:'Guest',race:'Human',role:'warrior',lobbyReady:false});await wait(()=>guest.state&&guest.key,'guest joined');
+  await send(extra,{type:'join',code,name:'Extra',race:'Halfling',role:'rogue',lobbyReady:false});await wait(()=>host.state.room.roster.length===3&&extra.state,'third seat');
+  assert.equal(host.state.room.roster.find(p=>p.id===guest.state.you).ready,false);
+  await send(host,{type:'start'});await wait(()=>host.error,'premature start rejection');assert.match(host.error,/ready/i);assert.equal(host.state.room.started,false);
+  await send(guest,{type:'lobby-remove',target:extra.state.you});await wait(()=>guest.error,'nonhost removal rejection');assert.match(guest.error,/host/i);assert.equal(host.state.room.roster.length,3);
+  await send(host,{type:'lobby-remove',target:extra.state.you});await wait(()=>host.state.room.roster.length===2&&extra.left,'host remove');assert.match(extra.left.reason,/removed/);
+  await send(guest,{type:'lobby-ready',ready:true});await wait(()=>host.state.room.roster.find(p=>p.id===guest.state.you).ready===true,'ready broadcast');
+  await send(guest,{type:'lobby-ready',ready:false});await wait(()=>host.state.room.roster.find(p=>p.id===guest.state.you).ready===false,'unready broadcast');
+  await send(guest,{type:'lobby-ready',ready:true});await wait(()=>host.state.room.roster.find(p=>p.id===guest.state.you).ready===true,'ready again');
+  await send(host,{type:'start',fillBots:true});await wait(()=>host.state.game&&guest.state.game,'start');assert.equal(host.state.game.players.length,3);
+  const before=host.state.game.players.find(p=>p.id===host.state.you);const token=host.key.token;
+  await send(host,{type:'save-campaign',revision:host.state.game.revision});await wait(()=>host.state.room.paused,'paused');
+  host.ws.close();await delay(200);
+  const denied=await connect();await send(denied,{type:'resume',code,token:'0'.repeat(64),cosmetic:{sex:'Female',appearance:{glasses:true}}});await wait(()=>denied.error,'invalid resume rejected');
+  const kicked=await connect();await send(kicked,{type:'resume',code,token:extra.key.token});await wait(()=>kicked.error,'removed seat key rejected');
+  const renewed=await connect();await send(renewed,{type:'resume',code,token,cosmetic:{sex:'Female',appearance:{glasses:true,hairStyle:'long'}}});await wait(()=>renewed.state?.game,'resume cosmetic');
+  const after=renewed.state.game.players.find(p=>p.id===renewed.state.you);
+  for(const k of ['id','race','role','color','name','hp','pos','level'])assert.equal(after[k],before[k],k);
+  assert.equal(after.appearance.glasses,true);assert.equal(after.appearance.hairStyle,'long');assert.equal(after.sex,'Female');assert.equal(renewed.state.room.paused,true);
+  assert.equal(renewed.state.game.committedActions,host.state.game.committedActions);
+ }finally{for(const c of clients)c.ws.close();server.kill();await new Promise(r=>server.once('exit',r));const resolved=path.resolve(dir),prefix=path.join(path.resolve(tmpdir()),'vault-wizard-test-');if(resolved.startsWith(prefix))await rm(resolved,{recursive:true,force:true});}
+});

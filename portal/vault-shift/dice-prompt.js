@@ -1,3 +1,4 @@
+import {openModal} from './modal-stack.js';
 // Never generate a client result. Present the exact server requirement,
 // submit once on click, then display the authoritative state.
 export const annotatedAction=(legal,action)=>legal.find(a=>['kind','to','dir','target','give','want'].every(k=>a[k]===action[k]));
@@ -33,7 +34,7 @@ function graphic(type,value){
 }
 export function diceResult(game,id){
  const p=game?.players.find(x=>x.id===id);
- return p?{roll:p.lastRoll,sneak:p.lastSneak,activity:game.activity,fishing:game.riverFishing,lastMove:game.lastMove}:{};
+ return p?{roll:p.lastRoll,sneak:p.lastSneak,activity:game.activity,fishing:game.riverFishing,lastMove:game.lastMove,battleReport:game.battleReport}:{};
 }
 export function resultFor(requirement,result,kind=''){
  const type=typeOf(requirement);
@@ -47,12 +48,12 @@ export function resultFor(requirement,result,kind=''){
  return {faces:[],text:(kind.startsWith('fish-')?result.fishing?.message:kind.startsWith('activity-')?result.activity?.message:null)||result.lastMove||'Action resolved by the game server.'};
 }
 export class DicePrompt{
- constructor(onCancel){
-  this.onCancel=onCancel;this.dialog=node('dialog');this.dialog.id='contextual-dice';this.dialog.setAttribute('aria-labelledby','contextual-dice-title');document.body.append(this.dialog);
+ constructor(onCancel,renderBattle=null,stopBattle=()=>{}){
+  this.onCancel=onCancel;this.renderBattle=renderBattle;this.stopBattle=stopBattle;this.dialog=node('dialog');this.dialog.id='contextual-dice';this.dialog.setAttribute('aria-labelledby','contextual-dice-title');document.body.append(this.dialog);
   this.dialog.addEventListener('cancel',event=>{event.preventDefault();if(this.phase!=='waiting')this.dismiss();});
  }
  get open(){return this.dialog.open;}
- request(context,requirement,description,kind,submit){
+ request(context,requirement,description,kind,submit,previewBattle=null){
   if(this.open)return;
   this.context=context;this.requirement=requirement;this.kind=kind;this.phase='choice';this.dialog.replaceChildren();
   const color=/^#[0-9a-f]{6}$/i.test(context.color||'')?context.color:'#f5ca76';
@@ -69,7 +70,8 @@ export class DicePrompt{
    if(!submit()){this.error('The turn changed or connection is unavailable. No action was submitted.');this.onCancel();}
    else if(this.phase==='waiting')this.timer=setTimeout(()=>this.error('No result received yet. Close this prompt; reconnect if the game controls remain disabled.'),15000);
   };
-  this.dialog.append(title,tip,roll,cancel);this.dialog.showModal();roll.focus();
+  const preview=previewBattle?.();
+  this.dialog.append(title,tip);if(preview)this.dialog.append(preview);this.dialog.append(roll,cancel);openModal(this.dialog);roll.focus();
  }
  samePlayer(context){return context.room===this.context?.room&&context.player===this.context?.player;}
  state(context,result){
@@ -83,7 +85,9 @@ export class DicePrompt{
    const title=node('h2','Result');title.id='contextual-dice-title';
    const tray=node('div');tray.className='dice-result-faces';for(const face of faces){const item=node('div');item.append(graphic(face.type,face.value),node('strong',face.type.toUpperCase()+': '+face.value));tray.append(item);}
    const done=node('button','Done');done.type='button';done.onclick=()=>this.dismiss();
-   this.dialog.replaceChildren(title,tray,node('p',text),done);done.focus();
+   const battle=result.battleReport?.strikes?.some(e=>e.source.id===context.player||e.target.id===context.player)&&this.renderBattle?.(result.battleReport,()=>this.dismiss());
+   if(battle){title.textContent='Battle result';this.dialog.replaceChildren(title,battle,done);}
+   else this.dialog.replaceChildren(title,tray,node('p',text),done);done.focus();
   }
  }
  error(message){
@@ -91,8 +95,8 @@ export class DicePrompt{
   clearTimeout(this.timer);this.phase='result';
   const title=node('h2','Action not resolved');title.id='contextual-dice-title';
   const done=node('button','Close');done.type='button';done.onclick=()=>this.dismiss();
-  this.dialog.replaceChildren(title,node('p',message),done);done.focus();
+  this.stopBattle();this.dialog.replaceChildren(title,node('p',message),done);done.focus();
  }
  dismiss(){if(this.phase==='waiting')return;this.reset();this.onCancel();}
- reset(){clearTimeout(this.timer);if(this.open)this.dialog.close();this.phase=null;this.context=null;}
+ reset(){this.stopBattle();clearTimeout(this.timer);if(this.open)this.dialog.close();this.phase=null;this.context=null;}
 }

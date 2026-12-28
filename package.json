@@ -11,7 +11,7 @@
     "start": "node local.mjs",
     "test": "npm run test:engine && npm run test:socket",
     "test:engine": "npm --prefix vault-engine test",
-    "test:socket": "node socket-matrix.mjs && node socket-custom.mjs && node combined-transactions-socket.mjs && node campaign-socket.mjs"
+    "test:socket": "node socket-matrix.mjs && node socket-custom.mjs && node combined-transactions-socket.mjs && node campaign-socket.mjs && node --test wizard-lobby-socket.test.mjs modal-stack.test.mjs"
   },
   "dependencies": {
     "ws": "8.23.0"

@@ -1,3 +1,4 @@
+import {openModal} from './modal-stack.js';
 // Opening an activity presents mode when available; joining an invited party uses its mode.
 function wire(dialog,party,send){
  if(!party||!send)return false;dialog.questPartyKey=party.key;dialog.questPartySend=send;
@@ -15,11 +16,11 @@ export function questPartyControls(dialog,party,send){
  return panel;
 }
 export function showQuestInvitation(message,accept){
- const panel=document.createElement('aside');panel.setAttribute('role','dialog');panel.setAttribute('aria-label','Side quest invitation');panel.className='quest-invitation';
+ const panel=document.createElement('dialog');panel.setAttribute('role','dialog');panel.setAttribute('aria-label','Side quest invitation');panel.className='quest-invitation';
  // Use the same upper-board location as other decisions.
  const p=document.createElement('p');p.textContent=message.name+' entered '+message.title+' ('+message.mode+'). Would you like to join?';panel.append(p);
- const join=document.createElement('button');join.type='button';join.textContent='Accept';join.dataset.decision='accept';join.disabled=!message.eligible;join.onclick=()=>{panel.remove();accept();};
- const decline=document.createElement('button');decline.type='button';decline.textContent='Deny';decline.dataset.decision='deny';decline.onclick=()=>panel.remove();panel.append(join,decline);
+ const join=document.createElement('button');join.type='button';join.textContent='Accept';join.dataset.decision='accept';join.disabled=!message.eligible;join.onclick=()=>{panel.close();accept();};
+ const decline=document.createElement('button');decline.type='button';decline.textContent='Deny';decline.dataset.decision='deny';decline.onclick=()=>panel.close();panel.append(join,decline);
  if(!message.eligible){const hint=document.createElement('small');hint.textContent='Resolve your current encounter before joining.';panel.append(document.createElement('br'),hint);}
- document.querySelector('.quest-invitation')?.remove();(document.querySelector('.view')||document.body).append(panel);
+ const old=document.querySelector('.quest-invitation');if(old){old.close();old.remove();}panel.addEventListener('close',()=>panel.remove(),{once:true});document.body.append(panel);openModal(panel);
 }

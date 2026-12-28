@@ -453,3 +453,35 @@ body.in-game #mobile-game-menu[hidden]{display:none!important}
 #contextual-dice .dice-graphic{width:min(112px,27vw);height:auto;max-height:22dvh;filter:drop-shadow(3px 5px 2px #0008)}
 #contextual-dice .dice-result-faces{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
 #contextual-dice .dice-result-faces>div{display:grid;justify-items:center;font-size:14px}
+
+/* Head-on replay of actual server dice and dynamically reconstructed combatants. */
+#battle-report-dialog,#contextual-dice:has(.battle-scene){
+ width:min(720px,95vw);max-height:88dvh;height:fit-content;box-sizing:border-box;inset:0;overflow:auto;padding:14px;color:#fff1ce;background:#1d2939;
+ border:2px solid #d5ab69;border-radius:13px;text-align:center;box-shadow:0 8px 24px #000a;margin:auto;
+}
+#battle-report-dialog::backdrop{background:#050a12a0}
+#battle-report-dialog h2{margin:0 0 .6rem;font:700 22px Georgia,serif}
+.battle-camera-stage{background:radial-gradient(ellipse at 50% 55%,#33465a,#121d2a 72%);border:1px solid #7d674a;border-radius:10px;overflow:hidden;min-height:110px}
+.battle-camera-stage canvas{display:block;width:100%;height:auto;aspect-ratio:560/250;max-height:31dvh;object-fit:contain}
+.battle-scene button,#battle-report-dialog>button{min-height:44px;margin:5px}
+.battle-strikes{display:grid;gap:8px;text-align:left;list-style:none;padding:0;margin:.7rem 0}
+.battle-strike{display:grid;gap:4px;padding:8px;border:1px solid #4c6178;border-radius:8px;background:#25374a}
+.battle-strike.active{border-color:#f8d185;box-shadow:0 0 10px #bb83443a}
+.battle-damage{font-weight:700;color:#ffd086}.battle-health{display:grid;gap:3px}
+.battle-health meter{width:100%;height:18px}.battle-followups{display:flex;flex-wrap:wrap;justify-content:center;gap:4px}
+.battle-followups>small{flex:1 0 100%}
+@media(max-width:460px){#battle-report-dialog,#contextual-dice:has(.battle-scene){padding:9px;max-height:89dvh}.battle-strike{font-size:13px}.battle-camera-stage{min-height:90px}}
+
+/* Focused setup wizard: one visible choice group, no permanent progress grid. */
+.character-wizard [hidden],#waiting [hidden]{display:none!important}
+.wizard-progress-line{color:#e9b96e;font-size:.8rem;font-weight:700;margin:.3rem 0 .7rem}
+.wizard-choices{display:grid;gap:.55rem;margin:.65rem 0}
+.wizard-choices button{width:100%;min-height:44px}
+.waiting-player{display:grid;grid-template-columns:14px minmax(0,1fr) auto auto;align-items:center;gap:.6rem;padding:.7rem .4rem;border-bottom:1px solid #66513e}
+.ready-dot{width:10px;height:10px;border-radius:50%;background:#8e8e8e;display:inline-block}
+.ready-dot.ready{background:#78df91;box-shadow:0 0 8px #78df9160}
+.waiting-player small{font-size:.76rem;color:#c7b9a7}
+.waiting-player button{padding:.4rem .55rem}
+@media(max-width:500px){.waiting-player{gap:.35rem}.wizard-actions button{min-height:44px}}
+
+#contextual-dice:has(.battle-scene)>button:last-child,#battle-report-dialog>button:last-child{position:sticky;bottom:0;background:#25374a;z-index:1}

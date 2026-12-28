@@ -1,0 +1,15 @@
+/* Only the current viewer's explored hexes appear in the dismissible map. */
+#private-map-dialog{width:min(92vw,560px);max-height:88dvh;color:#f4e6c6;background:#18283b;border:1px solid #cba866;border-radius:12px;padding:14px;overflow:auto}
+#private-map-dialog::backdrop{background:#050b16a0}
+#private-map-dialog header{display:flex;align-items:center;justify-content:space-between;background:transparent;padding:0;border:0;gap:10px}
+#private-map-dialog h2{font:700 22px Georgia,serif;color:#efcc83;margin:0}
+#private-map-dialog label{display:grid;gap:4px;margin:8px 0}
+#private-map-dialog button{min-height:44px}
+.private-map-picture{display:grid;place-items:center;padding:8px;border:1px solid #475d73;border-radius:8px;background:#0d1b29;min-height:140px}
+.private-map-picture svg{width:100%;max-height:44dvh;min-height:100px}
+.map-cell{fill:#36594e;stroke:#b9c9ab;stroke-width:1.5}
+.map-cell.shared{fill:#314b66;stroke:#9fbce0;stroke-dasharray:3 2}
+.map-cell.current{stroke:#f6cc69;stroke-width:3}
+.map-trail{stroke:#d7c59a;stroke-width:4;stroke-linecap:round;pointer-events:none}
+.map-you{fill:#ffce64;stroke:#1c2729;stroke-width:1.5}
+#private-map-dialog .map-key,#private-map-dialog p{font-size:12px;color:#dcccb0;line-height:1.4}

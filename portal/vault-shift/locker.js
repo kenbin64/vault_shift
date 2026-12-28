@@ -1,3 +1,4 @@
+import {openModal} from './modal-stack.js';
 import {characterPortrait} from './wooden-adventurer.js';
 const $=id=>document.getElementById(id);
 const labels={'mana-crystal':'Mana crystals','scry-relic':'Scry relics','fishing-rod':'Fishing rods','fishing-bait':'Fishing bait','turn-token':'Turn tokens',sigil:'Rune/sigil tokens',ale:'Ale',gem:'Forest gems',relic:'Gold',weapon:'Weapons',spell:'Magic',armor:'Armor',helmet:'Helmets',shield:'Shields',food:'Food',mushroom:'Mushrooms',torch:'Torches',flint:'Flint',flask:'Flasks',key:'Jail keys',bag:'Bags'};
@@ -7,7 +8,7 @@ export function counts(p){return {'mana-crystal':n(p,'manaCrystals'),'scry-relic
 export function gains(before,after){const a=counts(before),b=counts(after);return Object.keys(b).filter(k=>b[k]>a[k]).map(k=>[k,b[k]-a[k]]);}
 function el(tag,cls,txt){const x=document.createElement(tag);x.className=cls||'';if(txt)x.textContent=txt;return x;}
 function icon(k,images){const img=el('img','item-icon');img.alt=labels[k]||k;if(images[k]||['mana-crystal','scry-relic','helmet'].includes(k))img.src=images[k]||images[k==='mana-crystal'?'gem':k==='helmet'?'armor':'spell'];return img;}
-function show(title){$('item-dialog-title').textContent=title;const d=$('item-dialog');if(!d.open)d.showModal();}
+function show(title){$('item-dialog-title').textContent=title;const d=$('item-dialog');if(!d.open)openModal(d);}
 function tile(k,count,images){const x=el('div','item-tile');x.title=tip[k];x.append(icon(k,images),el('strong','',String(count)),el('small','',labels[k]));return x;}
 export function setupLocker(){for(const id of ['close-locker','back-game'])$(id).onclick=()=>$('item-dialog').close();}
 export function locker(p,images,game,me){

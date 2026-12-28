@@ -371,8 +371,8 @@ export class DungeonView{
     if(row.race==='Dwarf'){root.scale.set(1.17,.82,1.17);root.traverse(o=>{if(o.isMesh&&/sword|blade|hilt/i.test(o.name))o.visible=false;});const axe=new THREE.Group(),haft=new THREE.Mesh(new THREE.CylinderGeometry(.045,.045,.82,8),material('#775032')),head=new THREE.Mesh(new THREE.BoxGeometry(.35,.26,.10),material('#b7c9d5',.7));head.position.set(.10,.32,0);axe.add(haft,head);axe.position.set(.38,.65,.06);axe.rotation.z=-.28;root.add(axe);}
     if(row.race==='Halfling')root.scale.setScalar(.70);if(row.race==='Elf')root.scale.set(.93,1.09,.93);
   }
-  actor(row,monster=false){
-    const asset=monster?(row.appearance==='dragon'?'dragon':row.id==='boss'?'king':row.type):row.role,group=new THREE.Group();
+  actorModel(row,monster=false){
+    const asset=monster?(row.appearance==='dragon'?'dragon':row.id==='boss'?'king':row.type):row.role;
     const species=row.species,individual=monster&&['orc','gnome','imp','fairy','thief','goblin'].includes(species)&&row.id!=='boss';
     let root;
     if(!monster)root=woodenFigure(row,{detail:'medium'});
@@ -388,7 +388,18 @@ export class DungeonView{
       const red=m=>{const mat=m.clone();mat.color?.set('#b51f26');mat.emissive?.set('#340509');return mat};
       o.material=Array.isArray(o.material)?o.material.map(red):red(o.material);
     });
-    const factor=monster?(row.appearance==='dragon'?.97:row.type==='boss'?1.22:.91):1.10;root.scale.multiplyScalar(factor*(row.species==='gnome'?.72:row.species==='imp'||row.species==='fairy'?.62:row.species==='orc'?1.18:1));group.add(root);
+    const factor=monster?(row.appearance==='dragon'?.97:row.type==='boss'?1.22:.91):1.10;root.scale.multiplyScalar(factor*(row.species==='gnome'?.72:row.species==='imp'||row.species==='fairy'?.62:row.species==='orc'?1.18:1));return root;
+  }
+  // The battle camera reconstructs the exact authoritative cosmetic and equipped look.
+  // It uses the same model factory as the live board, without touching the board scene.
+  battleFigure(row){
+    if(row.player)return this.actorModel(row,false);
+    if(row.npcType==='guard')return woodenNpc(row,'warrior');
+    if(row.npcType==='prisoner')return woodenNpc({...row,visualKind:row.visualKind||'prisoner'},'civilian');
+    return this.actorModel(row,true);
+  }
+  actor(row,monster=false){
+    const group=new THREE.Group(),root=this.actorModel(row,monster);group.add(root);
     const color=monster?'#f07675':row.color;
     const ring=new THREE.Mesh(new THREE.RingGeometry(.36,.44,32),new THREE.MeshBasicMaterial({color,side:THREE.DoubleSide}));
     ring.rotation.x=-Math.PI/2;ring.position.y=.015;group.add(ring);if(!monster){const tag=labelSprite(row.name||'Adventurer',color,true);tag.position.y=2.25;tag.scale.set(1.75,.47,1);tag.name='player-banner';group.add(tag);}
