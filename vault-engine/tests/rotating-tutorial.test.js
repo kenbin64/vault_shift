@@ -36,7 +36,7 @@ test('each starting adventurer earns a private basic kit and two coins; shared s
  for(let i=0;i<4;i++){
   s.turn=i;s.ap=1;act(s,i,'forage-bag');act(s,i,'collect');const p=s.players[i];
   assert.ok(p.bags.length);assert.ok(p.gold>=2);assert.ok(p.food>=2);assert.ok(p.flasks.some(f=>f.contents==='healing-potion'));
-  assert.ok(['mage','healer'].includes(p.role)?p.spell===1:p.weapon===1);
+  if(!['mage','healer'].includes(p.role)){assert.equal(p.weapon,0);assert.deepEqual(p.spareWeapons,[1]);act(s,i,'equip-spare-weapon');assert.equal(s.ap,0);}assert.ok(['mage','healer'].includes(p.role)?p.spell===1:p.weapon===1);
   assert.ok(!viewFor(s,p.id).boards[FOREST_LEVEL][o.forage].starterBagAvailable);
   go(s,i,o.merchant);
  }

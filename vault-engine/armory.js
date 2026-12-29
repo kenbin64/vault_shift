@@ -8,7 +8,7 @@ export function armorActions(s,p){
  const credit=rank=>Math.floor(prices[rank]/2)
  if(p.armor)actions.push({kind:'sell-armor',give:'equipped-armor',price:credit(p.armor),label:armorNames[p.armor]})
  if(p.spareArmor.length)actions.push({kind:'sell-armor',give:'armor',price:credit(p.spareArmor[0]),label:armorNames[p.spareArmor[0]]})
- for(let rank=p.armor+1;rank<=Math.min(unlocked,p.race==='Halfling'?1:4);rank++){
+ for(let rank=Math.max(p.armor,...p.spareArmor)+1;rank<=Math.min(unlocked,p.race==='Halfling'?1:4);rank++){
   const price=prices[rank],item={kind:'armor',rank},label=armorNames[rank]
   if(p.gold>=price&&canReceive(p,item))actions.push({kind:'buy-armor',to:rank,price,label})
   if(p.armor){

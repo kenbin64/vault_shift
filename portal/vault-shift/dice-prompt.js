@@ -5,7 +5,7 @@ export const annotatedAction=(legal,action)=>legal.find(a=>['kind','to','dir','t
 const typeOf=req=>req.startsWith('d20')?'d20':req==='d6'?'d6':req==='coin toss'?'coin':'chance';
 const node=(tag,text)=>{const n=document.createElement(tag);if(text)n.textContent=text;return n;};
 const svg=(tag,attrs={})=>{const n=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,v);return n;};
-function graphic(type,value){
+export function graphic(type,value){
  const image=svg('svg',{viewBox:'0 0 120 110','aria-hidden':'true',class:'dice-graphic'});
  const fill='var(--dice-color)',ink='var(--dice-ink)';
  const shape=points=>image.append(svg('polygon',{points,fill,stroke:ink,'stroke-width':'1.6','stroke-linejoin':'round'}));

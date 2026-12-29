@@ -5,7 +5,7 @@ import {finishStartup,failStartup} from './startup-splash.js';
 import {DialoguePager} from './dialogue-pager.js';
 import {ReactionHud} from './reaction-ui.js';
 import {renderTurnWatch} from './turn-watch-ui.js';
-import {DicePrompt, annotatedAction, diceResult} from './dice-prompt.js';
+import {DicePrompt, annotatedAction, diceResult, graphic as lootDiceGraphic} from './dice-prompt.js';
 import {BattleScene} from './battle-scene.js';
 import {setupCampaignControls,renderCampaign,receiveResumeKey} from './campaign-ui.js';
 import {showQuestInvitation} from './quest-party-ui.js';
@@ -123,7 +123,7 @@ function connect(initial){
       const previousTurnId=game?.players?.[game.turn]?.id;
       const previousAllies=game?.alliedIds||[];
       const previousPlayers=game?.players||[];
-      const changed=game?.revision!==m.game?.revision||room?.code!==m.room?.code;if(changed)turnTokenArmed=false;room=m.room;game=m.game;if(game)game.clockOffset=(m.serverTime||Date.now())-Date.now();you=m.you;legal=m.legal||[];matchEvents=m.events||[];activeSpeech=m.speech||null;tradePrompt=m.tradePrompt||null;guardQuote=m.guardQuote||null;
+      const changed=game?.revision!==m.game?.revision||room?.code!==m.room?.code;if(changed)turnTokenArmed=false;room=m.room;game=m.game;if(game)game.clockOffset=(m.serverTime||Date.now())-Date.now();you=m.you;legal=m.legal||[];matchEvents=m.events||[];activeSpeech=m.speech||null;tradePrompt=m.tradePrompt||null;lootClaimPrompt=m.lootClaimPrompt||null;guardQuote=m.guardQuote||null;
       // Co-located players are already in the viewer's hex. Reconstruct only this known
       // local position for drawing/trading without exposing remote inactive coordinates.
       if(game){
@@ -137,7 +137,7 @@ function connect(initial){
       battleScene.update(game?.battleReport,room?.code);
       if(game)syncPlayerFocus(previousTurnId,previousPlayers);
       else{focusPlayerId=null;characterViewActive=false;focusCameraPending=false;}
-      render();if((awaitingQuestInvite||game?.remoteQuest&&!previousRemoteQuest)&&game){const type=game.remoteQuest||(game.activity?.party?.joined?'activity':game.riverFishing?.party?.joined?'fish':game.sideChallenge?.party?.joined?'puzzle':null);if(type){awaitingQuestInvite=false;const button=$(type==='fish'?'river-fishing-open':type==='puzzle'?'side-challenge-open':'activity-open');if(button&&!button.hidden)button.click();}}for(const answer of m.consultations||[])reactionHud.receiveConsultation(answer,game);view.showSpeech(m.speech??null);effects.updates(m.sounds,room?.code,!!m.acquired?.length);flashReward(m.sounds,room?.code);acquisitions.update(m.acquired,room?.code,m.speech);
+      render();view.receiveVisualCues(m.visualCues,room?.code,game?.revision,you);if((awaitingQuestInvite||game?.remoteQuest&&!previousRemoteQuest)&&game){const type=game.remoteQuest||(game.activity?.party?.joined?'activity':game.riverFishing?.party?.joined?'fish':game.sideChallenge?.party?.joined?'puzzle':null);if(type){awaitingQuestInvite=false;const button=$(type==='fish'?'river-fishing-open':type==='puzzle'?'side-challenge-open':'activity-open');if(button&&!button.hidden)button.click();}}for(const answer of m.consultations||[])reactionHud.receiveConsultation(answer,game);view.showSpeech(m.speech??null);effects.updates(m.sounds,room?.code,!!m.acquired?.length);flashReward(m.sounds,room?.code);acquisitions.update(m.acquired,room?.code,m.speech);
       if(!game||room?.code!==followup?.code)followup=null;
       if(followup&&!activeSpeech&&game.players[game.turn]?.id===you){
         const {speaker}=followup;followup=null;
@@ -151,10 +151,10 @@ function connect(initial){
         else if(left.length){notice.hidden=false;notice.classList.add('separated');notice.textContent='Alliance ended with '+left.map(id=>previousPlayers.find(p=>p.id===id)?.name||'adventurer').join(', ')+'. '+(currentAllies.length?'Only your and remaining allies’ explored rooms are visible.':'Only rooms you personally explored are visible.');}
         else if(!previous)notice.hidden=true;
       }else $('alliance-notice').hidden=true;
-    }else if(m.type==='error'){dicePrompt.error(m.message);awaitingQuestInvite=false;pending=false;$('dialogue-done').disabled=false;status(m.message,true);$('lobby-status').textContent=m.message;$('waiting-status').textContent=m.message;renderActions();renderGuardChoices();campaignView();}
-    else if(m.type==='left'){resetCharacterWizard();battleScene.reset();dicePrompt.reset();newCharacterPending=null;closeContext();view.showSpeech(null);acquisitions.update([],null,false);matchEvents=[];activeSpeech=null;guardQuote=null;closedGuardQuote=null;effects.updates([],null,false);room=null;game=null;legal=[];you=null;pending=false;$('alliance-notice').hidden=true;render();if(m.reason)$('lobby-status').textContent=m.reason;}
+    }else if(m.type==='error'){dicePrompt.error(m.message);awaitingQuestInvite=false;pending=false;$('dialogue-done').disabled=false;status(m.message,true);$('lobby-status').textContent=m.message;$('waiting-status').textContent=m.message;renderActions();renderGuardChoices();renderProposals();campaignView();}
+    else if(m.type==='left'){view.clearVisualCues();resetCharacterWizard();battleScene.reset();dicePrompt.reset();newCharacterPending=null;closeContext();view.showSpeech(null);acquisitions.update([],null,false);matchEvents=[];activeSpeech=null;guardQuote=null;closedGuardQuote=null;effects.updates([],null,false);room=null;game=null;legal=[];you=null;pending=false;lootClaimPrompt=null;$('alliance-notice').hidden=true;render();if(m.reason)$('lobby-status').textContent=m.reason;}
   };
-  socket.onclose=()=>{if(socket!==next)return;connected=false;battleScene.reset();dicePrompt.reset();pending=false;$('network').textContent='DISCONNECTED';status('Disconnected. Open Campaign or return to a saved campaign to reconnect.',true);campaignView();};
+  socket.onclose=()=>{if(socket!==next)return;view.clearVisualCues();connected=false;battleScene.reset();dicePrompt.reset();pending=false;$('network').textContent='DISCONNECTED';status('Disconnected. Open Campaign or return to a saved campaign to reconnect.',true);campaignView();};
   socket.onerror=()=>{if(socket===next){$('lobby-status').textContent='Could not connect to the room. Try again.';status('Could not connect to game host.',true);}};
 }
 function rosterCards(players){
@@ -209,10 +209,10 @@ function renderGuardChoices(){
    const a=legal.find(x=>x.kind==='guard-withdraw'&&x.target===quote.target),stop=check(quote.phase==='bribe'?'Deny':'Walk away');
    stop.disabled=!!activeSpeech||pending||!a;stop.onclick=()=>a&&act(a);
  }
- if(quote.phase==='fight')for(const a of legal.filter(a=>['combat-recover','guard-cast-relic'].includes(a.kind)&&a.target===quote.target)){const b=check(describe(a));b.disabled=pending||!!activeSpeech;b.onclick=()=>act(a);}
+ if(quote.phase==='fight')for(const a of legal.filter(a=>(['combat-recover','guard-cast-relic'].includes(a.kind)&&a.target===quote.target)||a.kind.startsWith('equip-'))){const b=check(describe(a));b.disabled=pending||!!activeSpeech;b.onclick=()=>act(a);}
  if(quote.phase==='fight') panel.append(el('small','You chose to fight. Keep fighting or surrender before defeat.'));
  if(quote.phase==='bribe'&&!p.arrestGuard) panel.append(el('small','You made an offer. Fighting this guard is no longer an option.'));
- if(p.arrestGuard===quote.target)panel.append(el('small','The guard ordered your arrest. You cannot fight or walk away.'));
+ if(p.arrestGuard===quote.target)panel.append(el('small','The guard ordered your arrest. Escape through an available exit or submit.'));
  if(activeSpeech)panel.append(el('small','Speaking took this turn. Dismiss to decide on your next turn.'));
  else if(bribePrompt&&!p.gold)panel.append(el('small','You have no relics to offer.'));
 }
@@ -383,6 +383,7 @@ function compactMarketChoices(root,actions,subject){
    text.append(select);row.append(text);const send=button(label,kind,()=>{const a=market.find(x=>x.kind===kind&&String(x.give)===select.value);if(a)invoke(a);},!market.some(x=>x.kind===kind));row.append(send);box.append(row);
  }
  if(quote){
+   box.append(button('Inventory','market-inspect',()=>ownLocker({returnLabel:'Back to offer'})));
    box.append(el('p',(quote.side==='buy'?'Buying ':'Selling ')+quote.label+' for '+quote.price+' '+(quote.currency||shop.currency).replace('relics','gold')+(quote.status?' · '+quote.status:'')));
    const counter=market.filter(a=>a.kind==='market-counter');choose('Counteroffer price',counter.map(a=>({value:String(a.give),label:String(a.give)+' '+(quote.currency||shop.currency).replace('relics','gold')})),'Counter','market-counter');
    const commit=market.find(a=>a.kind==='market-commit'),cancel=market.find(a=>a.kind==='market-cancel');if(commit)box.append(button('Accept agreed price','market-commit',()=>invoke(commit)));if(cancel)box.append(button('Decline','market-cancel',()=>invoke(cancel)));
@@ -401,8 +402,8 @@ function openContext(target,anchor,trigger){
   const roomOptions=target.item&&!target.owned&&local?(game.lootChoices||[]).filter(x=>
     target.item==='chest'||target.item==='bag'&&(x.kind==='bag'||x.key.startsWith('stash-'))||x.kind===target.item):[];
   const ownedSelection=a=>target.item==='bag'?['drop-small-bag','drop-large-bag'].includes(a.kind):a.kind==='drop-'+target.item||a.kind==='drop-equipped-'+target.item;
-  const ownUse={ale:['drink-ale'],food:['eat'],'stored-fish':['eat-stored-fish'],flask:['drink'],mushroom:['eat-mushroom'],torch:['light-torch'],weapon:['equip-spare-weapon'],shield:['equip-spare-shield']};
-  const ownedAction=a=>ownedSelection(a)||ownUse[target.item]?.includes(a.kind)||a.kind==='identify-supply'&&a.give===target.item;
+  const ownUse={ale:['drink-ale'],food:['eat'],'stored-fish':['eat-stored-fish'],flask:['drink','fairy-invisibility'],'pixie-dust':['pixie-flight'],mushroom:['eat-mushroom'],torch:['light-torch'],weapon:['equip-spare-weapon','equip-carried-weapon','equip-quest-blade','equip-quest-lance'],armor:['equip-spare-armor','equip-fire-mail'],helmet:['equip-spare-helmet'],shield:['equip-spare-shield','equip-quest-shield'],'quest-blade':['equip-quest-blade'],'quest-lance':['equip-quest-lance'],'fire-mail':['equip-fire-mail'],'quest-shield':['equip-quest-shield']};
+  const ownedAction=a=>ownedSelection(a)||ownUse[target.item]?.includes(a.kind)||a.kind==='identify-supply'&&a.give===target.item||target.item==='flask'&&a.kind==='combat-recover'&&a.give==='potion';
   const inventoryDrop=target.owned&&level===player.level&&!pending?legal.filter(ownedAction):[];
   const actions=target.owned?inventoryDrop:contextActions(legal,target,{position:player.pos,board:game.boards[level],currentFloor:level===player.level,pending})
     .filter(a=>!['guard-bribe','guard-offer','guard-withdraw'].includes(a.kind)&&(a.kind==='collect'?target.item==='chest':a.kind!=='collect-bag'||(target.item==='bag'&&!roomOptions.length)));
@@ -472,6 +473,7 @@ function openContext(target,anchor,trigger){
   menu.style.removeProperty('left');menu.style.removeProperty('top');
   (menu.querySelector('.scene-context-choice:not([disabled])')||dismiss).focus({preventScroll:true});
 }
+function ownLocker(options={}){const player=game?.players.find(p=>p.id===you);if(player)locker(player,view.portraits(),game,you,options);}
 function pick(target,anchor,trigger){
   if(Number.isInteger(target?.wall))target={tile:target.wall};
   if(target?.item==='side-challenge'&&game?.sideChallenge&&game.players.find(p=>p.id===you)?.pos===target.cell){openSideChallenge();return;}
@@ -480,6 +482,7 @@ function pick(target,anchor,trigger){
   if(!game||!target){closeContext();return;}
   if(target.stairs){const a=legal.find(a=>a.kind===target.stairs);if(a)act(a);return;}
   const p=game.players.find(p=>p.id===you);
+  if(target.actor===you){closeContext();ownLocker();return;}
   if(Number.isInteger(target.tile)&&game.boards[level][target.tile]?.void){closeContext();return;}
   selected=target;interaction=target.actor||target.guard?{id:target.actor||target.guard,mode:target.mode||'person'}:target.item&&target.cell===p.pos&&level===p.level?{item:target.item,scope:'room'}:null;
   const mapFocus=resolveFocusPlayer(game,you,focusPlayerId),canAct=game.players[game.turn]?.id===you&&mapFocus?.id===you&&level===p.level;
@@ -535,6 +538,8 @@ function describeAction(a){
   case 'merchant-return':return 'Ask merchant to reopen return road';
     case 'retreat':return 'Retrace the incoming trail';
     case 'sneak-guard':return 'Sneak past guard via '+directionOf(a.to)+' (d20 awareness check)';
+    case 'pixie-flight':return 'Fly '+directionOf(a.to)+' (1 pixie dust)';
+    case 'fairy-invisibility':return 'Travel unseen '+directionOf(a.to)+' (1 fairy fountain flask)';
     case 'move':{const p=game.players.find(p=>p.id===you),step=p.followPath?.[0];return step?(step.level===p.level&&step.pos===a.to?'Follow ally '+directionOf(a.to):'Leave alliance and enter '+directionOf(a.to)):'Enter '+directionOf(a.to);}
     
     case 'rotate':return 'Shift clockwise '+directionOf(a.to)+(a.dir===1?' clockwise':' counterclockwise');
@@ -546,13 +551,19 @@ function describeAction(a){
     case 'stairs':return game.players.find(p=>p.id===you)?.level===game.forest?.level?'Enter the dungeon':'Enter portal to next area';
     case 'ascend':return 'Return to previous level';
     case 'equip-spare-weapon':return Number.isInteger(a.to)?'Equip rank '+(game?.players.find(p=>p.id===you)?.spareWeapons?.[a.to]||'?')+' weapon (1 turn)':'Equip spare weapon (1 turn)';
-    case 'equip-spare-shield':return 'Equip spare shield';
+    case 'equip-spare-shield':return 'Equip rank '+(game?.players.find(p=>p.id===you)?.spareShields?.[a.to??0]?.rank||'?')+' shield (1 turn)';
+    case 'equip-spare-armor':return 'Equip rank '+(game?.players.find(p=>p.id===you)?.spareArmor?.[a.to]||'?')+' armor (1 turn)';
+    case 'equip-carried-weapon':return 'Select carried weapon (1 turn)';
+    case 'equip-quest-blade':return 'Equip Longsword (1 turn)';
+    case 'equip-quest-lance':return 'Equip Dragon Lance (1 turn)';
+    case 'equip-fire-mail':return 'Equip fire armor (1 turn)';
+    case 'equip-quest-shield':return 'Equip quest shield (1 turn)';
     case 'rotate-rune':return 'Rotate rune '+(a.to+1)+' ('+['Sun','Moon','Flame','Water'][game.dragonPuzzle.dials[a.to]]+')';
     case 'claim-dragon-cache':return 'Claim dragon gate equipment';
     case 'take-torch':return 'Take wall torch';
     case 'light-torch':return 'Light torch with flint';
     case 'snuff-torch':return 'Extinguish carried torch';
-    case 'draw-water':return 'Fill a water flask';
+    case 'draw-water':return game?.boards[game.players.find(p=>p.id===you)?.level]?.[game.players.find(p=>p.id===you)?.pos]?.queenFountain?'Fill fairy fountain water flask':'Fill a water flask';
     case 'supply-fairy-water':return 'Offer a flask to the fairy';
     case 'eat-mushroom':return 'Eat unidentified mushroom';
     case 'eat-mushroom-here':return 'Eat mushroom in room';
@@ -566,6 +577,14 @@ function describeAction(a){
     case 'talk-prisoner':return 'Talk to prisoner';
     case 'talk-court-resident':return 'Speak with court resident';
     case 'enlist-noble':return 'Ask noble to support your claim';
+    case 'buy-knave-loyalty':return 'Buy knave loyalty (2 gold)';
+    case 'buy-prisoner-loyalty':return 'Buy freed prisoner loyalty (2 gold)';
+    case 'court-attack':return 'Fight court resident';
+    case 'court-spare':return 'Spare the defeated resident';
+    case 'court-finish':return 'Finish the fight';
+    case 'loyal-noble-information':return 'Ask your loyal noble for information';
+    case 'court-flee':return 'Flee '+directionOf(a.to)+' (risk arrest)';
+    case 'court-surrender':return 'Submit to castle arrest';
     case 'request-loyalty':case 'request-guard-loyalty':return 'Ask for loyalty instead of defeating';
     case 'mercy-release':return 'Let them leave to recover';
     case 'mercy-clue':return 'Ask this spared ally for a free clue';
@@ -580,7 +599,7 @@ function describeAction(a){
     case 'unlock-sigil':return 'Unlock '+a.give+' sigil chamber';
     case 'magic-gift':return 'Offer '+(a.give==='flask'?'identified water or elixir':a.give.startsWith('sigil:')?a.give.slice(6)+' sigil':a.give)+' as a goodie';
     case 'buy-information':return a.give?('Find '+a.give+' (1 relic)'):'Buy information (1 relic)';
-    case 'equip-spare-helmet':return 'Equip spare helmet';
+    case 'equip-spare-helmet':return 'Equip rank '+(game?.players.find(p=>p.id===you)?.spareHelmets?.[a.to??0]||'?')+' helmet (1 turn)';
     case 'unlock-keyed-passage':return 'Unlock special passage (1 key, 1 turn)';
     case 'search-cache':return 'Search for hidden treasure (1 turn)';
     case 'attempt-unmasked-ball':return 'Attempt unmasked entry (rack penalty)';
@@ -600,7 +619,7 @@ function describeAction(a){
     case 'submit-jail':return 'Submit to arrest (no combat)';
     case 'spare-guard':return 'Spare for a possible clue or token';
     case 'finish-guard':return 'Finish the defeated guard';
-    case 'barter-information':return 'Offer '+(a.give==='food'?'food':a.give==='mushroom'?'mushroom':'unidentified vial')+' for information';
+    case 'barter-information':return 'Offer '+String(a.give).replaceAll('-',' ')+' for information';
     case 'talk-queen':return 'Receive the Fairy Queen’s quest';
     case 'talk-creature':return 'Talk';
     case 'read-creature':return 'Read its reaction';
@@ -666,10 +685,10 @@ function diceContext(){
  const player=game?.players.find(p=>p.id===you);
  return {room:room?.code,revision:game?.revision,player:you,actionsTaken:player?.actionsTaken||0,color:player?.color};
 }
-function mayAct(){return !!game&&connected&&ready&&!room?.paused&&!pending&&!activeSpeech&&!tradePrompt;}
+function mayAct(){return !!game&&connected&&ready&&!room?.paused&&!pending&&!activeSpeech&&!tradePrompt&&!lootClaimPrompt;}
 function submitAction(a){
  if(!mayAct())return false;
- const use=turnTokenArmed&&!['end','submit-jail'].includes(a.kind);if(use)a={...a,useTurnToken:true};
+ const use=turnTokenArmed&&!['end','submit-jail','court-flee','court-surrender'].includes(a.kind);if(use)a={...a,useTurnToken:true};
  turnTokenArmed=false;closeContext();if(a.kind==='rotate')rotateMode=false;if(a.target)view.faceInteraction(you,a.target);
  pending=true;renderActions();renderInteractionDeck();renderGuardChoices();send({type:'action',revision:game.revision,action:a});return true;
 }
@@ -707,6 +726,39 @@ function renderHeldTrade(panel){
 function renderProposals(){
  const panel=$('incoming-proposals');panel.replaceChildren();panel.hidden=true;
  if(!game||game.phase!=='playing')return;
+ if(lootClaimPrompt){
+  panel.hidden=false;const row=el('div','','proposal-entry'),q=lootClaimPrompt;
+  row.append(el('strong',q.waiting?'Waiting for a nearby loot decision.':'Claim '+q.item));
+  if(!q.waiting&&q.phase==='roll'){
+   row.append(el('span',q.rollCount+' of '+q.rollTotal+' adventurers have rolled.'));
+   if(q.canRoll||q.ownRoll!==undefined){
+    const controls=el('div','','proposal-buttons');
+    const die=lootDiceGraphic('d20',q.ownRoll);
+    const color=game.players.find(p=>p.id===you)?.color||'#f5ca76';
+    die.style.setProperty('--dice-color',/^#[0-9a-f]{6}$/i.test(color)?color:'#f5ca76');die.style.setProperty('--dice-ink','#ffffff');die.style.width='90px';die.style.height='82px';
+    if(q.canRoll){
+     const button=el('button','');button.type='button';button.className='dice-roll-button';button.disabled=pending;button.dataset.lootClaimRoll='d20';
+     button.setAttribute('aria-label','Roll D20 for the disputed loot');
+     button.append(die,el('strong','Click dice to roll'));
+     button.onclick=()=>{if(pending)return;pending=true;send({type:'loot-claim-roll',id:q.id});renderProposals();};controls.append(button);
+    }else controls.append(die,el('strong','Your D20: '+q.ownRoll));
+    row.append(controls);
+   }else row.append(el('small','Waiting for the claimants to finish rolling.'));
+  }else if(!q.waiting){
+   row.append(el('span',q.answered?'Waiting for the other eligible adventurers.':'Claim or pass. One die per claimant only if disputed. Fairy fountain water grants first dibs.'));
+   if(!q.answered){
+    const controls=el('div','','proposal-buttons');
+    for(const [response,label] of [['claim','Claim'],['pass','Pass'],['fairy-water','Use Fairy water']]){
+     if(response==='fairy-water'&&!q.canUseWater)continue;
+     const button=el('button',label);button.type='button';button.disabled=pending;button.dataset.lootClaimResponse=response;
+     button.onclick=()=>{if(pending)return;pending=true;send({type:'loot-claim-response',id:q.id,response});renderProposals();};
+     controls.append(button);
+    }
+    row.append(controls);
+   }
+  }
+  panel.append(row);return;
+ }
  if(tradePrompt){renderHeldTrade(panel);return;}
  const me=game.players.find(x=>x.id===you);
  const name=id=>[...game.players,...game.monsters,...game.prisoners,...game.guards,...game.merchants].find(x=>x.id===id)?.name||'Guard';
@@ -732,6 +784,8 @@ function renderProposals(){
    panel.hidden=false;
    const row=el('div','','proposal-entry'),controls=el('div','','proposal-buttons');
    row.append(el('strong',name(quote.target)+' offers'),el('span',(quote.side==='buy'?'Buy ':'Sell ')+quote.label+' for '+quote.price+' '+(quote.currency||'gold')));
+   if(quote.status&&quote.status!=='Initial offer')row.append(el('small',quote.status));
+   const inventory=el('button','Inventory');inventory.type='button';inventory.dataset.marketInventory='true';inventory.title='Inspect your belongings without spending a turn';inventory.onclick=()=>ownLocker({returnLabel:'Back to offer'});controls.append(inventory);
    const commit=choices.find(a=>a.kind==='market-commit'),cancel=choices.find(a=>a.kind==='market-cancel'),counters=choices.filter(a=>a.kind==='market-counter');
    for(const [action,label] of [[commit,'Accept'],[cancel,'Deny']]){
     if(!action)continue;const b=el('button',label);b.type='button';b.dataset.proposalKind=action.kind;b.disabled=pending||!!activeSpeech;b.onclick=()=>act(action);controls.append(b);
@@ -743,6 +797,9 @@ function renderProposals(){
    }
    row.append(controls);panel.append(row);
   }
+ }else{
+  const cancelled=legal.find(a=>a.kind==='market-cancel');
+  if(cancelled){panel.hidden=false;const row=el('div','','proposal-entry');row.append(el('strong','Merchant offer unavailable'),el('span','The quote is no longer valid. Cancel to finish this negotiation.'));const b=el('button','Cancel');b.type='button';b.dataset.proposalKind=cancelled.kind;b.disabled=pending||!!activeSpeech;b.onclick=()=>act(cancelled);row.append(b);panel.append(row);}
  }
 }
 function renderAlliances(){
@@ -824,7 +881,7 @@ function renderInteractionDeck(){
  const roomGoods={relic:(tile.gold||0)+(tile.stash||[]).filter(x=>x.kind==='relic'&&!x.earned).reduce((sum,x)=>sum+(x.qty||1),0),'starter-bag':Number(!!tile.starterBagAvailable),key:Number(!!tile.key),weapon:Number(!!tile.weapon),spell:Number(!!tile.spell),armor:Number(!!tile.armor),runes:Number(!!tile.runeGate),water:Number(!!tile.waterFeature),torch:Number(!!(tile.torch?.fuel>0)),chest:tile.chestCount??0,quest:Number(!!tile.questChest),food:Number(!!tile.food)+(tile.stash||[]).filter(x=>x.kind==='food'&&!x.earned).length,flask:Number(!!tile.flask)+(tile.stash||[]).filter(x=>x.kind==='flask'&&!x.earned).length,'turn-token':(tile.stash||[]).filter(x=>x.kind==='turn-token').length,sigil:(tile.stash||[]).filter(x=>x.kind==='sigil').length,mushroom:(tile.stash||[]).filter(x=>x.kind==='mushroom').length,bag:tile.bags?.length||0};
  for(const [kind,num] of Object.entries(roomGoods))if(num)card(room,['chest','quest'].includes(kind)?'chest':kind==='starter-bag'?'bag':kind,kind==='quest'?'Quest chest':kind==='chest'?'Treasure chests':kind==='starter-bag'?'Small starter bag':kind==='relic'?'Gold coins':kind,String(num),{item:kind,scope:'room'},interaction?.item===kind&&interaction?.scope==='room');
  if(!Object.values(roomGoods).some(Boolean))room.append(el('small','No visible loot.'));
- for(const [kind,num] of Object.entries(counts(p)))if(num)card(owned,kind==='tackle-bag'?'bag':kind==='stored-fish'?'food':kind,kind,String(num),{item:kind,scope:'owned'},interaction?.item===kind&&interaction?.scope==='owned');
+ for(const [kind,num] of Object.entries(counts(p)))if(num)card(owned,kind==='tackle-bag'?'bag':kind==='stored-fish'?'food':kind==='quest-blade'||kind==='quest-lance'?'weapon':kind==='fire-mail'?'armor':kind==='quest-shield'?'shield':kind,kind,String(num),{item:kind,scope:'owned'},interaction?.item===kind&&interaction?.scope==='owned');
 
 
  if(!interaction)return;
@@ -836,7 +893,7 @@ function renderInteractionDeck(){
   const kinds=['runes','quest'].includes(interaction.item)?['rotate-rune','claim-dragon-cache','stairs']:interaction.item==='water'?['draw-water']:interaction.item==='torch'?['take-torch']:interaction.item==='food'?['eat-here','collect']:interaction.item==='flask'?['drink-here','collect']:interaction.item==='bag'?['collect-bag','collect']:interaction.item==='mushroom'?['eat-mushroom-here','collect']:['collect'];
   actions=legal.filter(a=>kinds.includes(a.kind));
  }else{
-  const key=interaction.item;actions=legal.filter(a=>a.kind==='drop-'+key||a.kind==='drop-equipped-'+key||a.kind==='cargo-'+key||key==='ale'&&a.kind==='drink-ale'||key==='food'&&a.kind==='eat'||key==='stored-fish'&&a.kind==='eat-stored-fish'||key==='flask'&&a.kind==='drink'||key==='mana-crystal'&&a.kind==='use-mana-crystal'||key==='scry-relic'&&a.kind==='scry-relic'||key==='mushroom'&&a.kind==='eat-mushroom'||(key==='torch'||key==='flint')&&['light-torch','snuff-torch'].includes(a.kind)||key==='weapon'&&a.kind==='equip-spare-weapon'||key==='shield'&&a.kind==='equip-spare-shield'||key==='helmet'&&a.kind==='equip-spare-helmet'||key==='key'&&a.kind==='jail-break'||key==='cargo'&&a.kind==='cargo-request');
+  const key=interaction.item;actions=legal.filter(a=>a.kind==='drop-'+key||a.kind==='drop-equipped-'+key||a.kind==='cargo-'+key||key==='ale'&&a.kind==='drink-ale'||key==='food'&&a.kind==='eat'||key==='stored-fish'&&a.kind==='eat-stored-fish'||key==='flask'&&(a.kind==='drink'||a.kind==='combat-recover'&&a.give==='potion')||key==='mana-crystal'&&a.kind==='use-mana-crystal'||key==='scry-relic'&&a.kind==='scry-relic'||key==='mushroom'&&a.kind==='eat-mushroom'||(key==='torch'||key==='flint')&&['light-torch','snuff-torch'].includes(a.kind)||key==='weapon'&&['equip-spare-weapon','equip-carried-weapon','equip-quest-blade','equip-quest-lance'].includes(a.kind)||key==='armor'&&['equip-spare-armor','equip-fire-mail'].includes(a.kind)||key==='shield'&&['equip-spare-shield','equip-quest-shield'].includes(a.kind)||key==='quest-blade'&&a.kind==='equip-quest-blade'||key==='quest-lance'&&a.kind==='equip-quest-lance'||key==='fire-mail'&&a.kind==='equip-fire-mail'||key==='quest-shield'&&a.kind==='equip-quest-shield'||key==='helmet'&&a.kind==='equip-spare-helmet'||key==='key'&&a.kind==='jail-break'||key==='cargo'&&a.kind==='cargo-request');
  }
  if(['runes','quest'].includes(interaction.item)&&game.dragonPuzzle){const d=game.dragonPuzzle;if(!d.solved)context.append(el('p','Runes: '+d.dials.map(x=>['Sun','Moon','Flame','Water'][x]).join(' | ')+'. Clues: '+d.clues.join('; ')+'.'));else context.append(el('p','Rune gate open. Cache: '+(d.remaining.map(i=>i.kind+' rank '+i.rank).join(', ')||'claimed')));}
  const bar=el('div','','entity-context-bar');bar.append(el('strong',(interaction.mode==='dialogue'?'Speak to ':'')+(person?.name||interaction.item||'Interaction')));const clear=el('button','Back','entity-back');clear.onclick=()=>{interaction=null;renderTrades();renderInteractionDeck();};bar.append(clear);context.append(bar);
@@ -900,7 +957,7 @@ function renderStairs(){
   panel.append(b);panel.hidden=false;
  }
 }
-let awaitingQuestInvite=false,tradePrompt=null;
+let awaitingQuestInvite=false,tradePrompt=null,lootClaimPrompt=null;
 function sendQuestParty(key,closeKey,mode){send({type:'quest-membership',key,closeKey,mode});}
 /** Entourage details remain in the dock, not on the board. All actions are server-authorized. */
 function renderEntourage(){
@@ -963,7 +1020,7 @@ function renderActions(){
   const actor=selected?.actor&&(game.players.find(x=>x.id===selected.actor)||game.monsters.find(x=>x.id===selected.actor));
   $('selection').textContent=guard?'Guarded doorway · '+guard.hp+'/'+guard.maxHp+' HP · Bribe costs '+guard.bribe+' relic(s)'+(guard.refused?' · Loyal: refuses bribes':''):tile&&!tile.discovered?(tile.frontier?'Unexplored chamber. Enter to discover its contents.':'Unknown passage. Shift a nearby wall to open a route.'):tile?cellName(tile.id)+' · '+(tile.shared?'Allied map · ':'')+(tile.gold?tile.gold+' relics · ':'')+(tile.weapon?'Weapon upgrade · ':'')+(tile.spell?'Magic upgrade · ':'')+(tile.waterFeature?(tile.waterFeature==='fountain'?'Fountain | ':'Water pool | '):'')+(tile.armor?'Armor · ':'')+(tile.prisoner?'Prisoner · ':'')+(tile.key?'Jail key · ':'')+(tile.bags?.length?'Loot bags · ':'')+(tile.stash?.length?'Dropped items · ':'')+(tile.trap?.spent?'Sprung '+tile.trap.kind+' · ':'')+(tile.food?'Food · ':'')+(tile.flask?'Unidentified flask · ':'')+(tile.portal?'Open portal':tile.id===12?'Entrance':level===game.boards.length-1&&tile.id===24?'Vault portal':'Dungeon chamber'):actor?(actor.name||actor.type.toUpperCase())+' · '+actor.hp+'/'+actor.maxHp+' HP':'Click a room or monster.';
   const here=game.monsters.filter(m=>(m.hp>0||m.disposition==='subdued'||m.disposition==='spared')&&m.level===p.level&&m.pos===p.pos);
-  $('encounter').textContent=p.arrestGuard?(p.guardEncounter?.phase==='bribe'?'ARREST DEMANDED: Submit to jail. Fighting is no longer an option.':'ARREST DEMANDED: Resist the guard or submit to jail.'):p.jailTurns?(p.custody==='rack'?'RACK: ':'JAILED: ')+p.jailTurns+' lost turns remain. '+(p.keys&&p.custody!=='rack'?'Use a key to return to where you were captured.':'Waiting for release at this level entrance.'):here.length?'Encounter! '+here.map(m=>(m.name||m.type)+(m.disposition==='allied'?' changed allegiance':m.disposition==='deserted'?' fleeing':m.disposition==='subdued'?' subdued':m.disposition==='spared'?' spared':m.id==='boss'?(game.kingProtected?' awaiting the defeat of his royal guards':' ready to surrender'):m.type==='boss'&&(['mage','healer'].includes(p.role)?p.spell:p.weapon)<m.requiredWeapon?' requires rank '+m.requiredWeapon+' '+(['mage','healer'].includes(p.role)?'magic':'weapon')+' from a chest or trade':m.id==='boss'&&game.kingProtected?' protected by remaining enemies':' '+m.hp+'/'+m.maxHp+' HP')).join(' · '):(p.pos===12&&p.level<game.boards.length-1&&game.unlockedLevel<=p.level?'Entrance to this level. Neutralize the defenders to reveal the portal.':'Room clear. Explore the green passages.');
+  $('encounter').textContent=p.castleAlert?'CASTLE ALERT: Choose an open exit and risk an escape roll, or submit to arrest.':p.arrestGuard?(p.guardEncounter?.phase==='bribe'?'ARREST DEMANDED: Try an available escape or submit to jail.':'ARREST DEMANDED: Resist the guard or submit to jail.'):p.jailTurns?(p.custody==='rack'?'RACK: ':'JAILED: ')+p.jailTurns+' lost turns remain. '+(p.keys&&p.custody!=='rack'?'Use a key to return to where you were captured.':'Waiting for release at this level entrance.'):here.length?'Encounter! '+here.map(m=>(m.name||m.type)+(m.disposition==='allied'?' changed allegiance':m.disposition==='deserted'?' fleeing':m.disposition==='subdued'?' subdued':m.disposition==='spared'?' spared':m.id==='boss'?(game.kingProtected?' awaiting the defeat of his royal guards':' ready to surrender'):m.type==='boss'&&(['mage','healer'].includes(p.role)?p.spell:p.weapon)<m.requiredWeapon?' requires rank '+m.requiredWeapon+' '+(['mage','healer'].includes(p.role)?'magic':'weapon')+' from a chest or trade':m.id==='boss'&&game.kingProtected?' protected by remaining enemies':' '+m.hp+'/'+m.maxHp+' HP')).join(' · '):(p.pos===12&&p.level<game.boards.length-1&&game.unlockedLevel<=p.level?'Entrance to this level. Neutralize the defenders to reveal the portal.':'Room clear. Explore the green passages.');
   const merchant=game.merchants.find(m=>m.level===p.level&&m.pos===p.pos);
   if(merchant){
     const traded=p.tradedMerchants.includes(merchant.id);
@@ -978,7 +1035,7 @@ function renderActions(){
   if(chestLocked)$('encounter').append(' Chest locked: defeat or bribe every hostile obstacle first.');
   else if(legal.some(a=>a.kind==='collect'))$('encounter').append(' Loot available: choose Open chest / collect remaining loot.');
   if(view.models.size)showRevealedItems($('selection'),tile,view.portraits());
-  $('encounter').classList.toggle('danger',!!p.arrestGuard||here.some(m=>m.hp>0)||chestLocked);
+  $('encounter').classList.toggle('danger',!!p.castleAlert||!!p.arrestGuard||here.some(m=>m.hp>0)||chestLocked);
   $('clues').replaceChildren(...p.hints.slice().reverse().map(h=>el('div',h.source+': '+h.text,'clue')));
   for(const button of document.querySelectorAll('[data-walk]')){
     const action=directionAction(button.dataset.walk,p);
@@ -990,15 +1047,15 @@ function renderActions(){
     button.setAttribute('aria-label',action?.kind==='rotate'?'Rotate current hex clockwise':action?.kind==='select-guard'?'Inspect guarded '+button.dataset.walk+' passage':'Move '+button.dataset.walk);
 
   }
-  const a=legal.filter(x=>!['buy-armor','sell-armor','trade-armor','ask-dance','finish-dance','jam-gears','dash-gears','earn-mask-fee','buy-mask','end','scry','scry-mana','scry-relic','free-seer','turn-lock','search-wall','open-hex','fairy-wish'].includes(x.kind));
+  const a=legal.filter(x=>!['buy-armor','sell-armor','trade-armor','ask-dance','question-dancer','court-pay','court-refuse','finish-dance','jam-gears','dash-gears','earn-mask-fee','buy-mask','end','scry','scry-mana','scry-relic','free-seer','turn-lock','search-wall','open-hex','fairy-wish'].includes(x.kind));
   const sorted=a.slice().sort((x,y)=>Number(y.to===selected?.tile||(y.target===selected?.actor||y.target===selected?.guard))-Number(x.to===selected?.tile||(x.target===selected?.actor||x.target===selected?.guard)));
   for(const action of sorted){
     const b=el('button',describe(action));b.dataset.kind=action.kind;b.dataset.action=JSON.stringify(action);
     if((action.to!==undefined&&action.to===selected?.tile)||(action.target&&(action.target===selected?.actor||action.target===selected?.guard)))b.classList.add('active');
     b.disabled=pending;b.onclick=()=>act(action);
-    const inventory=action.kind.startsWith('drop-')||action.kind.startsWith('cargo-')||action.kind==='collect-bag';
+    const inventory=action.kind.startsWith('drop-')||action.kind.startsWith('cargo-')||action.kind.startsWith('equip-')||action.kind==='collect-bag';
     const navigation=['move','rotate'].includes(action.kind);
-    if(['move','embark-river','attempt-unmasked-ball','merchant-return','retreat'].includes(action.kind))$('move-options').append(b);
+    if(['move','embark-river','attempt-unmasked-ball','merchant-return','retreat','pixie-flight','fairy-invisibility','court-flee','court-surrender'].includes(action.kind))$('move-options').append(b);
     else if(inventory)$('inventory-actions').append(b);else if(['search-cache','unlock-keyed-passage'].includes(action.kind))$('move-options').append(b);
   }
   $('eat').disabled=pending||!legal.some(x=>x.kind==='eat');
@@ -1095,12 +1152,14 @@ const glossaryEntries=[
  ['thief','Thief','A cunning pickpocket who may steal a loose item, flee with it, or agree to barter.'],
  ['beast','Beast','A more instinctive creature driven by nearby movement and danger.'],
  ['goblin','Goblin','Intelligent, cunning dungeon resident. May reason, accept a bribe or sell a clue, but a truce is temporary and a goblin never joins as an ally or courier.'],
- ['sentinel','Sentinel','An armed defender. It may fight, surrender after defeat, or reconsider its allegiance.'],
- ['warrior','Doorway guard','A guard protecting a passage. Loyal guards may refuse bribes and demand arrest; others may negotiate.'],
+ ['sentinel','Sentinel','An armed defender. It may fight, surrender after defeat, or recognize your deeds. A guard may pledge earned loyalty but is never a courier.'],
+ ['warrior','Doorway guard','A guard protecting a passage. A bribe may buy passage, never loyalty. A suspicious guard may demand arrest, with an available flee attempt or surrender. Mercy and recognized deeds may earn loyalty. Never a courier.'],
+ ['rogue','Knave','A castle servant who may trade goods, accept a price for loyalty, or work as a courier. Suspicious knaves may report you to the guard.'],
+ ['mage','Noble','A court figure who may offer private information for gold or goods, or political support earned through mercy and deeds. Nobles may report suspicious visitors and never serve as couriers.'],
  ['mage','Mage merchant','An autonomous trader with finite public stock, asking prices, counteroffers and barter. Forest merchants prefer mushrooms; dungeon merchants prefer coins and relics. Directional clues are a commodity.'],
- ['healer','Captive','A prisoner may sell a clue. Freeing one consumes a jail key; gratitude and loyalty are likely, but service is voluntary.'],
+ ['healer','Captive','A prisoner may sell a clue. Freeing one consumes a jail key; afterward they may choose courier work or accept a price for loyalty. Gratitude and loyalty are not guaranteed.'],
  ['healer','Guide','A willing freed character who may offer a directional clue for payment.'],
- ['rogue','Courier','An independent courier hired for prepaid travel. Personal possessions are separate from cargo. Normal departure allows first dibs and public overflow; protest departures may take cargo away.'],
+ ['rogue','Courier','A willing freed prisoner or castle knave hired for prepaid travel. Personal possessions are separate from cargo. Normal departure allows first dibs and public overflow; protest departures may take cargo away.'],
  ['boss','Dungeon guardian','A formidable boss who guards a portal. Advanced weapons or magic are needed to overcome it.'],
  ['dragon','Ancient Dragon','The powerful final dungeon boss guarding the route to the castle.'],
  ['king','King','The king surrenders when all royal defenders are neutralized or change allegiance; the crown goes to the rightful winner.']
@@ -1210,6 +1269,7 @@ dialogueDialog.addEventListener('cancel', event => {
   event.preventDefault();
   closeConversation();
 });
+ const dialogueInventory=el('button','Inventory');dialogueInventory.type='button';dialogueInventory.id='dialogue-inventory';dialogueInventory.title='Inspect your belongings without ending this conversation';dialogueInventory.onclick=()=>ownLocker({returnLabel:'Back to conversation',inspectChild:true});dialogueDialog.querySelector('.game-modal-bar').append(dialogueInventory);
  const openConversation=()=>openModal(dialogueDialog,{priority:!!activeSpeech?.canDismiss});
  const offersDialog=modal('offers-modal','Offers & decisions',$('incoming-proposals'));
  contextDialog=modal('context-modal','Chamber interaction',$('scene-context'));
@@ -1230,12 +1290,13 @@ dialogueDialog.addEventListener('cancel', event => {
  const makeTrigger=(label,title,dialog,id)=>{const b=el('button',label);b.type='button';b.id=id;b.setAttribute('aria-label',title);b.setAttribute('aria-haspopup','dialog');b.onclick=()=>openModal(dialog);return b;};
  const headerTrigger=makeTrigger('☰ Menu','Open game menu',menuDialog,'header-drawer-handle');
  const actionsTrigger=makeTrigger('Actions','Open game actions',controlDialog,'footer-drawer-handle');
+ const inventoryTrigger=makeTrigger('Inventory','Inspect my belongings',$('item-dialog'),'modal-own-inventory-trigger');inventoryTrigger.onclick=()=>ownLocker();
  const activitiesTrigger=makeTrigger('Activities','Open nearby activities',activitiesDialog,'modal-activities-trigger');
  const dialogueTrigger=makeTrigger('Dialogue','Open pending conversation',dialogueDialog,'modal-dialogue-trigger');
  dialogueTrigger.onclick=openConversation;
  const offersTrigger=makeTrigger('Offers','Open pending decisions',offersDialog,'modal-offers-trigger');
  header.append(headerTrigger,$('world-label'),$('turn-banner'),$('match-clock'));
- footer.append(actionsTrigger,activitiesTrigger,dialogueTrigger,offersTrigger);
+ footer.append(actionsTrigger,inventoryTrigger,activitiesTrigger,dialogueTrigger,offersTrigger);
  const reset=()=>{for(const d of [...Object.values(pickDialogs),menuDialog,contextDialog])if(d.open)d.close();dialogueTrigger.hidden=true;offersTrigger.hidden=true;pop.querySelector('[data-mobile-pick=dialogue]').hidden=true;pop.querySelector('[data-mobile-pick=offers]').hidden=true;};
  let previousDialogue='';
  function syncDialogue(){

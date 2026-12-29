@@ -151,7 +151,7 @@ function hubOpeningBotAction(s,p,actions){
  }
  if(p.wildsUnlocked)return p.pos===merchant?find('enter-wilds'):route(merchant);
  if(!p.forageBagFound)return p.pos===forage?find('forage-bag'):route(forage);
- if(!equippedForWilds(p))return p.pos===forage?find('collect'):route(forage);
+ if(!equippedForWilds(p))return find('equip-spare-weapon')||(p.pos===forage?find('collect'):route(forage));
  if(!p.bags.includes(12)){const b=find('collect-bag');if(p.pos===bags&&b)return b;if(s.boards[6][bags].bags.length)return route(bags);}
  const money=p.gold>0||p.mushrooms.some(m=>m.known&&m.contents==='common');
  if(!money){const c=find('collect');if(c)return c;const target=[coins,supplies,bags,forage].find(id=>s.boards[6][id].gold||s.boards[6][id].stash.some(i=>i.kind==='mushroom'&&i.known&&i.contents==='common'));return target!=null?route(target):find('end');}
@@ -188,6 +188,7 @@ export function openingBotAction(s,p,actions){
  if(p.pos===merchant&&!p.forageBagFound){const move=actions.find(a=>a.kind==='move'&&a.to===forage);if(move)return move;return actions.find(a=>a.kind==='rotate'&&a.to===forage);}
  if(p.pos===forage&&!p.forageBagFound)return actions.find(a=>a.kind==='forage-bag');
  const gear=['mage','healer'].includes(p.role)?p.spell:p.weapon;
+ if(!gear){const equip=actions.find(a=>a.kind==='equip-spare-weapon');if(equip)return equip;}
  if(p.pos===forage&&!gear){const collect=actions.find(a=>a.kind==='collect');if(collect)return collect;}
  if(!p.bags.includes(12)){
   if(p.pos===forage)return actions.find(a=>a.kind==='move'&&a.to===19)||actions.find(a=>a.kind==='rotate'&&a.to===19)||actions.find(a=>a.kind==='rotate'&&a.to===forage)||null;

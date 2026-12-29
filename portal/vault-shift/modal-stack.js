@@ -24,13 +24,17 @@ function foreground(dialog){
 }
 export function activeModal(){return refresh();}
 export function releaseModalPriority(dialog){if(priorityDialog===dialog)priorityDialog=null;}
-export function openModal(dialog,{priority=false}={}){
+export function openModal(dialog,{priority=false,inspectChild=false}={}){
  if(!dialog)return;
  refresh();
  if(priority){foreground(dialog);priorityDialog=dialog;return;}
  if(dialog.open)return;
  const protectedDialog=priorityDialog;
  const focus=protectedDialog?.contains(document.activeElement)?document.activeElement:null;
+ // Only an explicit read-only belongings inspection from the required
+ // conversation may sit above that dialogue. Other asynchronous modals still
+ // defer to priority; the conversation is never closed or acknowledged here.
+ const authorizedInspection=inspectChild&&dialog.id==='item-dialog'&&protectedDialog?.id==='dialogue-modal'&&!!focus;
  show(dialog);
- if(protectedDialog){foreground(protectedDialog);priorityDialog=protectedDialog;focus?.focus({preventScroll:true});}
+ if(protectedDialog&&!authorizedInspection){foreground(protectedDialog);priorityDialog=protectedDialog;focus?.focus({preventScroll:true});}
 }

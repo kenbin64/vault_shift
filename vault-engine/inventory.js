@@ -24,12 +24,20 @@ export function equipSpareWeapon(p,index=null){
  const i=index==null?p.spareWeapons.findIndex(rank=>p.maxStrength>=weaponStrength(rank)):index;if(!Number.isInteger(i)||i<0||i>=p.spareWeapons.length||p.maxStrength<weaponStrength(p.spareWeapons[i]))return false;
  const conditions=spareConditions(p),rank=p.spareWeapons.splice(i,1)[0],condition=conditions.splice(i,1)[0]??weaponMax(rank);
  if(p.weapon){p.spareWeapons.push(p.weapon);conditions.push(weaponCondition(p));}
- p.weapon=rank;p.weaponIntegrity=condition;return true;
+ p.weapon=rank;p.weaponIntegrity=condition;p.questWeapon=null;return true;
 }
-export function equipSpareShield(p){
- if(!p.spareShields?.length)return false;const next=p.spareShields.shift();
+export function equipSpareShield(p,index=0){
+ if(!Number.isInteger(index)||index<0||index>=(p.spareShields?.length||0))return false;const next=p.spareShields.splice(index,1)[0];
  if(p.shield)p.spareShields.push({rank:p.shield,condition:shieldCondition(p)});
  p.shield=next.rank;p.shieldIntegrity=next.condition??shieldMax(next.rank);return true;
+}
+export function equipSpareArmor(p,index=0){
+ if(!Number.isInteger(index)||index<0||index>=(p.spareArmor?.length||0)||p.race==='Halfling'&&p.spareArmor[index]>1)return false;
+ const rank=p.spareArmor.splice(index,1)[0];if(p.armor)p.spareArmor.push(p.armor);p.armor=rank;return true;
+}
+export function equipSpareHelmet(p,index=0){
+ if(!Number.isInteger(index)||index<0||index>=(p.spareHelmets?.length||0)||p.race==='Halfling'&&p.spareHelmets[index]>1)return false;
+ const rank=p.spareHelmets.splice(index,1)[0];if(p.helmet)p.spareHelmets.push(p.helmet);p.helmet=rank;return true;
 }
 export function itemWeight(item){
   switch(item.kind){
@@ -47,7 +55,7 @@ export function itemWeight(item){
     case 'fishing-bait':return .1;
     case 'tackle-bag':return .65;
     case 'stored-fish':return .65;
-    case 'turn-token':case 'scry-relic':case 'mana-crystal':return .1;
+    case 'turn-token':case 'scry-relic':case 'mana-crystal':case 'pixie-dust':return .1;
     case 'mushroom':return .25;
     case 'torch':return .65;
     case 'flint':return .2;
@@ -61,7 +69,7 @@ export function inventoryStats(p){
   const bags=personalBags(p),weapons=p.spareWeapons||[],spells=p.spareSpells||[],armor=p.spareArmor||[];
   const items=[
     ...weapons.map(rank=>({kind:'weapon',rank})),...spells.map(rank=>({kind:'spell',rank})),...armor.map(rank=>({kind:'armor',rank})),...(p.spareHelmets||[]).map(rank=>({kind:'helmet',rank})),...(p.spareShields||[]).map(item=>({kind:'shield',rank:item.rank})),
-    ...Array.from({length:p.fishingRods||0},()=>({kind:'fishing-rod'})),...Array.from({length:p.fishingBait||0},()=>({kind:'fishing-bait'})),...Array.from({length:p.turnTokens||0},()=>({kind:'turn-token'})),...Array.from({length:p.scryRelics||0},()=>({kind:'scry-relic'})),...Array.from({length:p.manaCrystals||0},()=>({kind:'mana-crystal'})),...(p.sigils||[]).map(symbol=>({kind:'sigil',symbol})),...Array.from({length:p.ale||0},()=>({kind:'ale'})),...Array.from({length:p.food},()=>({kind:'food'})),...p.flasks.map(()=>({kind:'flask'})),...(p.mushrooms||[]).map(()=>({kind:'mushroom'})),...Array.from({length:p.gems||0},()=>({kind:'gem'})),...(p.torches||[]).map(()=>({kind:'torch'})),...Array.from({length:p.flint||0},()=>({kind:'flint'})),...Array.from({length:p.keys},()=>({kind:'key'})),
+    ...Array.from({length:p.fishingRods||0},()=>({kind:'fishing-rod'})),...Array.from({length:p.fishingBait||0},()=>({kind:'fishing-bait'})),...Array.from({length:p.pixieDust||0},()=>({kind:'pixie-dust'})),...Array.from({length:p.turnTokens||0},()=>({kind:'turn-token'})),...Array.from({length:p.scryRelics||0},()=>({kind:'scry-relic'})),...Array.from({length:p.manaCrystals||0},()=>({kind:'mana-crystal'})),...(p.sigils||[]).map(symbol=>({kind:'sigil',symbol})),...Array.from({length:p.ale||0},()=>({kind:'ale'})),...Array.from({length:p.food},()=>({kind:'food'})),...p.flasks.map(()=>({kind:'flask'})),...(p.mushrooms||[]).map(()=>({kind:'mushroom'})),...Array.from({length:p.gems||0},()=>({kind:'gem'})),...(p.torches||[]).map(()=>({kind:'torch'})),...Array.from({length:p.flint||0},()=>({kind:'flint'})),...Array.from({length:p.keys},()=>({kind:'key'})),
     ...(p.gold?[{kind:'relic',qty:p.gold}]:[])
   ];
   const equipped=[...(p.activeTorch?[{kind:'torch'}]:[]),...(p.weapon?[{kind:'weapon',rank:p.weapon,light:p.race==='Halfling'}]:[]),...(p.spell?[{kind:'spell',rank:p.spell}]:[]),...(p.armor?[{kind:'armor',rank:p.armor}]:[]),...(p.helmet?[{kind:'helmet',rank:p.helmet}]:[]),...(p.shield?[{kind:'shield',rank:p.shield}]:[])];
@@ -76,8 +84,7 @@ function put(p,item){
       if(p.maxStrength<weaponStrength(item.rank))return false;
       {
         const conditions=spareConditions(p),condition=item.condition??weaponMax(item.rank);
-        if(isMagic(p)||item.rank<p.weapon||item.rank===p.weapon&&condition<=weaponCondition(p)){p.spareWeapons.push(item.rank);conditions.push(condition);}
-        else{if(p.weapon){p.spareWeapons.push(p.weapon);conditions.push(weaponCondition(p));}p.weapon=item.rank;p.weaponIntegrity=condition;}
+        p.spareWeapons.push(item.rank);conditions.push(condition);
       }
       return true;
     case 'spell':
@@ -85,21 +92,19 @@ function put(p,item){
       else{if(p.spell)p.spareSpells.push(p.spell);p.spell=item.rank;}
       return true;
     case 'armor':
-      if(p.race==='Halfling'&&item.rank>1){p.spareArmor.push(item.rank);return true;}
-      if(item.rank<=p.armor)p.spareArmor.push(item.rank);
-      else{if(p.armor)p.spareArmor.push(p.armor);p.armor=item.rank;}
+      p.spareArmor.push(item.rank);
       return true;
-    case 'helmet':{p.spareHelmets??=[];if(p.race==='Halfling'&&item.rank>1||item.rank<=(p.helmet||0))p.spareHelmets.push(item.rank);else{if(p.helmet)p.spareHelmets.push(p.helmet);p.helmet=item.rank;}return true;}
+    case 'helmet':{p.spareHelmets??=[];p.spareHelmets.push(item.rank);return true;}
     case 'shield':{
       p.spareShields??=[];const condition=item.condition??shieldMax(item.rank);
-      if(p.shield&&(item.rank<p.shield||item.rank===p.shield&&condition<=shieldCondition(p)))p.spareShields.push({rank:item.rank,condition});
-      else{if(p.shield)p.spareShields.push({rank:p.shield,condition:shieldCondition(p)});p.shield=item.rank;p.shieldIntegrity=condition;}return true;
+      p.spareShields.push({rank:item.rank,condition});return true;
     }
     case 'food':{p.foodQuality??=[];while(p.foodQuality.length<p.food)p.foodQuality.push(null);p.foodQuality.push(item.quality??null);p.food++;return true;}
     case 'fishing-rod':p.fishingRods=(p.fishingRods||0)+1;return true;
     case 'fishing-bait':p.fishingBait=(p.fishingBait||0)+1;return true;
     case 'tackle-bag':if(p.tackleBag)return false;p.tackleBag=true;return true;
     case 'stored-fish':if(!p.tackleBag||(p.fishingCatch||0)>=6)return false;p.fishingCatch=(p.fishingCatch||0)+1;return true;
+    case 'pixie-dust':p.pixieDust=(p.pixieDust||0)+1;return true;
     case 'turn-token':p.turnTokens=(p.turnTokens||0)+1;return true;
     case 'scry-relic':p.scryRelics=(p.scryRelics||0)+1;return true;
     case 'mana-crystal':p.manaCrystals=(p.manaCrystals||0)+1;return true;
@@ -138,6 +143,7 @@ export function peekDrop(p,kind){
     case 'fishing-bait':return p.fishingBait?{kind:'fishing-bait'}:null;
     case 'tackle-bag':return p.tackleBag&&!p.fishingCatch?{kind:'tackle-bag'}:null;
     case 'stored-fish':return p.fishingCatch?{kind:'stored-fish',quality:'fine'}:null;
+    case 'pixie-dust':return p.pixieDust?{kind:'pixie-dust'}:null;
     case 'turn-token':return p.turnTokens?{kind:'turn-token'}:null;
     case 'scry-relic':return p.scryRelics?{kind:'scry-relic'}:null;
     case 'mana-crystal':return p.manaCrystals?{kind:'mana-crystal'}:null;
@@ -178,6 +184,7 @@ export function removeItem(p,kind){
     case 'fishing-bait':p.fishingBait--;break;
     case 'tackle-bag':p.tackleBag=false;break;
     case 'stored-fish':p.fishingCatch--;break;
+    case 'pixie-dust':p.pixieDust--;break;
     case 'turn-token':p.turnTokens--;break;
     case 'scry-relic':p.scryRelics--;break;
     case 'mana-crystal':p.manaCrystals--;break;
@@ -205,5 +212,5 @@ export function removeItem(p,kind){
   }
   return item;
 }
-export const dropKinds=['fishing-rod','fishing-bait','tackle-bag','stored-fish','food','ale','sigil','turn-token','scry-relic','mana-crystal','gem','mushroom','flask','torch','equipped-torch','flint','key','weapon','spell','armor','equipped-weapon','equipped-spell','equipped-armor','helmet','equipped-helmet','shield','equipped-shield','relic','bag'];
+export const dropKinds=['fishing-rod','fishing-bait','tackle-bag','stored-fish','food','ale','sigil','turn-token','pixie-dust','scry-relic','mana-crystal','gem','mushroom','flask','torch','equipped-torch','flint','key','weapon','spell','armor','equipped-weapon','equipped-spell','equipped-armor','helmet','equipped-helmet','shield','equipped-shield','relic','bag'];
 export const cargoWeight=n=>Math.round(n.cargo.reduce((sum,item)=>sum+itemWeight(item),0)*100)/100;

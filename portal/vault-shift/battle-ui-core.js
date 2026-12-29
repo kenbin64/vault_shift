@@ -1,6 +1,6 @@
 // Only the server-supplied legal list can furnish a follow-up battle control.
-const attackKinds=new Set(['attack','attack-magic','cast-relic','subdue-enemy','guard-attack','guard-cast-relic','npc-fight']);
-const mercyKinds=new Set(['spare','spare-guard','finish','finish-guard','request-loyalty','request-guard-loyalty','submit-jail']);
+const attackKinds=new Set(['attack','attack-magic','cast-relic','subdue-enemy','guard-attack','guard-cast-relic','npc-fight','court-attack']);
+const mercyKinds=new Set(['spare','spare-guard','finish','finish-guard','request-loyalty','request-guard-loyalty','submit-jail','court-spare','court-finish','court-surrender']);
 const recoveryKinds=new Set(['eat','drink','eat-mushroom','drink-ale','combat-recover','use-mana-crystal','use-mana-crystal-here','eat-here','drink-here','eat-mushroom-here']);
 // Only preview an attack from the server's legal list, using its visible actor rows. Ranged attacks may span hexes. No roll, damage, or turn result is generated.
 export function battlePreview(game,viewer,action){

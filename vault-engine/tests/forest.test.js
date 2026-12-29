@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createGame,FOREST_LEVEL,legalActions,applyCore,discover,viewFor,neighbors} from '../rules.js';
 import {executeBot} from '../ai.js';
 import {DIRECTIONS,edge,rotateMask} from '../public/hex.js';
-import {receive,removeItem} from '../inventory.js';
+import {receive,removeItem,equipSpareWeapon} from '../inventory.js';
 import {botTrialAction} from '../forest-trials.js';
 const game=(seed=88,role='mage')=>createGame({seed,roster:[{id:'Ken',name:'Ken',role}]});
 test('forest is first and contains magical domains exclusively; dungeon guards and prisoners retained',()=>{
@@ -133,11 +133,11 @@ test('forest contracts pay with a common mushroom, renew three hexes, and replac
  action(s,p,'hire-courier',second.id);assert.equal(n.courierFor,null);assert.equal(n.cargo.length,0);assert.equal(n.cargoOwner,null);assert.equal(p.food,1);assert.equal(second.courierFor,p.id);assert.equal(second.courierCredit,3);assert.equal(p.mushrooms.length,1);
  assert.equal(viewFor(s,p.id).ownedCargo.filter(c=>c.active).length,1);s.ap=1;assert.ok(!legalActions(s,p.id).some(a=>a.kind==='cargo-request'&&a.target===n.id));assert.equal(p.food,1);assert.equal(n.cargo.length,0);
 });
-test('guard may autonomously accept courier work but ordinary monsters cannot become couriers or allies; player trading requires same room',()=>{
+test('guards and ordinary monsters cannot become couriers; ordinary monsters cannot become allies; player trading requires same room',()=>{
  const {s,p}=courierFixture();const g=createGame({seed:88,startInForest:false,roster:[{id:'Ken',name:'Ken',role:'warrior'}]}).guards[0];Object.assign(g,{level:p.level,a:p.pos,b:p.pos,disposition:'allied',allyTo:p.id,loyalty:p.id,aggression:0,courage:0,social:1});s.guards.push(g);
  const m=createGame({seed:88,startInForest:false,roster:[{id:'Ken',name:'Ken',role:'warrior'}]}).monsters.find(n=>n.type==='goblin'&&n.species==='goblin');Object.assign(m,{level:p.level,pos:p.pos,hp:0,disposition:'subdued',subduedBy:p.id,mercyConsidered:true,mercyLoyal:true});s.monsters.push(m);
  s.ap=1;assert.ok(!legalActions(s,p.id).some(a=>['request-loyalty','hire-courier'].includes(a.kind)&&a.target===m.id));action(s,p,'spare',m.id);assert.equal(m.disposition,'spared');
- action(s,p,'hire-courier',g.id);assert.equal(g.courierFor,p.id);
+ s.ap=1;assert.ok(!legalActions(s,p.id).some(a=>a.kind==='hire-courier'&&a.target===g.id));assert.throws(()=>applyCore(s,p.id,{kind:'hire-courier',target:g.id}));assert.ok(!g.courierFor);
  const multi=createGame({seed:88,startInForest:false,roster:[{id:'Ken',name:'Ken',role:'warrior'},{id:'Jo',name:'Jo',role:'warrior'}]});const [a,b]=multi.players;a.level=b.level=1;a.pos=b.pos=7;a.food=1;b.gold=1;multi.guards=[];for(const n of multi.monsters.filter(n=>n.level===1)){n.pos=24;n.disposition='friendly';}discover(multi,a);discover(multi,b);multi.ap=1;
  const t=legalActions(multi,a.id).find(x=>x.kind==='player-trade-offer'&&x.target===b.id&&x.give==='food'&&x.want==='relic');assert.ok(t);applyCore(multi,a.id,t);b.pos=8;multi.turn=1;multi.ap=1;assert.ok(!legalActions(multi,b.id).some(x=>x.kind==='player-trade-accept'));assert.equal(a.food,1);assert.equal(b.gold,1);
 });
@@ -210,7 +210,7 @@ test('crocodile bite is much stronger than an ordinary goblin attack; victory gr
 });
 test('magical beings do not initiate attacks; only actual aggressor can be repelled, victory grants a small spell, species standing falls',()=>{
  const s=game(88,'warrior'),p=s.players[0],m=s.monsters.find(n=>n.species==='gnome');p.pos=m.pos;discover(s,p);s.preview=true;
- assert.ok(!monsterActions(s,m).some(a=>a.kind==='attack'||a.kind==='defend-magic'));m.hp=m.maxHp=20;
+ assert.ok(!monsterActions(s,m).some(a=>a.kind==='attack'||a.kind==='defend-magic'));m.hp=m.maxHp=20;assert.ok(receive(p,{kind:'weapon',rank:1}));assert.ok(!legalActions(s,p.id).some(a=>a.kind==='attack-magic'));action(s,p,'equip-spare-weapon');
  action(s,p,'attack-magic',m.id);assert.equal(p.reputation.standings.gnome,-2);assert.ok(monsterActions(s,m).some(a=>a.kind==='defend-magic'&&a.target===p.id));
  m.hp=1;action(s,p,'attack-magic',m.id);assert.equal(m.disposition,'subdued');assert.equal(p.reputation.renown,1);assert.equal(p.reputation.standings.gnome,-4);assert.ok(s.boards[p.level][p.pos].stash.some(i=>i.kind==='spell'&&i.rank===1));s.ap=1;assert.ok(!legalActions(s,p.id).some(a=>a.kind==='finish'&&a.target===m.id));
 });
@@ -286,10 +286,10 @@ import {canStrike,portalPosition} from '../rules.js';
 test('authoritative race and class restrictions, dwarf axe and armor, wizard innate magic, halfling armor and light weapon',()=>{
  assert.equal(validRaceRole('Dwarf','mage'),false);assert.throws(()=>createGame({seed:88,roster:[{id:'Ken',name:'Ken',race:'Dwarf',role:'mage'}]}));
  assert.throws(()=>createGame({seed:88,roster:[{id:'Ken',name:'Ken',race:'Wizard',role:'warrior'}]}));assert.throws(()=>createGame({seed:88,roster:[{id:'Ken',name:'Ken',race:'Halfling',role:'mage'}]}));
- const make=(race,role)=>createGame({seed:88,roster:[{id:'Ken',name:'Ken',race,role}]}),d=make('Dwarf','warrior'),dp=d.players[0];assert.equal(dp.armor,0);assert.equal(dp.weapon,0);assert.equal(profile(dp,d.monsters[0]).name,'Unarmed');assert.ok(receive(dp,{kind:'weapon',rank:1}));assert.equal(profile(dp,d.monsters[0]).name,'Axe');
+ const make=(race,role)=>createGame({seed:88,roster:[{id:'Ken',name:'Ken',race,role}]}),d=make('Dwarf','warrior'),dp=d.players[0];assert.equal(dp.armor,0);assert.equal(dp.weapon,0);assert.equal(profile(dp,d.monsters[0]).name,'Unarmed');assert.ok(receive(dp,{kind:'weapon',rank:1}));assert.equal(profile(dp,d.monsters[0]).name,'Unarmed');assert.ok(equipSpareWeapon(dp));assert.equal(profile(dp,d.monsters[0]).name,'Axe');
  const w=make('Wizard','mage'),wp=w.players[0];assert.equal(wp.maxMana,14);assert.equal(profile(wp,w.monsters[0]).name,'Spell');
- const h=make('Halfling','rogue'),hp=h.players[0];assert.equal(hp.armor,0);assert.equal(hp.weapon,0);assert.equal(profile(hp,h.monsters[0]).name,'Unarmed');assert.ok(receive(hp,{kind:'weapon',rank:1}));assert.equal(profile(hp,h.monsters[0]).name,'Light blade');assert.ok(receive(hp,{kind:'armor',rank:4}));assert.equal(hp.armor,0);assert.ok(hp.spareArmor.includes(4));
- const dragon=h.monsters.find(n=>n.appearance==='dragon');hp.lance=true;hp.fireMail=true;hp.shield=3;hp.shieldIntegrity=17;assert.ok(canStrike(hp,dragon));hp.fireMail=false;assert.ok(!canStrike(hp,dragon));hp.fireMail=true;hp.shield=0;assert.ok(!canStrike(hp,dragon));
+ const h=make('Halfling','rogue'),hp=h.players[0];assert.equal(hp.armor,0);assert.equal(hp.weapon,0);assert.equal(profile(hp,h.monsters[0]).name,'Unarmed');assert.ok(receive(hp,{kind:'weapon',rank:1}));assert.equal(profile(hp,h.monsters[0]).name,'Unarmed');assert.ok(equipSpareWeapon(hp));assert.equal(profile(hp,h.monsters[0]).name,'Light blade');assert.ok(receive(hp,{kind:'armor',rank:4}));assert.equal(hp.armor,0);assert.ok(hp.spareArmor.includes(4));
+ const dragon=h.monsters.find(n=>n.appearance==='dragon');hp.lance=true;hp.questWeapon='lance';hp.fireMail=true;hp.shield=3;hp.shieldIntegrity=17;assert.ok(canStrike(hp,dragon));hp.fireMail=false;assert.ok(!canStrike(hp,dragon));hp.fireMail=true;hp.shield=0;assert.ok(!canStrike(hp,dragon));
 });
 test('halfling stealth is an actual probabilistic attempt against guard awareness; success and discovery each spend a turn',()=>{
  const results=new Set();

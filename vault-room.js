@@ -1,3 +1,8 @@
+import {roomLootClaim,awardClaimLoot} from './vault-engine/rules.js';
+import {newClaim,respond,allAnswered,planClaim,beginRolls,rollClaim,settleRolls,claimView,CLAIM_TTL_MS,ROLL_TTL_MS} from './vault-engine/loot-claims.js';
+import {hasFairyWater,consumeFairyWater} from './vault-engine/magic-items.js';
+import {botDecision} from './vault-engine/ai.js';
+import {upgradeCourtTokens} from './vault-engine/court.js';
 import {restoreOccupiedRoutes,repairStrandedExits,repairUnreachableRoutes} from './vault-engine/rotation-navigation.js';
 import {restoreSafeOpening,seedSafeCurrency} from './vault-engine/guided-opening.js';
 import {questionDefinition,QUESTION_TTL_MS,SOCIAL_COOLDOWN_MS} from './portal/vault-shift/social-questions.js';
@@ -9,10 +14,12 @@ import {choosePlayerColor} from './portal/vault-shift/player-colors.js';
 import {validRaceRole,defaultRace} from './portal/vault-shift/races.js';
 import {interactionCategory} from './portal/vault-shift/interaction.js';
 import {DurableObject} from 'cloudflare:workers';
-import {active,CLASSES,clearProposalsFor,createGame,expireCampaign,focusedDoorwayGuard,guardPassageQuote,legalActions,log,lootGuarded,viewFor,heldTradeView,settleHeldTrade,trustOf,canEnterRemoteQuest,setMapSharing,annotatedLegalActions} from './vault-engine/rules.js';
-import {dismissDialogueTurn,executeBot,executeTurn} from './vault-engine/ai.js';
+import {retireProhibitedCouriers,active,CLASSES,clearProposalsFor,createGame,expireCampaign,focusedDoorwayGuard,guardPassageQuote,legalActions,log,lootGuarded,viewFor,heldTradeView,settleHeldTrade,trustOf,canEnterRemoteQuest,setMapSharing,annotatedLegalActions} from './vault-engine/rules.js';
+import {dismissDialogueTurn,executeTurn} from './vault-engine/ai.js';
 const COUNT=4, LOBBY_MS=300000, GAME_MS=3600000, ROOM=/^[0-9A-F]{10}$/;
 const timers={bot:450, finished:60000};
+// Rejection sampling creates one uniform server D20, never a client-supplied score.
+function authoritativeLootDie(){let n;do{n=crypto.getRandomValues(new Uint32Array(1))[0];}while(n>=4294967280);return 1+n%20;}
 const NPC_RESPONSE_ACTIONS=new Set(['entourage-consult','ask-magic-reward','magic-gift','offer-flask','guard-bribe','guard-offer','guard-supply','guard-attack','guard-cast-relic','request-loyalty','request-guard-loyalty','mercy-clue','npc-trade-request','npc-trade-accept','npc-trade-decline','hire-guide','hire-courier','hire-courier-food','buy-information','guide-passage','buy-spell','trade-spell']);
 function record(room,text,round=room.game?.round){
  if(typeof text!=='string'||!text.trim())return;
@@ -64,12 +71,12 @@ export class VaultRoom extends DurableObject {
   return new Response(null,{status:101,webSocket:client});
  });}
  sockets(){return this.ctx.getWebSockets().filter(ws=>attachment(ws).id);}
- async saved(){const room=await this.ctx.storage.get('room');if(room?.game){room.game.smartRotation=true;restoreSafeOpening(room.game);seedSafeCurrency(room.game);if(!room.game.occupiedRotation)restoreOccupiedRoutes(room.game);repairStrandedExits(room.game);repairUnreachableRoutes(room.game);}return room;}
+ async saved(){const room=await this.ctx.storage.get('room');if(room?.game){upgradeCourtTokens(room.game);retireProhibitedCouriers(room.game);room.game.smartRotation=true;room.game.sharedLootClaims=true;restoreSafeOpening(room.game);seedSafeCurrency(room.game);if(!room.game.occupiedRotation)restoreOccupiedRoutes(room.game);repairStrandedExits(room.game);repairUnreachableRoutes(room.game);}return room;}
  start(room){
   const fixtureSeed=this.env.VAULT_QA_SEED;
   const seed=typeof fixtureSeed==='string'&&/^\d{1,9}$/.test(fixtureSeed)?Number(fixtureSeed):crypto.getRandomValues(new Uint32Array(1))[0];
   room.game=createGame({seed,mode:room.mode,roster:room.roster,guidedOpening:'rotating-hub',freeRotation:true,fishingPassage:true,forestVillages:true});
- room.game.smartRotation=true;
+ room.game.smartRotation=true;room.game.sharedLootClaims=true;
   room.deadline=Date.now()+GAME_MS;record(room,'The adventure begins.',1);
  }
  async publish(room){if(room.game){pruneQuestMembership(room.game);const ids=this.sockets().map(ws=>attachment(ws).id);for(const id of updateRejoinCheckpoints(room,ids)){const name=room.roster.find(p=>p.id===id)?.name||'A missing participant';record(room,name+' missed the level transition and cannot reclaim this campaign seat.');}}await this.ctx.storage.put('room',room);await this.schedule(room);this.broadcast(room);}
@@ -89,7 +96,7 @@ export class VaultRoom extends DurableObject {
    const focused=room.game&&focusedDoorwayGuard(room.game,id);
    const priorQuote=room.guardQuotes?.[id];
    const guardQuote=(focused||priorQuote)&&guardPassageQuote(room.game,id,focused||priorQuote.target);
-   send(ws,{type:'state',serverTime:Date.now(),you:id,room:view,game,acquired,sounds,consultations:(room.game?.consultationResponses||[]).filter(x=>x.actor===id).map(x=>({...x,key:room.game.revision+':'+x.npc})),guardQuote,tradePrompt,events:room.events||[],speech:room.game?.dialogueTurn&&!room.tradeHold
+   send(ws,{type:'state',serverTime:Date.now(),you:id,room:view,game,acquired,sounds,visualCues:(game?.visualCues??[]),consultations:(room.game?.consultationResponses||[]).filter(x=>x.actor===id).map(x=>({...x,key:room.game.revision+':'+x.npc})),guardQuote,tradePrompt,lootClaimPrompt:claimView(room.lootClaim,id,!!room.game?.players.find(p=>p.id===id&&hasFairyWater(p))),events:room.events||[],speech:room.game?.dialogueTurn&&!room.tradeHold&&!room.lootClaim
       ?{...response,actor:room.game.dialogueTurn,canDismiss:id===room.game.dialogueTurn,
         speaker:visible?response.speaker:null,text:visible?response.text:(id===room.game.dialogueTurn?response.summary:'An adventurer is reading a dialogue response.')}
       :null,legal:room.game&&!room.paused&&!room.socialPending?annotatedLegalActions(room.game,id):[]});
@@ -110,7 +117,7 @@ export class VaultRoom extends DurableObject {
   const now=Date.now();
   if(room.paused){const pending=this.ctx.getWebSockets().map(attachment).filter(a=>!a.id&&a.connected).map(a=>a.connected+60000);if(pending.length)await this.ctx.storage.setAlarm(Math.max(now+25,Math.min(...pending)));else await this.ctx.storage.deleteAlarm();return;}
   let alarm=room.deadline||room.created+LOBBY_MS;
-  if(room.socialPending)alarm=Math.min(alarm,room.socialPending.expires);
+  if(room.socialPending)alarm=Math.min(alarm,room.socialPending.expires);if(room.lootClaim)alarm=Math.min(alarm,room.lootClaim.deadline);
   if(room.finished)alarm=room.finished+timers.finished;else if(room.tradeHold)alarm=Math.min(alarm,room.tradeHold.deadline);
   else if(room.game?.phase==='playing'&&!room.socialPending&&!room.game.dialogueTurn&&!room.botBlocked){
    const actor=active(room.game);
@@ -124,8 +131,8 @@ export class VaultRoom extends DurableObject {
    if(typeof raw!=='string'||raw.length>8192||new TextEncoder().encode(raw).length>8192){close(ws,1009);return;}
    const m=JSON.parse(raw);if(!m||typeof m!=='object'||Array.isArray(m))throw new Error('Invalid room message.');
    let room=await this.saved();const a=attachment(ws);
-   if(m.type!=='quest-membership'&&m.type!=='trade-response'&&Date.now()-(a.last||0)<80)return;
-   if(m.type!=='quest-membership'&&m.type!=='trade-response')ws.serializeAttachment({...a,last:Date.now()});
+   if(m.type!=='quest-membership'&&m.type!=='trade-response'&&m.type!=='loot-claim-response'&&m.type!=='loot-claim-roll'&&Date.now()-(a.last||0)<80)return;
+   if(m.type!=='quest-membership'&&m.type!=='trade-response'&&m.type!=='loot-claim-response'&&m.type!=='loot-claim-roll')ws.serializeAttachment({...a,last:Date.now()});
    if(m.type==='resume'){
     if(a.id)throw Error('Already in a room.');
     const id=await identifyResume(room,a.code,m.token);
@@ -173,6 +180,22 @@ export class VaultRoom extends DurableObject {
     if(!peer)throw Error('That player is not in the waiting room.');
     await this.detach(peer);send(peer,{type:'left',reason:'The host removed you from the invitation room.'});close(peer);return;
    }
+   if(m.type==='loot-claim-response'||m.type==='loot-claim-roll'){
+    const q=room.lootClaim,member=room.game?.players.find(p=>p.id===a.id);
+    if(!q||room.paused||!member||member.bot||m.id!==q.id)throw Error('No available loot claim.');
+    if(Date.now()>=room.deadline){this.expire(room);await this.publish(room);return;}
+    if(Date.now()>=q.deadline){this.finishLootClaim(room,false,true);await this.publish(room);return;}
+    if(m.type==='loot-claim-roll'){
+     if(!(roomLootClaim(room.game,q.from,q.key)?.players||[]).includes(a.id))throw Error('This adventurer is no longer eligible.');
+     rollClaim(q,a.id,authoritativeLootDie);
+     this.finishLootClaim(room);
+    }else{
+     respond(q,a.id,m.response,hasFairyWater(member));
+     if(allAnswered(q))this.finishLootClaim(room);
+    }
+    await this.publish(room);return;
+   }
+   if(room.lootClaim&&!['reaction','leave','save-campaign'].includes(m.type))throw Error('Wait for the current loot claim.');
    if(['social-question','social-answer','social-decline'].includes(m.type)){
     const now=Date.now(),member=room.game?.players.find(p=>p.id===a.id);
     const reject=message=>send(ws,{type:'social-error',message});
@@ -215,7 +238,7 @@ export class VaultRoom extends DurableObject {
     if(!room.game||room.game.phase!=='playing')throw Error('No active campaign to save.');
     if(!Number.isInteger(m.revision)||m.revision!==room.game.revision)throw Error('Game changed; retry using the current board.');
     if(room.paused)throw Error('The campaign is already saved.');
-    if(room.tradeHold)this.finishHeldTrade(room,'cancel');if(!pauseCampaign(room,Date.now())){this.expire(room);await this.publish(room);return;}
+    if(room.lootClaim)this.finishLootClaim(room,true);if(room.tradeHold)this.finishHeldTrade(room,'cancel');if(!pauseCampaign(room,Date.now())){this.expire(room);await this.publish(room);return;}
     record(room,'The host saved the campaign and paused the clock.');await this.publish(room);return;
    }
    if(m.type==='resume-campaign'){
@@ -278,6 +301,9 @@ export class VaultRoom extends DurableObject {
     if(!Number.isInteger(m.revision)||m.revision!==room.game.revision)throw new Error('Game changed; retry using the current board.');
     if(!m.action||typeof m.action!=='object'||Array.isArray(m.action)||typeof m.action.kind!=='string')throw new Error('Invalid action.');
     if(room.tradeHold)throw Error('Waiting for the current trade response.');
+    if(m.action.kind==='grab-item'&&this.beginLootClaim(room,a.id,m.action)){
+     await this.publish(room);return;
+    }
     if(m.action.kind==='player-trade-offer'){
      const target=room.game.players.find(p=>p.id===m.action.target);
      room.game.clock=Date.now();room.game=executeTurn(room.game,a.id,m.action,{holdTurn:true});
@@ -331,13 +357,57 @@ export class VaultRoom extends DurableObject {
    throw new Error('Unknown message.');
   }catch(e){send(ws,{type:'error',message:e instanceof SyntaxError?'Invalid room message.':String(e.message||'Action unavailable.').slice(0,170)});}
  });}
+ beginLootClaim(room,id,action){
+  const g=room.game;
+  if(!g.sharedLootClaims||!legalActions(g,id).some(a=>a.kind==='grab-item'&&a.target===action.target))return false;
+  const info=roomLootClaim(g,id,action.target);
+  if(!info||info.players.length<2)return false;
+  if(action.useTurnToken===true)throw Error('Disputed loot is one transaction. Save the extra action token for another turn.');
+  const claim=newClaim({id:crypto.randomUUID(),from:id,key:action.target,item:info.item,players:info.players,deadline:Math.min(room.deadline,Date.now()+CLAIM_TTL_MS)});
+  // Consume the initiating action now, before any participant can respond; the turn remains held.
+  g.clock=Date.now();room.game=executeTurn(g,id,{kind:'end'},{holdTurn:true});
+  room.lootClaim=claim;room.speech=null;
+  for(const player of room.game.players.filter(p=>p.bot&&claim.players.includes(p.id)))respond(claim,player.id,'claim',false);
+  if(allAnswered(claim))this.finishLootClaim(room);
+  return true;
+ }
+ finishLootClaim(room,cancel=false,expired=false){
+  const q=room.lootClaim;if(!q)return;
+  const g=room.game,player=id=>g.players.find(p=>p.id===id);
+  const stillEligible=roomLootClaim(g,q.from,q.key)?.players||[];
+  const eligible=id=>stillEligible.includes(id);
+  let outcome;
+  if(cancel)outcome={winner:null,fairy:false,rolls:[]};
+  else if(q.phase==='roll')outcome=settleRolls(q,eligible,expired);
+  else{
+   outcome=planClaim(q,eligible,id=>hasFairyWater(player(id)));
+   if(outcome.rollers){
+    beginRolls(q,outcome.rollers,Math.min(room.deadline,Date.now()+ROLL_TTL_MS));
+    // Only bot seats roll automatically; human players must click their own die.
+    for(const id of q.rollers)if(player(id)?.bot)rollClaim(q,id,authoritativeLootDie);
+    outcome=settleRolls(q,eligible);
+   }
+  }
+  if(!outcome)return;
+  if(outcome.winner){
+   // Both grant and token consumption operate on a clone, so a failed validation cannot lose water.
+   const next=structuredClone(g),winner=next.players.find(p=>p.id===outcome.winner);
+   if(outcome.fairy&&!consumeFairyWater(winner))throw Error('Fairy fountain water is no longer available.');
+   awardClaimLoot(next,winner.id,q.key);
+   room.game=next;
+   const rolls=outcome.rolls.map(x=>player(x.id).name+' '+x.value).join(', ');
+   record(room,winner.name+' received the disputed loot'+(outcome.fairy?' using Fairy fountain water.':rolls?' ('+rolls+').':'.'));
+  }else record(room,'The loot claim concluded without an award.');
+  delete room.lootClaim;room.speech=null;room.game=dismissDialogueTurn(room.game,q.from);room.botBlocked=false;room.botBurst=0;
+  if(room.game.phase!=='playing')room.finished=Date.now();
+ }
  finishHeldTrade(room,response,give,want){
   const h=room.tradeHold;if(!h)return;
   settleHeldTrade(room.game,h,h.to,response,give,want);
   delete room.tradeHold;room.speech=null;room.game=dismissDialogueTurn(room.game,h.from);room.botBlocked=false;room.botBurst=0;record(room,room.game.log.at(-1),room.game.round);
   if(room.game.phase!=='playing')room.finished=Date.now();
  }
- expire(room){if(room.tradeHold){const h=room.tradeHold;room.game.tradeOffers=room.game.tradeOffers.filter(x=>!(x.from===h.from&&x.to===h.to));delete room.tradeHold;}expireCampaign(room.game);delete room.game.dialogueTurn;room.speech=null;record(room,'The 60-minute match expired.');room.finished=Date.now();}
+ expire(room){delete room.lootClaim;if(room.tradeHold){const h=room.tradeHold;room.game.tradeOffers=room.game.tradeOffers.filter(x=>!(x.from===h.from&&x.to===h.to));delete room.tradeHold;}expireCampaign(room.game);delete room.game.dialogueTurn;room.speech=null;record(room,'The 60-minute match expired.');room.finished=Date.now();}
  async clear(){
   for(const ws of this.ctx.getWebSockets()){ws.serializeAttachment({});close(ws);}
   await this.ctx.storage.delete('room');await this.ctx.storage.deleteAlarm();
@@ -346,7 +416,7 @@ export class VaultRoom extends DurableObject {
   const {id}=attachment(ws);ws.serializeAttachment({});
   if(!id)return;
   const room=await this.saved();if(!room)return;
-  if(room.game)noteDeparture(room,id);
+  if(room.game)noteDeparture(room,id);if(room.lootClaim?.players.includes(id)){if(room.host===id||room.lootClaim.from===id)this.finishLootClaim(room,true);else{room.lootClaim.responses[id]="pass";if(room.lootClaim.phase==='roll'||allAnswered(room.lootClaim))this.finishLootClaim(room);}}
   if(room.socialPending&&[room.socialPending.from,room.socialPending.to].includes(id))this.settleSocial(room,'disconnected');if(room.game)setQuestMembership(room.game,id,null);if(room.questInvites)delete room.questInvites[id];if(room.tradeHold&&(room.tradeHold.from===id||room.tradeHold.to===id))this.finishHeldTrade(room,'cancel');
   if(room.paused){await this.publish(room);return;}
   if(room.game?.phase==='playing'&&(room.host===id||!this.sockets().length)){
@@ -377,13 +447,16 @@ export class VaultRoom extends DurableObject {
   if((!room.game&&now>=room.created+LOBBY_MS)||(room.finished&&now>=room.finished+timers.finished)){await this.clear();return;}
   if(room.finished||!room.game){await this.schedule(room);return;}
   if(room.socialPending&&now>=room.socialPending.expires){this.settleSocial(room,'expired');await this.publish(room);return;}
-  if(now>=room.deadline){this.expire(room);await this.publish(room);return;}if(room.tradeHold&&now>=room.tradeHold.deadline){this.finishHeldTrade(room,'cancel');await this.publish(room);return;}
+  if(now>=room.deadline){this.expire(room);await this.publish(room);return;}if(room.lootClaim&&now>=room.lootClaim.deadline){this.finishLootClaim(room,false,true);await this.publish(room);return;}if(room.tradeHold&&now>=room.tradeHold.deadline){this.finishHeldTrade(room,'cancel');await this.publish(room);return;}
   if(room.game.phase==='playing'&&!room.socialPending&&!room.game.dialogueTurn&&!room.botBlocked){
    const a=active(room.game),skip=a.jailTurns>0&&!a.keys;
    if(skip||a.bot){
     try{
      room.speech=null;
-     room.game.clock=Date.now();const round=room.game.round;room.game=skip?executeTurn(room.game,a.id,{kind:'end'}):executeBot(room.game);record(room,room.game.lastMove,round);
+     room.game.clock=Date.now();const round=room.game.round;
+     const choice=skip?null:botDecision(room.game);
+     if(choice?.action.kind==='grab-item'&&this.beginLootClaim(room,a.id,choice.action)){await this.publish(room);return;}
+     room.game=skip?executeTurn(room.game,a.id,{kind:'end'}):executeTurn(room.game,a.id,choice.action,{trace:choice.trace});record(room,room.game.lastMove,round);
      const next=active(room.game);
      room.botBurst=next&&(next.bot||(next.jailTurns>0&&!next.keys))?(room.botBurst||0)+1:0;
      room.botBlocked=room.botBurst>=32;

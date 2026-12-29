@@ -1,5 +1,6 @@
 // Authoritative d20 and damage dice. Actors share one hit formula and one mitigation formula.
 import {shieldCondition} from './inventory.js';
+import {questBladeReady,questLanceReady} from './equipment-state.js';
 export function die(s,sides){
  if(s.preview)return sides===20?13:Math.ceil(sides/2);
  let x=s.diceState??((s.seed^0x9e3779b9)>>>0);x=(Math.imul(x,1664525)+1013904223)>>>0;s.diceState=x;return 1+Math.floor(x/4294967296*sides);
@@ -16,9 +17,11 @@ export function profile(a,target,{relicRank=0,npc=false}={}){
  else if(relicRank>0){name='Relic spell';sides=10;gear=relicRank;scale=.5;magic=true;}
  else if(caster){if(charged){name='Spell';sides=a.spell?10:8;gear=(a.spell||0)+2+(a.blade?2:0);scale=.5;magic=true;}else{name='Dagger';sides=4;gear=1;scale=.5;}}
  else if(npc){name=a.name||'Creature';sides=a.appearance==='dragon'||a.species==='crocodile'?12:a.species==='snake'?6:a.type==='boss'||a.miniBoss?10:a.type==='sentinel'||a.id?.startsWith('guard-')?8:a.type==='goblin'?6:4;gear=(a.naturalDamage??Math.floor((a.level||0)/2))+(a.species==='crocodile'?4:0);scale=1;}
+ else if(questBladeReady(a)&&a.questWeapon==='blade'){name='Longsword';sides=8;gear=2;scale=1.5;}
+ else if(questLanceReady(a)&&(a.questWeapon==='lance'||!a.weapon&&!a.blade)){name='Lance';sides=12;gear=4;scale=1.25;}
  else if(a.race==='Dwarf'&&a.weapon){name='Axe';sides=8;gear=a.weapon||1;scale=1.5;}
  else if(a.race==='Halfling'){name=a.weapon?'Light blade':'Unarmed';sides=a.weapon?6:4;gear=a.weapon||0;scale=a.weapon?.75:.5;}
- else if(a.blade){name='Longsword';sides=8;gear=2;scale=1.5;}
+ else if(questBladeReady(a)){name='Longsword';sides=8;gear=2;scale=1.5;}
  else if(a.weapon){name='Weapon';sides=6;gear=a.weapon;}
  else{name='Unarmed';sides=4;scale=.5;}
  const str=strengthBonus(a.strength),training=Math.min(6,2+Math.max(0,Math.floor(((a.rank??1)-1)/2))),stamina=staminaPenalty(a),damageSTR=Math.trunc(str*scale);

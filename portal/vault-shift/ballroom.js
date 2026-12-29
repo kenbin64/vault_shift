@@ -13,7 +13,7 @@ export function ballroom(parent){
  }
  const floor=mesh(parent,new T.CylinderGeometry(2.96,3,.05,48),dark,0,.19,0)
  for(const radius of [1.18,2.85])mesh(floor,new T.TorusGeometry(radius,.022,6,56),gold,0,.04,0).rotation.x=Math.PI/2
- for(let i=0;i<6;i++){
+ for(let i=0;i<8;i++){
   const pair=new T.Group();parent.add(pair);groups.push(pair)
   for(let j=0;j<2;j++){
    const body=new T.Group();pair.add(body);body.position.z=j?.28:-.28;body.rotation.y=j?Math.PI:0;body.scale.set(.6,1,.6)
@@ -36,16 +36,24 @@ export function ballroom(parent){
  return (ms,state,actors,center)=>groups.forEach((g,i)=>{
   const guest=state.players.find(p=>p.level===4&&p.pos===24&&p.dance?.partner===i)
   const actor=guest&&actors.get(guest.id)
-  g.children[1].visible=!actor
+  const dancer=g.children[i%2];g.children[0].visible=!actor||dancer===g.children[0];g.children[1].visible=!actor||dancer===g.children[1]
   if(actor){
    const t=Math.max(0,Date.now()+state.clockOffset-guest.dance.start)/6000
    const a=t*2*Math.PI
-   g.position.set(.65*Math.cos(a),.24,.65*Math.sin(a));g.rotation.y=Math.PI/2-a
-   actor.group.position.set(center.x-1.3*Math.cos(a),actor.target.y,center.z-1.3*Math.sin(a))
-   actor.group.rotation.y=Math.PI/2-a
+   const x=Math.cos(a),z=Math.sin(a)
+   // Both models face +Z locally; account for the selected dancer's local yaw.
+   g.position.set(.65*x,.24,.65*z);g.rotation.y=Math.atan2(-x,-z)-dancer.rotation.y
+   const origin=parent.getWorldPosition(new T.Vector3())
+   const radial=parent.localToWorld(new T.Vector3(x,0,z)).sub(origin).normalize()
+   const guestPosition=origin.clone().addScaledVector(radial,-1.3)
+   const partnerPosition=dancer.getWorldPosition(new T.Vector3())
+   const actorParent=actor.group.parent
+   if(actorParent){actorParent.worldToLocal(guestPosition);actorParent.worldToLocal(partnerPosition)}
+   actor.group.position.set(guestPosition.x,actor.target.y,guestPosition.z)
+   actor.group.rotation.y=Math.atan2(partnerPosition.x-guestPosition.x,partnerPosition.z-guestPosition.z)
    return
   }
-  const t=ms*.001,a=i*Math.PI/3+t*.13,r=2.06+.16*Math.sin(1.4*t+i)
+  const t=ms*.001,a=i*Math.PI/4+t*.13,r=2.06+.16*Math.sin(1.4*t+i)
   g.position.set(r*Math.cos(a),.23+.025*Math.sin(3*t+i),r*Math.sin(a))
   g.rotation.y=a+t*.76+.18*Math.sin(t*2+i)
  })

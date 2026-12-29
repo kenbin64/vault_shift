@@ -13,7 +13,11 @@ const ring=()=>geo('ring',()=>new T.TorusGeometry(1,.105,10,28));
 const material=(color,metal=0)=>{const k=color+'|'+metal;if(!materials.has(k))materials.set(k,carvedWoodMaterial(color,metal?.42:.76,metal,!metal));return materials.get(k);};
 // Only equipped ranks count; cosmetic roles never supply weapons or armor.
 const rank=(row,key)=>key==='shield'&&row.shieldIntegrity===0?0:Math.max(0,Number(row[key])||0);
-export const equipmentVisualKey=row=>['armor','helmet','mask','weapon','shield','spell'].map(k=>rank(row,k)).join(':');
+// Older save rows may omit selection. Only an earned legacy quest weapon or an
+// explicit equipped selection appears; newly acquired but stowed gear never does.
+export const visibleQuestWeapon=row=>row.questWeapon!==undefined?row.questWeapon:row.lance&&row.level===2?'lance':row.blade?'blade':row.lance?'lance':null;
+export const visibleFireMail=row=>row.fireMailEquipped===true||row.fireMailEquipped===undefined&&!!row.fireMail;
+export const equipmentVisualKey=row=>[...['armor','helmet','mask','weapon','shield','spell'].map(k=>rank(row,k)),visibleQuestWeapon(row)||'',Number(visibleFireMail(row))].join(':');
 export class WoodenAdventurer {
  constructor(row,{base=true,npc=false,style='carved',detail='high'}={}){
   this.row=row;this.a=normalizeAppearance(row.appearance,row.race);this.root=new T.Group();this.root.name='wooden-adventurer';this.root.userData={race:row.race,role:row.role,appearance:{...this.a},playerColor:row.color||null};this.body=new T.Group();this.root.add(this.body);this.isNpc=npc;
@@ -23,7 +27,7 @@ export class WoodenAdventurer {
   if(carved){
     const profile=visualProfile(rac,row.visualKind);
     this.body.scale.set(profile.width*(female?.91:male?1.04:1),profile.height,profile.width);
-    buildCarvedHuman(this.body,this.a,row,detail);
+    buildCarvedHuman(this.body,this.a,{...row,questWeapon:visibleQuestWeapon(row)},detail);
     // Preserve the v120 selectable styles for real players.
     if(!npc){this.buildHair();this.buildBeard();this.buildStarterHat();}
   }else{this.buildBody();this.buildFace();this.buildHair();this.buildClothing();this.buildStarterHat();}
@@ -141,18 +145,34 @@ export class WoodenAdventurer {
   }
  }
  buildKit(){const b=this.body,r=this.row.race,role=this.row.role,armorRank=rank(this.row,'armor'),royal=this.isNpc&&/Royal (castle|throne) guard/.test(this.row.rankTitle||''),guardDuty=this.isNpc&&/guard/i.test(this.row.rankTitle||'')&&this.row.damage>0;
-  if(armorRank){const color=armorRank===1?'#85613E':armorRank===2?'#8C969D':armorRank===3?'#ADB7BE':'#C58757';const group=new T.Group();group.name='equipped-armor';b.add(group);
+  if(armorRank||visibleFireMail(this.row)){const color=visibleFireMail(this.row)?'#B96136':armorRank===1?'#85613E':armorRank===2?'#8C969D':armorRank===3?'#ADB7BE':'#C58757';const group=new T.Group();group.name=visibleFireMail(this.row)?'equipped-fire-mail':'equipped-armor';b.add(group);
     this.oval(group,color,0,.92,.192,.226,.24,.085).material=material(color,armorRank>1?.40:0);
     for(const sign of [-1,1])this.oval(group,color,sign*.26,1.047,.012,.133,.098,.137).material=material(color,armorRank>1?.40:0);
+    if(visibleFireMail(this.row)){this.oval(group,'#E3AC57',0,.92,.265,.075,.105,.018).name='fire-mail-medallion';for(const side of [-1,1])this.oval(group,'#BF492E',side*.26,1.05,.08,.091,.055,.083).name='fire-mail-trim';}
     // Torso armor and headgear are independent earned equipment.
   }
   if(rank(this.row,'helmet')||royal){const helmet=this.oval(b,'#AAB6BF',0,1.62,-.035,.283,.137,.25);helmet.name='equipped-helmet';helmet.material=material('#AAB6BF',.40);}
   if(rank(this.row,'mask')){const tint=['','#8355a6','#c9cdd6','#e4be63'][Math.min(3,rank(this.row,'mask'))];const m=new T.Group();m.name='masquerade-mask';b.add(m);for(const side of [-1,1]){const trim=this.oval(m,tint,side*.11,1.49,.22,.115,.068,.025);trim.material=material(tint,.25);this.oval(m,'#20202c',side*.11,1.49,.243,.058,.032,.018);}this.piece(m,box(),tint,0,1.485,.23,.055,.045,.025);}
   if(rank(this.row,'shield')){const sh=this.oval(b,'#AAB6BF',-.38,.74,.12,.18,.24,.06);sh.name='equipped-shield';sh.material=material('#AAB6BF',.45);}
   if(royal){const badge=this.piece(b,box(),'#E9C765',.10,1.02,.29,.075,.085,.025,.5);badge.name='npc-royal-insignia';}
-  if(!guardDuty&&!rank(this.row,'weapon')&&!rank(this.row,'spell'))return;
+  const quest=visibleQuestWeapon(this.row);if(!guardDuty&&!quest&&!rank(this.row,'weapon')&&!rank(this.row,'spell'))return;
   const kit=new T.Group();kit.name=guardDuty?'npc-duty-weapon':'equipped-weapon';kit.position.set(.34,.67,.07);kit.rotation.z=-.15;b.add(kit);
-  if(r==='Dwarf'&&rank(this.row,'weapon')){this.piece(kit,cyl(),'#805B3B',0,.02,0,.038,.70,.038);this.piece(kit,box(),'#ADB7BE',.10,.31,0,.28,.20,.08,.4);}
+  if(quest==='lance'){
+   // The actual carved right hand is centered at (.355,.674,.045). The shaft
+   // crosses that grip, its long metal point projects forward in the attack direction.
+   kit.name='equipped-dragon-lance';kit.position.set(.355,.674,.045);kit.rotation.set(1.16,0,-.05);
+   this.piece(kit,cyl(),'#704627',0,.23,0,.038,1.90,.038).name='lance-wood-shaft';
+   this.piece(kit,cyl(),'#C7A15E',0,0,0,.050,.24,.050,.3).name='lance-grip';
+   this.piece(kit,cyl(),'#C7A15E',0,1.14,0,.065,.15,.065,.4).name='lance-gilt-collar';
+   this.piece(kit,cone(),'#BFCBD0',0,1.39,0,.13,.48,.10,.62).name='lance-steel-point';
+   this.piece(kit,cyl(),'#A8B2B9',0,-.76,0,.048,.12,.048,.4).name='lance-butt-cap';
+  }else if(quest==='blade'){
+   kit.name='equipped-quest-longsword';kit.position.set(.355,.674,.045);kit.rotation.z=-.18;
+   this.piece(kit,box(),'#C5D2D8',0,.36,0,.11,.82,.052,.56).name='longsword-blade';
+   this.piece(kit,box(),'#E0B45C',0,-.06,0,.28,.052,.074,.4).name='longsword-crossguard';
+   this.piece(kit,cyl(),'#6B422B',0,-.15,0,.041,.18,.041).name='longsword-grip';
+   this.oval(kit,'#D9AB54',0,-.25,0,.061,.048,.056).name='longsword-pommel';
+  }else if(r==='Dwarf'&&rank(this.row,'weapon')){this.piece(kit,cyl(),'#805B3B',0,.02,0,.038,.70,.038);this.piece(kit,box(),'#ADB7BE',.10,.31,0,.28,.20,.08,.4);}
   else if(rank(this.row,'spell')&&['mage','healer'].includes(role)){kit.name='equipped-magic';this.piece(kit,cyl(),'#845A3B',0,.20,0,.037,.87,.037);this.oval(kit,'#64CED5',0,.67,0,.085,.094,.085);}
   else{this.piece(kit,box(),'#B9C5C9',0,.21,0,.075,r==='Halfling'?.35:.52,.045,.45);this.piece(kit,box(),'#C6A165',0,-.04,0,.18,.035,.055,.30);this.piece(kit,cyl(),'#5E3D2A',0,-.115,0,.035,.15,.035);}
  }

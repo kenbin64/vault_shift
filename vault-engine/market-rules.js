@@ -49,10 +49,18 @@ export function marketActions(s,p,n,d){
  for(const give of [...new Set([...saleKinds,...(p.sigils||[]).map(x=>'sigil:'+x)])])if(canSell(d.peekDrop(p,give),isForest(p,d)))out.push({kind:'market-sell',target:n.id,give});
  return out;
 }
+// A quote holds its initiator's unused action until agreement or cancellation.
+// An invalidated quote offers cancellation only, never an unauthorized transfer.
+export function pendingMarketActions(s,p,d){
+ const q=p.marketQuote;if(!q)return [];
+ if(!validQuote(s,p,q,d))return [{kind:'market-cancel',target:q.target}];
+ return marketActions(s,p,s.merchants.find(n=>n.id===q.target),d);
+}
 export function applyMarket(s,p,a,d){
  const n=s.merchants.find(x=>x.id===a.target);
- if(!n||!marketActions(s,p,n,d).some(x=>x.kind===a.kind&&x.give===a.give))throw Error('Invalid merchant transaction.');
- if(a.kind==='market-cancel'){delete p.marketQuote;d.log(n.name+': Perhaps another time.');return;}
+ const choices=p.marketQuote?pendingMarketActions(s,p,d):n?marketActions(s,p,n,d):[];
+ if(!choices.some(x=>x.kind===a.kind&&x.target===a.target&&x.give===a.give))throw Error('Invalid merchant transaction.');
+ if(a.kind==='market-cancel'){delete p.marketQuote;d.log((n?.name||'Merchant')+': Perhaps another time.');return;}
  if(a.kind==='market-commit'){if(!settle(s,p,p.marketQuote,d,true))throw Error('Trade is no longer possible.');return;}
  const trust=d.trustOf(n,p),forest=isForest(p,d);
  if(a.kind==='market-counter'){

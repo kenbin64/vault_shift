@@ -293,7 +293,7 @@ export function buildCarvedHuman(body,a,row,detail='high'){
    cyl(gold,0,1.765,0,.229,.052,.202);
   }
   // A plain decorative walking staff has no combat attributes.
-  if(!row.spell){const staff=cyl('#8E6238',.43,.86,.07,.027,1.37,.027);staff.rotation.z=-.09;staff.name='cosmetic-wizard-staff';orb('#A68154',.48,1.55,.08,.058,.072,.058);}
+  if(!row.spell&&!row.questWeapon){const staff=cyl('#8E6238',.43,.86,.07,.027,1.37,.027);staff.rotation.z=-.09;staff.name='cosmetic-wizard-staff';orb('#A68154',.48,1.55,.08,.058,.072,.058);}
  }else if(kind==='elf'){
   for(const side of [-1,1]){const leaf=p(soft,tone(a.body,.73),side*.17,1.073,.17,.26,.13,.085);leaf.rotation.z=side*.39;}
   block(gold,.05,.945,.22,.045,.25,.035).rotation.z=-.53;
@@ -302,7 +302,7 @@ export function buildCarvedHuman(body,a,row,detail='high'){
   clothCap();for(const side of [-1,1])block('#A98450',side*.23,.91,.15,.115,.15,.06).rotation.z=-side*.22;
  }else if(kind==='halfling'){
   for(const side of [-1,1]){block('#94513C',side*.105,.92,.185,.15,.36,.052);block(trim,side*.055,.91,.222,.025,.31,.02);orb(gold,side*.09,.82,.229,.02,.02,.012,false);}
-  if(!row.weapon){const stick=cyl('#9B714A',.41,.54,.08,.025,.83,.025);stick.name='cosmetic-walking-stick';stick.rotation.z=-.11;}
+  if(!row.weapon&&!row.questWeapon){const stick=cyl('#9B714A',.41,.54,.08,.025,.83,.025);stick.name='cosmetic-walking-stick';stick.rotation.z=-.11;}
  }else if(kind==='imp'){
   for(const side of [-1,1]){const horn=cone('#6C4329',side*.17,1.79,-.04,.074,.23,.074);horn.rotation.z=-side*.42;}
   const tail=p(geo('imp-tail',()=>new T.TubeGeometry(new T.CatmullRomCurve3([new T.Vector3(0,0,0),new T.Vector3(.28,0,-.1),new T.Vector3(.52,.25,-.09),new T.Vector3(.50,.48,-.01)]),16,.045,8,false)),a.skin,0,.58,-.18,1,1,1);tail.name='imp-tail';cone(a.skin,.50,1.11,-.19,.087,.17,.06);

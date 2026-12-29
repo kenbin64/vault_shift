@@ -1,4 +1,5 @@
 import {DIRECTIONS} from './public/hex.js'
+import {grantQuestWeapon,grantQuestShield} from './equipment-state.js'
 export const hub=12
 // Six binary switches. The scramble is built from legal taps so it always has an inverse.
 export const toggle=(mask,i)=>mask^(1<<i)^(1<<((i+1)%6))^(1<<((i+5)%6))
@@ -25,13 +26,12 @@ export function lockActions(s,p){
  return DIRECTIONS.flatMap((_,to)=>h.opened.includes(to)?[]:[{kind:'open-hex',to}])
 }
 function grant(p){
- p.blade=true
- p.shield=Math.max(2,p.shield);delete p.shieldIntegrity
+ grantQuestWeapon(p,'blade');grantQuestShield(p,2)
 }
 function sacrifice(p){
  for(const key of ['gold','keys','food','turnTokens','scryRelics','manaCrystals','flint','spell','armor','helmet','shield','shieldIntegrity','weapon','relics','weaponIntegrity'])p[key]=0
  for(const key of ['spareWeapons','spareSpells','spareArmor','spareHelmets','spareShields','foodQuality','mushrooms','flasks','torches','bags'])p[key]=[]
- p.starterBag=0;p.spareWeaponConditions=[];p.spareShieldConditions=[];p.activeTorch=null;p.mushroomBuff=null
+ p.questWeapon=null;p.questShieldPending=0;p.starterBag=0;p.spareWeaponConditions=[];p.spareShieldConditions=[];p.activeTorch=null;p.mushroomBuff=null
 }
 export function resolveLock(s,p,a,{log,travelParty,capturePlayer}){
  const h=p.hex,i=a.to

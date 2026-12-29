@@ -12,7 +12,7 @@ import {solve} from './ring.js';
 import {inventoryStats,weaponStrength,canReceive,removeItem,receive} from './inventory.js';
 import {branchRank} from './vendor/mxyz/workbench/lazy-rank.js';
 import {DIRECTIONS,edge,near} from './public/hex.js';
-import {resolvePendingGuardCounter,assessThrone,followers,DRAGON_LEVEL,openings,canStrike,neighbors,passableNeighbors,active,applyCore,applyMonster,endTurn,legalActions,monsterActions,pathDistance,actionId,STAIRS,EXIT,LEVELS,CASTLE_START,castLevelClear,openCastlePortals,knownTo,unlockedLevel,portalPosition,royalGuardsCleared,royalRivals,hostileGuard,royalAllegianceOptions,applyRoyalAllegiance,progressDefeated,trustOf,combatGear,magicUser,merchantActions,prisonerActions,applyPrisoner} from './rules.js';
+import {retireProhibitedCouriers,resolvePendingGuardCounter,assessThrone,followers,DRAGON_LEVEL,openings,canStrike,neighbors,passableNeighbors,active,applyCore,applyMonster,endTurn,legalActions,monsterActions,pathDistance,actionId,STAIRS,EXIT,LEVELS,CASTLE_START,castLevelClear,openCastlePortals,knownTo,unlockedLevel,portalPosition,royalGuardsCleared,royalRivals,hostileGuard,royalAllegianceOptions,applyRoyalAllegiance,progressDefeated,trustOf,combatGear,magicUser,merchantActions,prisonerActions,applyPrisoner} from './rules.js';
 import {publicMove,habitatScore,isWanderer} from './rules.js';
 
 const bounded=n=>Math.max(.02,Math.min(1,n));
@@ -152,7 +152,8 @@ function forestDecision(s,p,actions){
  const recover=s.opening&&needsForestCure(p)&&!s.opening.safe.includes(p.pos);const targets=recover?[s.opening.wilds]:p.ankh?(s.fishingPassage&&!p.fishPassageEarned?[s.forest.riverRoute[0]]:[s.forest.gate]):trialsComplete(p)?[s.forest.queen]:s.forest.trials.filter(t=>!p.forestTrials[t.id].done).map(t=>t.pos);
  const hasToll=p.riverVoyage||p.mushrooms?.some(m=>m.known&&m.contents==='common');
  const visible=targets.filter(pos=>map.has(pos));const supplies=[...map].filter(pos=>(!s.opening||s.opening.safe.includes(pos)===s.opening.safe.includes(p.pos))&&s.boards[FOREST_LEVEL][pos].stash?.some(m=>m.kind==='mushroom'&&m.known&&m.contents==='common'));
- const wanted=s.opening&&visible.length?new Set([...visible,...(!hasToll?supplies:[])]):!hasToll&&supplies.length?new Set(supplies):visible.length?new Set(visible):null;
+ const weapons=!magicUser(p)&&!p.weapon&&!p.spareWeapons.length?[...map].filter(pos=>pos!==p.pos&&(!s.opening||s.opening.safe.includes(pos)===s.opening.safe.includes(p.pos))&&(s.boards[FOREST_LEVEL][pos].weapon||s.boards[FOREST_LEVEL][pos].stash.some(i=>i.kind==='weapon'&&(!i.rewardOwners||i.rewardOwners.includes(p.id))))):[];
+ const wanted=weapons.length?new Set(weapons):s.opening&&visible.length?new Set([...visible,...(!hasToll?supplies:[])]):!hasToll&&supplies.length?new Set(supplies):visible.length?new Set(visible):null;
  const seen=new Set([p.pos]),q=[{pos:p.pos,first:null}];
  for(const cur of q){
    if(cur.first!==null&&(wanted?wanted.has(cur.pos):!map.has(cur.pos))){
@@ -175,6 +176,14 @@ function forestDecision(s,p,actions){
 }
 export function botDecision(state){
   const p=active(state),actions=legalActions(state,p.id);
+  if(p.marketQuote){const action=actions.find(a=>a.kind==='market-commit')||actions.find(a=>a.kind==='market-cancel');if(action)return {action,trace:{actor:p.name,chosen:actionId(action),engine:'Merchant negotiation'}};}
+  if(p.castleAlert||p.arrestGuard){const a=actions.find(x=>x.kind==='court-flee')||actions.find(x=>x.kind==='court-surrender');if(a)return {action:a,trace:{actor:p.name,chosen:actionId(a),engine:'Castle arrest response'}};}
+  const prepare=actions.find(a=>a.kind==='equip-quest-blade'&&p.level<=1||a.kind==='equip-quest-lance'&&p.level===2||a.kind==='equip-fire-mail'||a.kind==='equip-quest-shield'||a.kind==='equip-spare-weapon'&&!p.weapon||a.kind==='equip-spare-shield'&&!p.shield||a.kind==='equip-spare-armor'&&!p.armor||a.kind==='equip-spare-helmet'&&!p.helmet);
+  if(prepare)return {action:prepare,trace:{actor:p.name,chosen:actionId(prepare),engine:'Equipment preparation'}};
+  if(!magicUser(p)&&!p.weapon&&!p.spareWeapons.length){
+   const weapon=actions.find(a=>a.kind==='grab-item'||a.kind==='swap-room-item');
+   if(weapon)return {action:weapon,trace:{actor:p.name,chosen:actionId(weapon),engine:'Acquire visible weapon'}};
+  }
   const manaAction=magicUser(p)&&!p.jailTurns?(p.mana<=p.maxMana-5&&actions.find(a=>a.kind==='use-mana-crystal-here'||a.kind==='use-mana-crystal'||a.kind==='combat-recover'&&a.give==='mana-crystal')||p.mana<=4&&actions.find(a=>a.kind==='combat-recover'&&a.give==='potion')||p.mana<=4&&p.flasks[0]?.known&&p.flasks[0].contents==='healing-potion'&&actions.find(a=>a.kind==='drink')||p.mana<=4&&p.mushrooms?.[0]?.known&&['power','revival'].includes(p.mushrooms[0].contents)&&actions.find(a=>a.kind==='eat-mushroom')||!p.manaCrystals&&state.boards[p.level][p.pos].stash?.some(i=>i.kind==='mana-crystal'&&(!i.rewardOwners||i.rewardOwners.includes(p.id)))&&actions.find(a=>a.kind==='collect')||p.mana<=3&&!p.manaCrystals&&actions.find(a=>a.kind==='identify-supply'&&a.give==='flask')):null;
   if(manaAction)return {action:manaAction,trace:{actor:p.name,chosen:actionId(manaAction),engine:'Finite mana management'}};
   if(p.level===FOREST_LEVEL){const action=forestDecision(state,p,actions);if(action)return {action,trace:{actor:p.name,chosen:actionId(action),engine:'Forest path rules'}};}
@@ -185,11 +194,13 @@ export function botDecision(state){
 
     ||actions.find(a=>a.kind==='earn-relics'&&p.gold<7)
     ||actions.find(a=>a.kind==='hire-sword'&&crew<3)
-    ||actions.find(a=>a.kind==='buy-loyalty'&&crew<4)
+    ||actions.find(a=>a.kind==='rally-company'&&crew<4)
     ||actions.find(a=>a.kind==='rally-company'&&crew>=4)
     ||actions.find(a=>a.kind==='buy-mask'&&courtNeedsMask(p,state))
     ||actions.find(a=>a.kind==='earn-mask-fee'&&courtNeedsMask(p,state))
+    ||actions.find(a=>a.kind==='equip-quest-blade'&&p.level<=1||a.kind==='equip-quest-lance'&&p.level===2||a.kind==='equip-fire-mail'||a.kind==='equip-quest-shield'||a.kind==='equip-spare-weapon'&&!p.weapon||a.kind==='equip-spare-shield'&&!p.shield||a.kind==='equip-spare-armor'&&!p.armor)
     ||actions.find(a=>['stairs','finish-dance','jam-gears','dash-gears'].includes(a.kind))
+    ||actions.find(a=>a.kind==='court-pay')||actions.find(a=>a.kind==='court-refuse')
     ||actions.find(a=>a.kind==='ask-dance')
     ||actions.find(a=>a.kind==='finish'&&state.monsters.some(m=>m.id===a.target&&m.miniBoss))
     ||actions.find(a=>a.kind==='attack'&&state.monsters.some(m=>m.id===a.target&&(m.type==='boss'||m.miniBoss)))
@@ -219,7 +230,9 @@ export function botDecision(state){
     if(action.kind==='move'||action.kind==='sneak-guard'||action.kind==='stairs'||action.kind==='ascend')goal=bounded(goal+.10+(!knownTo(state,p,n.level,n.pos)?.15:0));
     if(action.kind==='rotate'&&delta===0)goal=.19;
     if(action.kind==='equip-spare-weapon')goal=combatGear(n)>combatGear(p)?.99:.08;
-    if(action.kind==='equip-spare-shield')goal=!p.shield?.92:.08;
+    if(action.kind==='equip-spare-shield')goal=n.shield>p.shield?.92:.08;
+    if(action.kind==='equip-spare-armor')goal=n.armor>p.armor?.94:.08;
+    if(action.kind==='equip-spare-helmet')goal=n.helmet>p.helmet?.91:.08;
     if(action.kind==='rotate-rune')goal=state.dragonPuzzle.dials[action.to]!==state.dragonPuzzle.target[action.to]?1:.03;
     if(action.kind==='claim-dragon-cache')goal=.99;
     if(action.kind==='finish')goal=.65;
@@ -251,7 +264,7 @@ export function botDecision(state){
     }
     if(action.kind==='eat-mushroom'||action.kind==='eat-mushroom-here')goal=p.hp<p.maxHp/3?.75:.18;
     if(action.kind==='collect-bag')goal=n.bags.length>p.bags.length&&inventoryStats(p).slots>=inventoryStats(p).slotLimit-1?.88:.09;
-    if(action.kind==='collect'){
+    if(['collect','grab-item'].includes(action.kind)){
       const gearGain=combatGear(n)>combatGear(p)||n.armor>p.armor;
       const supplyGain=n.food>p.food||n.flasks.length>p.flasks.length;
       const lootGain=n.gold>p.gold||n.keys>p.keys||n.bags.length>p.bags.length;
@@ -284,7 +297,7 @@ export function botDecision(state){
     capacity:ranked.capacity,pruned:ranked.pruned,score:ranked.bestScore,chosen:actionId(selected.action),proof:ranked.proof}};
 }
 export function monsterDecision(s,m){
-  const targets=[...s.players.filter(p=>!p.jailTurns&&p.level===m.level),...s.prisoners.filter(n=>n.status==='free'&&n.hp>0&&n.level===m.level)];
+  const targets=[...s.players.filter(p=>!p.jailTurns&&p.level===m.level&&(!hostileGuard(m)||!p.fairyVeil)),...s.prisoners.filter(n=>n.status==='free'&&n.hp>0&&n.level===m.level)];
   const options=monsterActions(s,m);
   if(isMagical(m)){const recharge=options.find(a=>a.kind==='recharge-magic');if(recharge&&!m.defensiveAgainst?.length)return recharge;const defender=options.find(a=>a.kind==='defend-magic');if(defender){const aggressor=s.players.find(p=>p.id===defender.target);const escape=options.filter(a=>a.kind==='move').sort((a,b)=>near(b.to,aggressor.pos)-near(a.to,aggressor.pos))[0];if(escape&&near(escape.to,aggressor.pos)>0)return escape;return defender;}}
   const engaged=targets.filter(n=>m.engagedAdventurers?.includes(n.id));
@@ -339,7 +352,7 @@ export function merchantDecision(s,m){
   return rows.find(r=>r.id===ranked.winners[0].id).action;
 }
 export function prisonerDecision(s,n){
-  const players=s.players.filter(p=>p.level===n.level&&!p.jailTurns);
+  const players=s.players.filter(p=>p.level===n.level&&!p.jailTurns&&(!['hostile','thief'].includes(n.role)||!p.fairyVeil));
   const targets=n.role==='guide'?players.filter(p=>p.id===n.rescuer):n.role==='courier'?players.filter(p=>p.hp<p.maxHp||p.energy<12):n.role==='hostile'?players:[];
   const before=closest(s,n,targets);
   const options=prisonerActions(s,n);
@@ -362,9 +375,20 @@ export function executeTurn(state,id,action,{trace=null,holdTurn=false}={}){
   if(state.ap!==1||active(state).id!==id||state.phase!=='playing')throw new Error('This adventurer does not have an unused action this turn.');
   const wantBonus=action.useTurnToken===true,oldActor=active(state);
   if(action.useTurnToken!==undefined&&typeof action.useTurnToken!=='boolean')throw new Error('Invalid turn token request.');
-  if(wantBonus&&(!(oldActor.turnTokens>0)||state.bonusTurn===id||oldActor.jailTurns||['end','submit-jail'].includes(action.kind)))throw new Error('A turn token is unavailable for this action.');
-  const next=structuredClone(state);next.interactionEvents=[];next.battleEvents=[];next.privateLogActor=id;if(wantBonus)next.deferGuardCounterFor=id;
-  applyCore(next,id,action);delete next.deferGuardCounterFor;if(next.ap!==0)throw new Error('An accepted action must use exactly one action point.');next.committedActions=(next.committedActions??0)+1;const actor=next.players.find(p=>p.id===id);actor.actionsTaken=(actor.actionsTaken??0)+1;
+  if(wantBonus&&(!(oldActor.turnTokens>0)||state.bonusTurn===id||oldActor.jailTurns||oldActor.castleAlert||['end','submit-jail','court-flee','court-surrender'].includes(action.kind)))throw new Error('A turn token is unavailable for this action.');
+  const next=structuredClone(state);retireProhibitedCouriers(next);next.interactionEvents=[];next.battleEvents=[];next.privateLogActor=id;if(wantBonus)next.deferGuardCounterFor=id;
+  applyCore(next,id,action);delete next.deferGuardCounterFor;const actor=next.players.find(p=>p.id===id);
+  // A still-pending merchant negotiation is a revision, but not a completed turn.
+  // Only the terminal outcome consumes an action point, bonus or world tick.
+  if(next.ap===1&&actor.marketQuote&&['market-ask','market-ask-gold','market-sell','market-counter'].includes(action.kind)){
+    next.lastMove=publicMove(next,id,action);next.revision++;if(trace)next.aiTrace=trace;
+    delete next.privateLogActor;return next;
+  }
+  if(next.ap===1&&action.kind==='question-dancer'&&active(next).courtQuestion){
+    if(wantBonus)throw new Error('A turn token may only be used when the court transaction is completed.');
+    next.lastMove=publicMove(next,id,action);next.revision++;delete next.privateLogActor;return next;
+  }
+  if(next.ap!==0)throw new Error('An accepted action must use exactly one action point.');next.committedActions=(next.committedActions??0)+1;actor.actionsTaken=(actor.actionsTaken??0)+1;
   if(state.bonusTurn===id){delete next.bonusTurn;resolvePendingGuardCounter(next,actor);}
   if(wantBonus&&next.phase==='playing'&&!actor.jailTurns){if(!removeItem(actor,'turn-token'))throw new Error('Keep one turn token for the bonus action.');next.pendingBonus=id;log(next,actor.name+' spent one turn token for a single bonus action.',id);}
   else if(wantBonus){resolvePendingGuardCounter(next,actor);}
@@ -394,6 +418,7 @@ function finishTurn(next){
       }
       for(const m of next.monsters)if(m.hp>0&&!acted.has(m.id))applyMonster(next,m.id,monsterDecision(next,m));
       for(const npc of next.prisoners)if(npc.status==='free'&&npc.hp)applyPrisoner(next,npc.id,prisonerDecision(next,npc));
+      for(const p of next.players)delete p.fairyVeil;
       openCastlePortals(next);
       assessThrone(next,actor);
       for(const merchant of next.merchants){if(merchant.maskSeller)continue;const choice=merchantDecision(next,merchant);if(choice.kind==='move')merchant.pos=choice.to;}
@@ -407,5 +432,6 @@ export function executeBot(state){
   const choice=botDecision(state);
   return executeTurn(state,active(state).id,choice.action,{trace:choice.trace});
 }
+
 
 

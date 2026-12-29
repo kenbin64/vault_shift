@@ -51,11 +51,11 @@ test('jail and reset outcomes',()=>{
 test('secret wish removes property and grants sword and shield',()=>{
  const s=newGame();unlock(s);door(s,'fairy');const p=s.players[0];p.keys=2;p.armor=2
  play(s,'fairy-wish',undefined,'secret')
- assert.ok(p.blade&&p.shield);assert.equal(p.gold+p.keys+p.armor+p.bags.length,0)
+ assert.ok(p.blade&&p.questShieldPending===2);assert.equal(p.shield,0);assert.equal(p.questWeapon,null);assert.equal(p.gold+p.keys+p.armor+p.bags.length,0);play(s,'equip-quest-shield');assert.ok(p.shield)
 })
 test('sword boosts attacks and shield absorbs damage',()=>{
  const s=newGame(),p=s.players[0],m=s.monsters[0],base=strikeDamage(p,m)
- unlock(s);door(s,'blade');assert.ok(strikeDamage(p,m)>base)
+ unlock(s);door(s,'blade');assert.equal(strikeDamage(p,m),base);play(s,'equip-quest-blade');play(s,'equip-quest-shield');assert.ok(strikeDamage(p,m)>base)
  damagePlayer(s,p,4);assert.equal(p.hp,p.maxHp-1)
 })
 test('Warden drops lance and runes still block stairs',()=>{
@@ -70,7 +70,7 @@ test('dragon demands lance and armor reduces breath',()=>{
  let start
  do{start=s.diceState;hit()}while(!p.lastIncoming.hit||p.lastIncoming.damage<2)
  const hurt=p.maxHp-p.hp;p.hp=p.maxHp;s.diceState=start
- place(s,2,s.boards[2].find(t=>t.fireMail).id);play(s,'take-fire-mail')
+ place(s,2,s.boards[2].find(t=>t.fireMail).id);play(s,'take-fire-mail');assert.equal(p.fireMailEquipped,false);play(s,'equip-fire-mail')
  place(s,2,m.pos);hit();assert.ok(p.maxHp-p.hp<hurt)
  p.lance=true;assert.throws(()=>play(s,'attack',undefined,m.id))
  p.shield=2;p.shieldIntegrity=13;p.fireMail=false;assert.throws(()=>play(s,'attack',undefined,m.id))
@@ -142,9 +142,9 @@ test('every dancer can decline and premium masks increase acceptance',()=>{
   assert.equal(p.dance.partner,i)
  }
 })
-test('dance must finish, only the correct guest awards the unique jewel, wrong accepted dances can continue the search',()=>{
+test('dance must finish, only a correct guest awards a jewel, wrong accepted dances can continue the search',()=>{
  const s=newGame(),p=place(s,4,24);p.mask=3;s.clock=500;
- const holder=s.guests.findIndex(g=>g.jewelHolder),wrong=(holder+1)%6;
+ const holder=s.guests.findIndex(g=>g.jewelHolder),wrong=s.guests.findIndex(g=>!g.jewelHolder);
  play(s,'ask-dance',wrong);assert.ok(p.dance);assert.ok(!p.jewel);
  assert.throws(()=>play(s,'finish-dance'),/underway/);
  s.clock+=6000;play(s,'finish-dance');assert.ok(!p.jewel&&!p.danced);
@@ -169,13 +169,13 @@ test('hiring and payroll use real gold, and no one works without pay',()=>{
  assert.equal(p.gold,0);assert.equal(followers(s,p).length,0)
  p.gold=1;assert.equal(followers(s,p).length,0)
 })
-test('a guard can refuse, then another joins and fights for pay',()=>{
+test('guards may refuse or voluntarily join after recognized deeds, never for pay',()=>{
  const s=newGame(),p=s.players[0],g=s.guards.find(n=>n.level===5)
  p.level=5;p.pos=g.a;p.gold=14;s.gearsStopped=true;g.loyal=true;g.courage=1;g.defectBias=.1
- play(s,'buy-loyalty',undefined,g.id);assert.equal(p.gold,14);assert.notEqual(g.allyTo,p.id)
+ assert.ok(!legalActions(s,p.id).some(a=>a.kind==='buy-loyalty'));p.reputation.renown=5;play(s,'rally-company',undefined,g.id);assert.equal(p.gold,14);assert.notEqual(g.allyTo,p.id)
  const other=s.guards.filter(n=>n.level===5)[1];p.pos=other.a;other.loyal=false;other.courage=.1;other.defectBias=.9
- play(s,'buy-loyalty',undefined,other.id);assert.equal(p.gold,10);assert.equal(other.allyTo,p.id)
- assert.ok(followers(s,p).includes(other));p.gold=0;payCompany(s,p);assert.equal(other.disposition,'deserted')
+ play(s,'rally-company',undefined,other.id);assert.equal(p.gold,14);assert.equal(other.allyTo,p.id)
+ assert.ok(followers(s,p).includes(other));p.gold=0;payCompany(s,p);assert.equal(other.disposition,'allied')
 })
 import {assessThrone,kingDecision,canStrike} from '../rules.js'
 import {willFight} from '../character.js'
@@ -226,7 +226,7 @@ test('backtrack from dragon level for a replacement shield before the dragon fal
  const s=newGame(),p=place(s,2),m=s.monsters.find(n=>n.id==='boss1')
  m.defeated=true;m.hp=0;m.disposition='killed';s.dragonPuzzle.solved=true;s.dragonPuzzle.questSigilHolder=p.id
  play(s,'ascend');assert.equal(p.level,1);assert.equal(p.pos,m.pos)
- play(s,'reforge-shield');assert.ok(p.shield);play(s,'stairs');assert.equal(p.level,2)
+ play(s,'reforge-shield');assert.equal(p.shield,0);assert.ok(p.questShieldPending);play(s,'equip-quest-shield');assert.ok(p.shield);play(s,'stairs');assert.equal(p.level,2)
 })
 test('seed 88 full campaign reaches the living King through legal actions',()=>{
  let s=newGame(88),p=s.players[0]
@@ -308,16 +308,16 @@ test('unchanged dancer does not reroll a refusal',()=>{
  assert.equal(s.diceState,undefined)
 })
 
-test('six refusals allow an upgrade, with no automatic acceptance roll',()=>{
- const s=newGame(30),p=place(s,4,24)
+test('eight refusals allow an upgrade, with no automatic acceptance roll',()=>{
+ const s=newGame(29),p=place(s,4,24)
  p.mask=1
- for(let i=0;i<6;i++)play(s,'ask-dance',i)
- assert.equal(p.declinedGuests.length,6)
+ for(let i=0;i<8;i++)play(s,'ask-dance',i)
+ assert.equal(p.declinedGuests.length,8)
  const seller=s.merchants.find(n=>n.maskSeller)
  place(s,4,seller.pos);p.gold=5;play(s,'buy-mask',1)
  assert.equal(p.mask,2);assert.deepEqual(p.declinedGuests,[])
  place(s,4,24)
- for(let i=0;i<6&&!p.dance;i++)play(s,'ask-dance',i)
+ for(let i=0;i<8&&!p.dance;i++)play(s,'ask-dance',i)
  assert.ok(p.dance);assert.equal(s.diceState,undefined)
 })
 test('a risky patrol movement spends the turn on both failure and success',()=>{
@@ -338,12 +338,12 @@ test('incoming damage subtracts armor, not body strength, and cannot heal the pl
 })
 test('merchant buys, sells and trades armor and honors challenge unlocks',()=>{
  const s=newGame(),p=place(s,1);p.blade=true;p.gold=40
- play(s,'buy-armor',1);assert.equal(p.gold,37);assert.equal(p.armor,1)
- play(s,'trade-armor',2);assert.equal(p.gold,31);assert.equal(p.armor,2)
+ play(s,'buy-armor',1);assert.equal(p.gold,37);assert.equal(p.armor,0);assert.deepEqual(p.spareArmor,[1]);play(s,'equip-spare-armor',0);assert.equal(p.armor,1)
+ play(s,'trade-armor',2);assert.equal(p.gold,31);assert.equal(p.armor,0);play(s,'equip-spare-armor',0);assert.equal(p.armor,2)
  assert.throws(()=>play(s,'buy-armor',3));s.dragonPuzzle.solved=true
- play(s,'trade-armor',3);assert.equal(p.gold,21);assert.equal(p.armor,3)
+ play(s,'trade-armor',3);assert.equal(p.gold,21);assert.equal(p.armor,0);play(s,'equip-spare-armor',0);assert.equal(p.armor,3)
  assert.throws(()=>play(s,'buy-armor',4));s.monsters.find(n=>n.miniBoss&&n.level===3).defeated=true
- play(s,'trade-armor',4);assert.equal(p.armor,4);assert.equal(p.gold,5)
+ play(s,'trade-armor',4);assert.equal(p.armor,0);play(s,'equip-spare-armor',0);assert.equal(p.armor,4);assert.equal(p.gold,5)
  play(s,'sell-armor');assert.equal(p.armor,0);assert.equal(p.gold,16)
 })
 test('only finishing releases provisions and money, never gear, bags or a death scene',()=>{

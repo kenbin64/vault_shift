@@ -1,5 +1,6 @@
 // Replay evidence is emitted only by the authoritative turn, not by preview simulations.
 // Actor look is intentionally limited to rendered cosmetics and combat-visible equipment.
+import {selectedQuestWeapon,fireMailReady} from './equipment-state.js';
 export function battleLook(s,row){
  const player=s.players.some(p=>p.id===row.id);
  return {id:row.id,name:row.name||row.rankTitle||row.species||'Opponent',
@@ -8,7 +9,7 @@ export function battleLook(s,row){
   type:row.type,species:row.species,rankTitle:row.rankTitle,courtClass:row.courtClass,
   appearance:row.appearance?structuredClone(row.appearance):undefined,color:player?row.color:undefined,
   weapon:row.weapon||0,armor:row.armor||0,helmet:row.helmet||0,mask:row.mask||0,
-  shield:row.shield||0,shieldIntegrity:row.shieldIntegrity,spell:row.spell||0,
+  shield:row.shield||0,shieldIntegrity:row.shieldIntegrity,spell:row.spell||0,questWeapon:player?selectedQuestWeapon(row):null,fireMailEquipped:player&&!!fireMailReady(row),
   maxHp:row.maxHp??null,hp:row.hp??null};
 }
 export function battleAudience(s,owner,maySee){

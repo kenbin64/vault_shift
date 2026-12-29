@@ -158,7 +158,7 @@ export function courtActions(game,p,legal,act,blocked){
  cancelAnimationFrame(animation);court.hidden=true;court.replaceChildren()
  if(!p||blocked||game.phase!=='playing')return
  const find=k=>legal.find(a=>a.kind===k)
- const names=['Violet','Orion','Celeste','Florian','Iris','Leander']
+ const names=['Violet','Orion','Celeste','Florian','Iris','Leander','Aurora','Edmund']
  if(find('earn-mask-fee')||find('buy-mask')){
   add('strong','Mask seller / '+p.gold+' relics',court)
   add('p','Finer masks appeal to more guests. Each guest decides.',court)
@@ -167,10 +167,14 @@ export function courtActions(game,p,legal,act,blocked){
    promptAction(a,label,act).disabled=!a
   }
   if(find('earn-mask-fee'))promptAction(find('earn-mask-fee'),'Help seller / +1 relic',act)
- }else if(find('ask-dance')){
+ }else if(p.courtQuestion&&(find('court-pay')||find('court-refuse'))){
+  add('strong',p.courtQuestion.kind==='clue'?'Information offer':'Suspicious guest',court);add('p',p.ballMessage,court);
+  if(find('court-pay'))promptAction(find('court-pay'),(p.courtQuestion.kind==='clue'?'Buy clue / ':p.courtQuestion.demand?'Pay ':'Offer bribe / ')+p.courtQuestion.price+' relics',act);
+  promptAction(find('court-refuse'),p.courtQuestion.kind==='clue'?'Decline clue':'Refuse payment',act);
+ }else if(find('ask-dance')||find('question-dancer')){
   add('strong','Masquerade / Invite a guest',court)
-  add('p',p.ballMessage||'Only one guest holds the jewel. Watch their manners and listen for clues.',court)
-  for(const a of legal.filter(x=>x.kind==='ask-dance')){const g=game.court?.guests.find(x=>x.to===a.to);promptAction(a,g?g.name+' · '+g.ornament+' · '+g.manner:names[a.to],act)}
+  add('p',p.ballMessage||'Two guests each hold a royal jewel. Anyone may dance. Questions can arouse suspicion.',court)
+  for(const a of legal.filter(x=>x.kind==='ask-dance'||x.kind==='question-dancer')){const g=game.court?.guests.find(x=>x.to===a.to);promptAction(a,(a.kind==='question-dancer'?'Question ':'Dance with ')+(g?g.name+' · '+g.ornament+' · '+g.manner:names[a.to]),act)}
  }else if(p.dance&&find('finish-dance')){
   add('strong','Dancing with '+names[p.dance.partner],court)
   const b=promptAction(find('finish-dance'),'Dancing...',act)
@@ -221,9 +225,9 @@ export function companyMenu(game,p,legal,act,blocked){
  if(p.level!==5)return
  add('p','Recruit guards, pay your followers and approach the King. He weighs the odds himself.',payroll)
  add('strong',support.secured+' secured / '+support.hostile+' hostile / '+support.rival+' rival',payroll)
- const options=legal.filter(a=>['hire-sword','earn-relics','buy-loyalty','rally-company'].includes(a.kind))
+ const options=legal.filter(a=>['hire-sword','earn-relics','rally-company'].includes(a.kind))
  if(!payroll.dataset.started&&options.length){payroll.open=true;payroll.dataset.started='yes'}
- const labels={'hire-sword':'Hire sword / 3 relics','earn-relics':'Palace errand / earn 3','buy-loyalty':'Offer 4 relics to recruit','rally-company':'Send followers to persuade'}
+ const labels={'hire-sword':'Hire sword / 3 relics','earn-relics':'Palace errand / earn 3','rally-company':'Ask guards to recognize your deeds'}
  for(const a of options){
   const n=[...game.guards,...game.monsters].find(n=>n.id===a.target)
   const b=add('button',labels[a.kind]+(a.target?' / '+(n?.name||'Guard')+' '+(a.target.split('-').at(-1)) :''),payroll)
