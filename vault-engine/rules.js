@@ -1,5 +1,5 @@
-import {restoreOccupiedRoutes,rotationKeepsRoutes} from './rotation-navigation.js';
-import {OPENING,configureOpeningMap,resetOpeningLoadout,openingProtected,introWords,guidedActions,restrictOpeningActions,equippedForWilds} from './guided-opening.js';
+import {restoreOccupiedRoutes,rotationKeepsRoutes,rotationStrandsPlayer,repairUnreachableRoutes} from './rotation-navigation.js';
+import {OPENING,configureOpeningMap,resetOpeningLoadout,openingProtected,introWords,guidedActions,restrictOpeningActions,equippedForWilds,alignMerchantReturn} from './guided-opening.js';
 import {publicTurnWatch,rememberTurnAction} from './turn-watch.js';
 import {battleAudience,recordBattleStrike,publicBattleReport} from './battle-report.js';
 import {chestEquipment,sealChestProfile,projectChestGear,eligibleReward,participate,earnedItems} from './chest-rewards.js';
@@ -11,6 +11,7 @@ import {reputationAggression,reputationVictory,reputationRecruitment,reputationT
 import {installSigilVault,publicSigilGate,lockedSigil,speciesSigil} from './sigil.js';
 import {installForestTrials,trialsComplete,trialActions,publicTrial,applyForestTrial,currentTrial} from './forest-trials.js';
 import {FOREST_LEVEL,FOREST_START,makeForest,queenWords,installRiverRoute,installForestDomains} from './forest.js';
+import {installForestVillages} from './forest-villages.js';
 export {FOREST_LEVEL};
 import {installSideChallenges,currentSide,sideChoices,applySide,publicSide} from './side-challenges.js';
 import {companyKind,companyContract,activeContract,barterAffinity,barterDecision,companionReaction,refusesWages} from './entourage.js';
@@ -23,7 +24,7 @@ import {isMagical,recordDeed,eligibleDeeds,considerDeed,markConsidered,goodieKin
 import {armorNames,armorActions,dealArmor} from './armory.js';
 import {reluctance,survivalChoice,completeStats,guests,readiness,supportPower,willFight} from './character.js';
 import {attackRoll,die,incomingRoll,strengthBonus,innateMagic,canRelicCast,mitigateDamage,estimateDamage} from './combat.js';
-import {marketSeed} from './merchant-market.js';
+import {marketSeed,marketGoods} from './merchant-market.js';
 import {marketActions,marketView,applyMarket} from './market-rules.js';
 import {masks,dancers,invite,aligned,duration,createCourtGuests,courtChoices,courtClaimed,courtPassage,courtNeedsMask,resetCourtAttempts,finishCourtDance,publicCourt} from './court.js';
 import {makeLock,lockActions,resolveLock} from './ring.js';
@@ -94,7 +95,7 @@ function makeBoard(random,level){
   }
   return tiles;
 }
-export function createGame({seed=1,mode='competitive',roster,startInForest=true,guidedOpening=false,freeRotation=false}){
+export function createGame({seed=1,mode='competitive',roster,startInForest=true,guidedOpening=false,freeRotation=false,fishingPassage=false,forestVillages=false}){
   if(!['competitive','cooperative'].includes(mode)||!integer(seed,0,0xffffffff)||!Array.isArray(roster)||
      !integer(roster.length,1,4)||new Set(roster.map(p=>p.id)).size!==roster.length)throw new Error('Invalid game setup.');
   const random=rng(seed),boards=Array.from({length:LEVELS},(_,level)=>makeBoard(random,level));
@@ -212,14 +213,14 @@ export function createGame({seed=1,mode='competitive',roster,startInForest=true,
    if(p.race==='Wizard'){p.maxMana=p.mana=14;}
   }
   for(const p of players)p.hex={turns:[...lock.turns],opened:[],results:{},lights:lock.lights,wish:false,message:''};
-  const game={guests:createCourtGuests(seed),lock,version:freeRotation?121:119,freeRotation:!!freeRotation,committedActions:0,bonusTurn:null,seed,mode,boards,players,monsters,guards,merchants,prisoners,dragonPuzzle,alliances:[],allianceOffers:[],allianceDepartures:[],trust:[],disclosureRequests:[],disclosures:[],tradeOffers:[],castlePortals:[],turn:0,round:1,ap:1,shifted:false,revision:0,phase:'playing',winner:null,
+  const game={guests:createCourtGuests(seed),lock,version:freeRotation?121:119,freeRotation:!!freeRotation,fishingPassage:!!fishingPassage&&!!startInForest,forestVillages:!!forestVillages&&!!startInForest,committedActions:0,bonusTurn:null,seed,mode,boards,players,monsters,guards,merchants,prisoners,dragonPuzzle,alliances:[],allianceOffers:[],allianceDepartures:[],trust:[],disclosureRequests:[],disclosures:[],tradeOffers:[],castlePortals:[],turn:0,round:1,ap:1,shifted:false,revision:0,phase:'playing',winner:null,
     teamTarget:3*players.length,personalTarget:4,log:['Connect the six hexes. Descend through three dungeon levels, earn the strength to defeat the dragon, then ascend three castle floors and receive the living King\u0027s crown.'],aiTrace:null};
   for(const n of allNpc(game)){completeStats(n);if(isMagical(n))n.disposition='friendly';}
   for(const n of monsters)assignHabitat(game,n);
   themeHabitats(game);
   installSideChallenges(game);
   for(let level=1;level<LEVELS;level++){const choices=boards[level].filter(t=>!t.void&&![0,STAIRS,EXIT].includes(t.id)&&!t.grandChamber&&!t.sealWarden&&!t.runeGate);if(choices.length)choices[npcRoll(seed,'turn-token:'+level)%choices.length].stash.push({kind:'turn-token'});}
-  if(startInForest){installForest(game,guidedOpening);installFishing(game);}installActivities(game);
+  if(startInForest){installForest(game,guidedOpening);installFishing(game);installForestVillages(game);}installActivities(game);
   installMagicLoot(game,FOREST_LEVEL,STAIRS);installHiddenGold(game);installKeyedPassages(game);
   for(const n of createCastleResidents(game,CASTLE_START,STAIRS,EXIT)){n.inventory=civilianInventory(seed,n);game.prisoners.push(n);}
   for(const n of game.merchants)marketSeed(seed,n,n.level===FOREST_LEVEL);
@@ -596,7 +597,7 @@ export function publicMove(s,id,a){
  const other=s.players.find(x=>x.id===a.target);
  const to=other?' '+other.name:' an ANPC';
  const verb={'sneak-guard':p.lastSneak?.success?'slipped past a guard unnoticed':'attempted to sneak past a guard and was noticed','feed-crocodile':'offered food to a crocodile','feed-prisoner':'gave food to a captive','embark-river':'paid the mushroom toll and boarded the river boat','talk-queen':'accepted the Fairy Queen’s quest',
-  'side-totem-turn':'rotated a totem ring','side-totem-swap':'swapped two totem rings','side-mosaic-turn':'rotated a geometric hex','side-memory-reveal':'revealed a memory hex','fish-cast':'cast a fishing line','fish-reel':'reeled in a fish','fish-keep':'kept a catch','fish-release':'released a fish','fish-withdraw':'lifted the fishing line','fish-buy-rod':'bought a fishing rod','fish-buy-bait':'bought fishing bait','side-eye-turn':'rotated an Eye of Horus fragment','side-pyramid-place':'placed a pyramid stone','side-pyramid-clear':'removed a pyramid stone','side-claim':'claimed a challenge treasure',move:'entered a chamber',rotate:'rotated a chamber',stairs:'entered a portal',ascend:'returned to a previous level',
+  'side-totem-turn':'rotated a totem ring','side-totem-swap':'swapped two totem rings','side-mosaic-turn':'rotated a geometric hex','side-memory-reveal':'revealed a memory hex','fish-cast':'cast a fishing line','fish-reel':'reeled in a fish','fish-keep':'kept a catch','fish-release':'released a fish','fish-withdraw':'lifted the fishing line','fish-buy-rod':'bought a fishing rod','fish-buy-bait':'bought fishing bait','fish-buy-tackle':'bought a tackle bag','fish-borrow-rod':'borrowed a lakeside rod','fish-forage-bait':'foraged for fishing bait','fish-wait':'rested the fishing water','eat-stored-fish':'ate a stored fish','side-eye-turn':'rotated an Eye of Horus fragment','side-pyramid-place':'placed a pyramid stone','side-pyramid-clear':'removed a pyramid stone','side-claim':'claimed a challenge treasure',move:'entered a chamber',rotate:'rotated a chamber',stairs:'entered a portal',ascend:'returned to a previous level',
   attack:'attacked an enemy','subdue-enemy':'attempted to subdue an enemy','guard-attack':'fought a guard','guard-withdraw':'walked away from a guard','guard-bribe':'attempted to bribe a guard','guard-offer':'offered a guard a bribe',
   'submit-jail':'submitted to arrest','spare-guard':'spared a guard','finish-guard':'finished a fight','spare':'spared a defeated enemy','finish':'finished a fight',
   'use-room-item':'used a room item','swap-room-item':'swapped a carried and room item','give-room-item':'gave an item to an ally','cargo-room-item':'paid a courier to carry an item','grab-item':'grabbed a selected item',collect:'collected room loot','collect-bag':'picked up a bag','eat-here':'ate food','drink-here':'drank a flask',
@@ -624,6 +625,7 @@ export function viewFor(s,id){
   result.openingHex=s.opening&&p.level===FOREST_LEVEL&&p.pos===s.opening.start?s.opening.merchant:Number.isInteger(opening)?opening:null;
   result.opening=s.opening?{layout:s.opening.layout||'chain',rotatingHub:!!s.opening.rotatingHub,stage:p.wildsUnlocked?'explore':p.openingDone?(equippedForWilds(p)?'equipped':p.forageBagFound?'cache':'forage'):p.pos===s.opening.start?'start':'merchant',canSkip:!p.openingDone&&p.level===FOREST_LEVEL&&p.pos===s.opening.start}:null;
   const map=sharedMap(s,p),visited=(level,pos)=>map[level]?.includes(pos)??false,activePlayer=s.players[s.turn],activeId=activePlayer?.id;
+  result.rotationSafetyBlocked=rotationStrandsPlayer(s,p.level,p.pos);
   result.nextPassage=nextPassageCredential(s,p);result.magicGlimpse=visibleGlimpse(p);result.ankhWarnings=ankhWarnings(s,p,adjacentDanger);result.players.forEach(other=>delete other.magicGlimpse);
   const sight=(level,pos)=>p.seerStone&&level===p.level&&p.vision?.level===level&&p.vision.pos===pos;
   const clueOnly=(level,pos)=>!visited(level,pos)&&(sight(level,pos)||(p.revealedClues||[]).some(x=>x.source==='eye'&&x.level===level&&x.pos===pos));
@@ -1126,7 +1128,7 @@ function fishingAdvice(s,p){
  const next=candidates.map(t=>({pos:t.id,d:pathDistance(s,from,{level:FOREST_LEVEL,pos:t.id},60,true)})).sort((a,b)=>a.d-b.d||a.pos-b.pos)[0];
  if(!next)return '';
  const direction=oneDirection(s,from,{level:FOREST_LEVEL,pos:next.pos});if(!direction)return '';
- return ' Fishing waters '+(s.opening&&s.opening.safe.includes(p.pos)?'beyond the portal, ': '')+'yonder. Try '+direction+(tackle.length?' and seek a rod and bait.':'.')+' Keep fish for food or release them for a reward. Beware crocodiles and snakes.';
+ return ' Fishing waters '+(s.opening&&s.opening.safe.includes(p.pos)?'beyond the portal, ': '')+'yonder. Try '+direction+(tackle.length?' and seek a rod and bait.':'.')+' Keep fish for food or release them for a reward. Beware crocodiles and snakes.'+(s.fishingPassage?' Release one landed fish to receive the Lakekeeper Token before entering the dungeon; the lake merchant offers tackle and a loan rod.':'');
 }
 function directionForNeed(s,p,source,need){
   const options=s.boards[p.level].filter(t=>t.id!==p.pos&&(need==='relics'?t.gold>0:(magicUser(p)?t.spell:t.weapon)>combatGear(p)));
@@ -1217,8 +1219,9 @@ function dragonGateReady(s,p){const d=s.dragonPuzzle;return d&&p.level===d.level
 function cacheItems(p){return [magicUser(p)?{kind:'spell',rank:DRAGON_LEVEL+1}:{kind:'weapon',rank:DRAGON_LEVEL+1},{kind:'armor',rank:DRAGON_LEVEL+1},{kind:'shield',rank:DRAGON_LEVEL+1}];}
 function cacheRemaining(s,p){return cacheItems(p).filter(i=>!(s.dragonPuzzle.claimed[p.id]||[]).includes(i.kind));}
 export function nextPassageCredential(s,p){
- const level=p.level,open=level===FOREST_LEVEL?!!p.ankh&&!!p.forestQuest&&trialsComplete(p):level===0?!!s.hexOpen&&!!p.blade:level===1?portalPosition(s,1)!==null:level===2?portalPosition(s,2)!==null&&(!s.forest||!!s.castleAnkhOpened||!!p.ankh):level===3?portalPosition(s,3)!==null:level===4?portalPosition(s,4)!==null&&courtPassage(s,p):level===5?kingDecision(s,p)==='surrender':false;
- return passageCredential(level,open,p.passageHistory||[]);
+ const level=p.level,open=level===FOREST_LEVEL?!!p.ankh&&!!p.forestQuest&&trialsComplete(p)&&(!s.fishingPassage||!!p.fishPassageEarned):level===0?!!s.hexOpen&&!!p.blade:level===1?portalPosition(s,1)!==null:level===2?portalPosition(s,2)!==null&&(!s.forest||!!s.castleAnkhOpened||!!p.ankh):level===3?portalPosition(s,3)!==null:level===4?portalPosition(s,4)!==null&&courtPassage(s,p):level===5?kingDecision(s,p)==='surrender':false;
+ const credential=passageCredential(level,open,p.passageHistory||[]);
+ return level===FOREST_LEVEL&&s.fishingPassage?{...credential,deed:credential.deed+' Release one landed fish to earn the Lakekeeper Token.'}:credential;
 }
 export function portalPosition(s,level){
   if(level===0)return s.hexOpen?STAIRS:null;
@@ -1272,6 +1275,34 @@ export function rollRequirement(s,id,a){
  return null;
 }
 export function annotatedLegalActions(s,id){return legalActions(s,id).map(a=>{const roll=rollRequirement(s,id,a);return roll?{...a,rollRequirement:roll}:a;});}
+// One committed rotation can skip empty alignments to reach the next legal outlet.
+const OUTLET_ACTIONS=new Set(['move','embark-river','sneak-guard','merchant-return','unlock-sigil','retreat']);
+function outletIds(actions){return new Set(actions.filter(a=>OUTLET_ACTIONS.has(a.kind)).map(a=>a.to));}
+function smartRotationActions(s,p,actions){
+ const rotate=actions.find(a=>a.kind==='rotate'&&a.to===p.pos);
+ if(!s.smartRotation||!rotate)return actions;
+ const current=outletIds(actions),origin=s.boards[p.level][p.pos];
+ const probe=structuredClone(s),testTile=probe.boards[p.level][p.pos];
+ for(let steps=1;steps<TURN;steps++){
+  if(!rotationKeepsRoutes(s,p.level,p.pos,steps))continue;
+  testTile.rotation=(origin.rotation+steps)%TURN;
+  const next=outletIds(individualActions(probe,p.id));
+  if([...next].some(to=>!current.has(to))){rotate.steps=steps;return actions;}
+ }
+ const result=actions.filter(a=>a!==rotate);
+ if(current.size||result.some(a=>['enter-wilds','return-safe','stairs','ascend'].includes(a.kind)))return result;
+ // Retrace only the actual incoming trail, never an unexplored or nonadjacent hex.
+ // Check the simulated alignment against all normal movement restrictions.
+ const back=p.inboundHex,board=probe.boards[p.level];
+ if(back?.level!==p.level||back.arrived!==p.pos||!Number.isInteger(back.pos))return result;
+ const side=DIRECTIONS.find(d=>chamberNeighbor(board,p.pos,d)===back.pos);
+ if(!side||board[back.pos].void||board[back.pos].sigilSeal&&!board[back.pos].sigilSeal.open||guardBetween(s,p.level,p.pos,back.pos))return result;
+ testTile.rotation=origin.rotation;
+ testTile.mask|=rotateMask(side.bit,-testTile.rotation);
+ const prior=board[back.pos];prior.mask|=rotateMask(side.back,-prior.rotation);
+ if(individualActions(probe,p.id).some(a=>a.kind==='move'&&a.to===back.pos))result.push({kind:'retreat',to:back.pos});
+ return result;
+}
 export function legalActions(s,id){
  const remote=active(s);if(remote.id===id&&isRemoteQuest(s,remote)){
   if(s.phase!=='playing'||s.ap!==1||s.dialogueTurn||remote.jailTurns)return [];
@@ -1283,7 +1314,7 @@ export function legalActions(s,id){
   return out;
  }
 
- const actions=individualActions(s,id),p=active(s);
+ const p=active(s),actions=smartRotationActions(s,p,individualActions(s,id));
  if(p.id===id&&actions.length&&s.ap===1&&!p.jailTurns&&!p.arrestGuard&&!p.dance&&magicUser(p)&&p.mana<p.maxMana&&!occupied(s,p.level,p.pos)&&groundManaIndex(s,p)>=0)actions.push({kind:'use-mana-crystal-here'});
  if(p.id===id&&s.phase==='playing'&&s.ap>0&&!s.dialogueTurn&&p.level===LEVELS-1&&(p.pos!==STAIRS||p.crossedGears||s.gearsStopped)){
   actions.push(...courtOptions(s,p));
@@ -1362,8 +1393,9 @@ function individualActions(s,id){
   if(p.spareHelmets?.some(rank=>p.race!=='Halfling'||rank<=1))a.push({kind:'equip-spare-helmet'});
   if(!p.bot&&!tile(s,p).searchedCache&&!lootGuarded(s,p.level,p.pos))a.push({kind:'search-cache'});
   if(tile(s,p).keyedPassage&&!tile(s,p).keyedPassage.open&&p.keys>0&&!lootGuarded(s,p.level,p.pos))a.push({kind:'unlock-keyed-passage'});
+  if(!lootGuarded(s,p.level,p.pos))a.push(...fishActions(s,p,{canReceive}));
   if(!p.bot&&!lootGuarded(s,p.level,p.pos)){
-   a.push(...fishActions(s,p,{canReceive}),...activityActions(s,p,{canReceive}));
+   a.push(...activityActions(s,p,{canReceive}));
    const side=currentSide(s,p);
    if(side){a.push(...sideChoices(side));if(mayClaimSide(s,p,side))a.push({kind:'side-claim'});}
   }
@@ -1396,6 +1428,7 @@ function individualActions(s,id){
   }
   for(const guard of s.guards)if(guard.disposition==='subdued'&&guard.defeatedBy===p.id&&guard.level===p.level&&(guard.a===p.pos||guard.b===p.pos))a.push({kind:'spare-guard',target:guard.id},{kind:'request-guard-loyalty',target:guard.id},{kind:'finish-guard',target:guard.id});
   if(p.food>0&&(p.hp<p.maxHp||p.strength<p.maxStrength||p.energy<12||(p.healthMeter??48)<48))a.push({kind:'eat'});
+  if(p.fishingCatch>0&&(p.hp<p.maxHp||p.strength<p.maxStrength||p.energy<12||(p.healthMeter??48)<48))a.push({kind:'eat-stored-fish'});
   if(p.flasks.length>0)a.push({kind:'drink'});
   if(p.venom&&p.flasks.some(x=>x?.known===true&&x.contents==='healing-potion'))a.push({kind:'combat-recover',give:'potion'});
   if(p.mushrooms?.length)a.push({kind:'eat-mushroom'});
@@ -1406,6 +1439,8 @@ function individualActions(s,id){
   if(p.spareShields?.length)a.push({kind:'equip-spare-shield'});
   for(const merchant of s.merchants)if(sameRoom(merchant,p)&&!occupied(s,p.level,p.pos)){
     a.push({kind:'talk-merchant',target:merchant.id});
+    // Emergency labor at the safe village prevents permanent venom softlocks.
+    if(s.opening&&p.level===FOREST_LEVEL&&s.opening.safe.includes(p.pos)&&p.venom&&(merchant.introMerchant||merchant.villageVendor)&&!p.flasks.some(x=>x?.known===true&&x.contents==='healing-potion')&&(p.gold<1&&currencyMushrooms(p)<1||!marketGoods(merchant,true).some(x=>x.item.kind==='flask'&&x.item.known&&x.item.contents==='healing-potion')))a.push({kind:'work-for-antidote',target:merchant.id});
     if((!p.bot||s.opening&&(merchant.introMerchant||merchant.villageVendor))&&!merchant.maskSeller)a.push(...marketActions(s,p,merchant,marketDeps(s)));
     if(trustOf(s,merchant.id,p.id)<=2||p.tradedMerchants.includes(merchant.id)||!npcItems(merchant).some(i=>i.kind==='spell'))continue;
     if((p.level===FOREST_LEVEL?currencyMushrooms(p):p.gold)>=merchantPrice(merchant)&&canReceive(p,{kind:'spell',rank:merchant.rank}))a.push({kind:'buy-spell',target:merchant.id});
@@ -1525,7 +1560,7 @@ function individualActions(s,id){
     if(p.spareSpells.length&&canReceive(other,{kind:'spell',rank:p.spareSpells[0]}))a.push({kind:'give-spell',target:other.id});
   }
   for(let to=0;to<COUNT;to++){
-    if(!sealed&&!s.shifted&&s.boards[p.level][to]?.id===to&&!s.boards[p.level][to].void&&to===p.pos&&rotationKeepsRoutes(s,p.level,to)){
+    if(!sealed&&!s.shifted&&s.boards[p.level][to]?.id===to&&!s.boards[p.level][to].void&&to===p.pos&&(s.smartRotation||rotationKeepsRoutes(s,p.level,to))){
       a.push({kind:'rotate',to,dir:1});
     }
   }
@@ -1656,7 +1691,7 @@ function pickupSnapshot(p){
  return {relic:p.gold,weapon:p.spareWeapons.length+Number(p.weapon>0),spell:p.spareSpells.length+Number(p.spell>0),
   armor:p.spareArmor.length+Number(p.armor>0),helmet:(p.spareHelmets?.length||0)+Number(p.helmet>0),shield:(p.spareShields?.length||0)+Number(p.shield>0),
   food:p.food,ale:p.ale||0,sigil:p.sigils?.length||0,'turn-token':p.turnTokens||0,'scry-relic':p.scryRelics||0,'mana-crystal':p.manaCrystals||0,flask:p.flasks.length,key:p.keys,torch:(p.torches?.length||0)+Number(!!p.activeTorch),
-  flint:p.flint||0,mushroom:p.mushrooms?.length||0,bag:p.bags.length,'fishing-rod':p.fishingRods||0,'fishing-bait':p.fishingBait||0};
+  flint:p.flint||0,mushroom:p.mushrooms?.length||0,bag:p.bags.length,'fishing-rod':p.fishingRods||0,'fishing-bait':p.fishingBait||0,'tackle-bag':Number(!!p.tackleBag),'stored-fish':p.fishingCatch||0};
 }
 function capturePickup(s,p,fromChest,privateLoot,perform){
  const before=pickupSnapshot(p);perform();const after=pickupSnapshot(p);
@@ -1664,7 +1699,7 @@ function capturePickup(s,p,fromChest,privateLoot,perform){
  for(const [kind,count] of Object.entries(after))if(count>before[kind])noteAcquisition(s,p,{kind},fromChest,privateLoot);
 }
 function hasReceivableLoot(p,t){return lootItems(t,p).some(item=>(!p.bot||!['fishing-rod','fishing-bait','scry-relic'].includes(item.kind)&&(magicUser(p)||item.kind!=='mana-crystal'))&&canReceive(p,item));}
-function itemLabel(item){if(item.kind==='helmet')return 'a protective helmet';if(item.kind==='mana-crystal')return 'a mana crystal';if(item.kind==='scry-relic')return 'a one-use scry relic';if(item.kind==='fishing-rod')return 'a fishing rod';if(item.kind==='fishing-bait')return 'fishing bait';if(item.kind==='armor')return armorNames[item.rank];return item.kind==='turn-token'?'a turn token':item.kind==='sigil'?((item.symbol||'Forest')+' sigil'):item.kind==='gem'?'a forest gem':item.kind==='mushroom'?(item.known&&item.contents==='common'?'a common mushroom':'an unidentified enchanted mushroom'):item.kind==='food'&&item.quality==='fine'?'fine rations':item.kind==='flask'?'an unidentified flask':item.kind==='bag'?(item.capacity?(bagSize(item.capacity)===12?'a large bag (12 slots)':'a small bag (6 slots)'):'a bag'):item.rank?'rank '+item.rank+' '+item.kind:item.kind;}
+function itemLabel(item){if(item.kind==='helmet')return 'a protective helmet';if(item.kind==='mana-crystal')return 'a mana crystal';if(item.kind==='scry-relic')return 'a one-use scry relic';if(item.kind==='fishing-rod')return 'a fishing rod';if(item.kind==='fishing-bait')return 'fishing bait';if(item.kind==='tackle-bag')return 'a tackle bag (6 fish)';if(item.kind==='stored-fish')return 'a fish stored for food';if(item.kind==='armor')return armorNames[item.rank];return item.kind==='turn-token'?'a turn token':item.kind==='sigil'?((item.symbol||'Forest')+' sigil'):item.kind==='gem'?'a forest gem':item.kind==='mushroom'?(item.known&&item.contents==='common'?'a common mushroom':'an unidentified enchanted mushroom'):item.kind==='food'&&item.quality==='fine'?'fine rations':item.kind==='flask'?'an unidentified flask':item.kind==='bag'?(item.capacity?(bagSize(item.capacity)===12?'a large bag (12 slots)':'a small bag (6 slots)'):'a bag'):item.rank?'rank '+item.rank+' '+item.kind:item.kind;}
 function openBag(s,p,t,bag){
   if(!receive(p,{kind:'bag',capacity:bag.capacity}))return false;
   log(s,p.name+' collected '+itemLabel({kind:'bag',capacity:bag.capacity})+'.');
@@ -1862,6 +1897,8 @@ function travelParty(s,p,level,pos){
   const companions=[...s.monsters,...s.prisoners,...s.guards].filter(n=>companyEligible(n)&&sharingRoom(n,p)&&willingCompanion(s,n,p)&&!n.courierRetired&&!n.courierFor&&n.role!=='courier');
   const courier=allNpc(s).find(n=>hiredTo(n,p.id)&&sharingRoom(n,p)&&n.hp>0&&!n.departure);
   const actualStep=level===p.level&&pos!==p.pos;
+  if(actualStep&&DIRECTIONS.some(d=>edge(p.pos,d)===pos))p.inboundHex={level:p.level,pos:p.pos,arrived:pos};
+  else delete p.inboundHex;
 
   if(p.paidDirection&&(p.paidDirection.level!==level||p.pos!==pos))delete p.paidDirection;
   const from={level:p.level,pos:p.pos},expected=p.followPath?.[0];
@@ -1886,6 +1923,7 @@ function travelParty(s,p,level,pos){
 
   pruneTrades(s);
   if(matching)log(s,p.name+' followed an ally into the chamber.');
+  if(actualStep&&repairUnreachableRoutes(s))log(s,'A hidden return trail opened; the realm remains traversable.');
 }
 function exert(p){const cost=inventoryStats(p).overweight?2:1;if(p.energy>=cost)p.energy-=cost;else{p.energy=0;p.strength=Math.max(0,p.strength-1);}}
 function performStrike(s,p,target,relic=false){reactConsulted(s,p,target);let rank=0,usesPower=false;if(relic){if(!canRelicCast(p))throw Error('A magical relic is required.');usesPower=!p.spareSpells?.length;rank=usesPower?1:p.spareSpells.shift();}const result=attackRoll(s,p,target,supportPower(s,p,followers(s,p).filter(n=>{const advice=n.companyConsultations?.[p.id];return !advice||advice.target!==target.id||s.round-advice.round>6||advice.response==='fight';})),{relicRank:rank});if(result.magic&&magicUser(p)){p.mana=Math.max(0,(p.mana??12)-1);p.castThisTurn=true;}if(usesPower&&p.mushroomBuff?.kind==='power')p.mushroomBuff=null;return result;}
@@ -1941,7 +1979,7 @@ function applyCoreInternal(s,id,action){
   // Dice describe only this uncertain outcome, never an unrelated subsequent deterministic action.
   delete p.lastRoll;delete p.lastSneak;delete p.lastIncoming;delete p.mitigation;
   if(ACTIVITY_ACTIONS.has(legal.kind)){const r=applyActivity(s,p,legal,{canReceive,receive});if(r.item){noteAcquisition(s,p,r.item,false,isRemoteQuest(s,p));soundCue(s,p,'loot',isRemoteQuest(s,p));}log(s,p.name+': '+r.message);s.ap--;return legal;}
-  if(FISH_ACTIONS.has(legal.kind)){const r=applyFishing(s,p,legal,{canReceive,receive,removeItem,eat:(player,item)=>eatRation(s,player,item)});if(r.clue){const anchor=isRemoteQuest(s,p)?questByKey(s,questMembership(s,p.id))?.q:null;const from=anchor?{...p,level:anchor.level,pos:anchor.pos}:p;const goal={level:FOREST_LEVEL,pos:p.forestQuest?s.forest.gate:s.forest.queen};saveClue(s,p,'Whisper carp','From the river, try '+oneDirection(s,from,goal)+' for '+(p.forestQuest?'the dungeon entrance':'the Fairy Queen')+'.');log(s,p.name+' released a fish.');}else log(s,p.name+': '+r.message);if(r.acquired&&r.item){noteAcquisition(s,p,r.item,false,isRemoteQuest(s,p));soundCue(s,p,'loot',isRemoteQuest(s,p));}s.ap--;return legal;}
+  if(FISH_ACTIONS.has(legal.kind)){const r=applyFishing(s,p,legal,{canReceive,receive,removeItem,eat:(player,item)=>eatRation(s,player,item)});if(r.clue){const anchor=isRemoteQuest(s,p)?questByKey(s,questMembership(s,p.id))?.q:null;const from=anchor?{...p,level:anchor.level,pos:anchor.pos}:p;const goal={level:FOREST_LEVEL,pos:p.forestQuest?s.forest.gate:s.forest.queen};saveClue(s,p,'Whisper carp','From the river, try '+oneDirection(s,from,goal)+' for '+(p.forestQuest?'the dungeon entrance':'the Fairy Queen')+'.');log(s,p.name+' released a fish.');}else log(s,p.name+': '+r.message);if(r.passageToken){log(s,p.name+' earned the Lakekeeper Token by releasing a fish.');soundCue(s,p,'magic',true);}if(r.acquired&&r.item){noteAcquisition(s,p,r.item,false,isRemoteQuest(s,p));soundCue(s,p,'loot',isRemoteQuest(s,p));}s.ap--;return legal;}
   const forestTrial=applyForestTrial(s,p,legal);if(forestTrial){log(s,forestTrial.message);if(forestTrial.completed){p.xp+=2;levelUp(s,p);recordDeed(p,forestTrial.id==='fairy'?'wisdom':forestTrial.id==='imp'?'trick':'clever','forest-'+forestTrial.id);standingOnce(p,{species:forestTrial.id},'trial:'+forestTrial.id,2);const symbol=speciesSigil(forestTrial.id);tile(s,p).stash.push({kind:'sigil',symbol,rewardOwners:[p.id]});log(s,'The domain guardian awarded the '+symbol+' sigil. Collect the token from this chamber.');soundCue(s,p,'loot');}s.ap--;return legal;}
   if(['buy-armor','sell-armor','trade-armor'].includes(legal.kind)){
     dealArmor(p,legal);log(s,p.name+' '+(legal.kind==='sell-armor'?'sold ':'acquired ')+legal.label+' for '+legal.price+' relics.');s.ap--;return legal;
@@ -1983,7 +2021,7 @@ function applyCoreInternal(s,id,action){
   }
   switch(legal.kind){
     case 'unlock-sigil':{const t=s.boards[p.level][legal.to],symbol=t.sigilSeal.symbol;if(!lockedSigil(s,p.level,legal.to)||!removeItem(p,'sigil:'+symbol))throw Error('Matching sigil required');t.sigilSeal.open=true;soundCue(s,p,'magic');recordDeed(p,'clever','sigil-vault:'+legal.to);log(s,'The '+symbol+' sigil opened the enchanted chamber. Its hidden prize awaits.');break;}
-    case 'embark-river':{const i=p.mushrooms.findIndex(m=>m.known&&m.contents==='common');if(i<0)throw Error('One common mushroom toll required.');p.mushrooms.splice(i,1);p.riverVoyage=true;p.riverVoyages=(p.riverVoyages||0)+1;travelParty(s,p,p.level,legal.to);soundCue(s,p,'passage');log(s,p.name+' paid one mushroom toll and boarded the river boat.');break;}
+    case 'embark-river':{const i=p.mushrooms.findIndex(m=>m.known&&m.contents==='common');if(i<0)throw Error('One common mushroom toll required.');p.mushrooms.splice(i,1);p.riverVoyage=true;p.riverVoyages=(p.riverVoyages||0)+1;travelParty(s,p,p.level,legal.to);soundCue(s,p,'passage');log(s,p.name+' paid the boatman one mushroom and boarded the river boat.');break;}
     case 'sneak-guard':{
       const g=s.guards.find(x=>x.id===legal.target);
       const roll=die(s,20),bonus=3+(p.energy>=6?2:0)+(p.armor===0?1:0)-(inventoryStats(p).overweight?2:0),awareness=10+Math.round((g.courage??.5)*3+(g.aggression??.5)*2)+(g.loyal?1:0);
@@ -1992,6 +2030,8 @@ function applyCoreInternal(s,id,action){
       if(success){recordDeed(p,'trick','sneak:'+g.id);travelParty(s,p,p.level,legal.to);log(s,p.name+' slipped past the guard unnoticed.');}
       else{exert(p);p.guardEncounter={target:g.id,phase:'challenge'};log(s,'The guard noticed '+p.name+'. You remain in the current chamber.');}
       break;}
+    case 'merchant-return':{const to=alignMerchantReturn(s,p);travelParty(s,p,p.level,to);soundCue(s,p,'passage');log(s,'The merchant realigned the return road and welcomed '+p.name+'.');break;}
+    case 'retreat':{travelParty(s,p,p.level,legal.to);log(s,p.name+' retraced the incoming trail.');break;}
     case 'move':{
       if(!p.mask&&p.level>=CASTLE_START&&guardBetween(s,p.level,p.pos,legal.to)){
         const roll=die(s,20),bonus=(p.role==='rogue'?4:2)+(p.energy>=6?1:0)
@@ -2003,12 +2043,12 @@ function applyCoreInternal(s,id,action){
       travelParty(s,p,p.level,legal.to);break;
     }
     case 'rotate':{
-      exert(p);s.shifted=true;soundCue(s,p,'rotate');const t=s.boards[p.level][legal.to];t.rotation=((t.rotation+legal.dir)%TURN+TURN)%TURN;
+      exert(p);s.shifted=true;soundCue(s,p,'rotate');const t=s.boards[p.level][legal.to];t.rotation=((t.rotation+(legal.steps??legal.dir))%TURN+TURN)%TURN;
       log(s,p.name+' shifted a chamber.');break;}
     case 'talk-queen':if(!trialsComplete(p)){log(s,'Fairy Queen: Complete all three domain trials, then return for the Ankh.');break;}p.forestQuest=true;p.ankh=true;log(s,queenWords);soundCue(s,p,'passage');break;
     case 'stairs':case 'ascend':{
       if(legal.kind==='stairs'){const token=redeemPassage(p,nextPassageCredential(s,p),s.round);log(s,p.name+' redeemed the '+token+' passage credential.');}
-      if(p.level===FOREST_LEVEL){if(!p.ankh||!p.forestQuest||!trialsComplete(p))throw Error('The Fairy Queen must grant the Ankh.');travelParty(s,p,0,STAIRS);soundCue(s,p,'passage');log(s,p.name+' entered the dungeon on the Fairy Queen’s quest.');break;}
+      if(p.level===FOREST_LEVEL){if(s.fishingPassage&&!p.fishPassageEarned)throw Error('Release a fish for the Lakekeeper Token first.');if(!p.ankh||!p.forestQuest||!trialsComplete(p))throw Error('The Fairy Queen must grant the Ankh.');travelParty(s,p,0,STAIRS);soundCue(s,p,'passage');log(s,p.name+' entered the dungeon on the Fairy Queen’s quest.');break;}
       if(p.level===1&&legal.kind==='stairs'&&!p.lance){p.lance=true;log(s,p.name+' collected a Dragon Lance at the defeated Warden·s gate.');}
       const destination=p.level+(legal.kind==='stairs'?1:-1);if(p.level===DRAGON_LEVEL&&destination===CASTLE_START&&s.forest){if(!s.castleAnkhOpened&&!p.ankh)throw Error('The Ankh opens the entrance to the castle.');if(p.ankh){s.castleAnkhOpened=true;p.ankh=false;log(s,p.name+' placed the Ankh in the castle gate. It remains behind.');}}travelParty(s,p,destination,legal.kind==='stairs'?STAIRS:portalPosition(s,destination));soundCue(s,p,'passage');log(s,p.name+' took the stairs to '+LEVEL_NAMES[p.level]+'.');break;}
     case 'cast-relic':case 'attack-magic':case 'subdue-enemy':case 'attack':{
@@ -2142,6 +2182,7 @@ function applyCoreInternal(s,id,action){
       tank[i]={...(typeof raw==='string'?{contents:raw}:raw),known:true};
       log(s,p.name+' identified a carried supply.');break;
     }
+    case 'work-for-antidote':{const merchant=s.merchants.find(n=>n.id===legal.target);log(s,p.name+' helped '+merchant.name+' prepare a remedy and drank the earned healing potion.');healingPotion(s,p);soundCue(s,p,'heal');break;}
     case 'combat-recover':{
       if(legal.give==='mana-crystal'){if(!removeItem(p,'mana-crystal'))throw Error('Missing mana crystal.');restoreMana(p,MANA_CRYSTAL_RESTORE);log(s,p.name+' consumed a mana crystal while fighting.');}
       else if(legal.give==='ration')eatRation(s,p,removeItem(p,'food'));
@@ -2239,11 +2280,11 @@ function applyCoreInternal(s,id,action){
     case 'forage-bag':{if(!receive(p,{kind:'bag',capacity:6}))throw Error('No room for another bag.');p.forageBagFound=true;if(s.opening.rotatingHub){
  const owner=[p.id],kind=magicUser(p)?'spell':'weapon';
  // Reserve one basic class-appropriate kit for each player, not a race to clear the starter cache.
- tile(s,p).stash.unshift({kind:'relic',qty:2,rewardOwners:owner},{kind,rank:1,rewardOwners:owner},{kind:'food',rewardOwners:owner},{kind:'food',rewardOwners:owner},{kind:'flask',contents:'healing-potion',known:true,rewardOwners:owner});
+ tile(s,p).stash.unshift({kind:'relic',qty:2,rewardOwners:owner},{kind,rank:1,rewardOwners:owner},{kind:'food',rewardOwners:owner},{kind:'food',rewardOwners:owner},{kind:'flask',contents:'healing-potion',known:true,rewardOwners:owner},{kind:'flask',contents:'water',known:true,rewardOwners:owner});
  }else tile(s,p).stash.push({kind:magicUser(p)?'spell':'weapon',rank:1,rewardOwners:[p.id]},{kind:'food',rewardOwners:[p.id]},{kind:'food',rewardOwners:[p.id]},{kind:'flask',contents:'healing-potion',known:true,rewardOwners:[p.id]});noteAcquisition(s,p,{kind:'bag',capacity:6},false,false);log(s,p.name+' picked up a small bag and uncovered a cache of journey supplies.');soundCue(s,p,'loot');break;}
     case 'talk-merchant':{
       const merchant=s.merchants.find(m=>m.id===legal.target);
-       if(s.opening&&merchant.id===s.opening.merchantId&&!p.openingDone){p.openingDone=true;log(s,(s.opening.rotatingHub?"Roaming merchant: Turn my clearing's trail to reach each safe grove. Find a bag, arms and provisions. Search woods and tall grass for hidden treasure. Return equipped; one mushroom or coin opens the wilds. Beyond the portal, beware serpents in the grass and crocodiles by the waters.":introWords)+fishingAdvice(s,p));break;}
+       if(s.opening&&merchant.id===s.opening.merchantId&&!p.openingDone){p.openingDone=true;log(s,(s.opening.rotatingHub?"Roaming merchant: Turn my clearing's trail to reach each safe grove. Find your small bag first, then your arms, food, water and healing potion. Seek the large bag in the other grove for spare supplies. Search woods and tall grass for hidden treasure. Return equipped; one mushroom or coin opens the wilds. Beyond the portal, beware serpents in the grass and crocodiles by the waters.":introWords)+fishingAdvice(s,p));break;}
       const offer=p.tradedMerchants.includes(merchant.id)?'I have already traded my magic with you. Try another merchant.':
         'I offer rank '+merchant.rank+' magic for '+merchantPrice(merchant)+(p.level===FOREST_LEVEL?' mushrooms':' relics')+' or a comparable spare weapon. '+
         ((p.level===FOREST_LEVEL?currencyMushrooms(p):p.gold)<merchantPrice(merchant)?'You need '+(merchantPrice(merchant)-(p.level===FOREST_LEVEL?currencyMushrooms(p):p.gold))+' more '+(p.level===FOREST_LEVEL?'mushroom(s)':'relic(s)')+' to buy it. ':'')+
@@ -2468,6 +2509,7 @@ function applyCoreInternal(s,id,action){
     case 'equip-spare-weapon':{if(!equipSpareWeapon(p,legal.to??null))throw Error('Cannot equip that weapon.');log(s,p.name+' changed weapons.');const encounter=guardEncounterAt(s,p);if(encounter?.phase==='fight'){if(p.pendingGuardCounter===encounter.g.id)delete p.pendingGuardCounter;incomingBattle(s,encounter.g,p,true);log(s,'The guard struck while '+p.name+' changed weapons.');}break;}
     case 'equip-spare-shield':equipSpareShield(p);break;
     case 'eat':eatRation(s,p,removeItem(p,'food'));break;
+    case 'eat-stored-fish':eatRation(s,p,removeItem(p,'stored-fish'));break;
     case 'drink-ale':removeItem(p,'ale');restore(p,0,0,4);log(s,p.name+' drank ale and regained energy.');break;
     case 'eat-mushroom':eatMushroom(s,p,removeItem(p,'mushroom'));break;
     case 'eat-mushroom-here':{const t=tile(s,p),[item]=t.stash.splice(t.stash.findIndex(x=>x.kind==='mushroom'&&eligibleReward(p,x)),1);eatMushroom(s,p,item);break;}

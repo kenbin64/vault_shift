@@ -1,4 +1,5 @@
 import * as T from 'three';
+import {poseCarvedAnimal} from './carved-animals.js';
 import {battlePreview,battleChoices,battleOutcome,diceSummary} from './battle-ui-core.js';
 const el=(tag,text,cls)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;if(cls)node.className=cls;return node;};
 const own=(strike,id)=>strike.source.id===id||strike.target.id===id;
@@ -38,7 +39,8 @@ export class BattleCamera {
   const motion=Math.sin(Math.PI*Math.min(1,t*1.8)),recoil=strike.roll.hit&&strike.applied>0?Math.sin(Math.PI*Math.max(0,Math.min(1,(t-.25)*2.3))):0;
   for(let i=0;i<2;i++){const x=i?1.3:-1.3,attack=i===this.attacker;
    this.actors[i].position.x=x+(i?-1:1)*(attack?motion*.62:-recoil*.20);
-   this.actors[i].rotation.z=attack?(i?1:-1)*motion*.15:(i?-1:1)*recoil*.12;}
+   this.actors[i].rotation.z=attack?(i?1:-1)*motion*.15:(i?-1:1)*recoil*.12;
+   poseCarvedAnimal(this.actors[i],t*950,attack?.9:.25);}
   this.renderer.render(this.scene,this.camera);
  }
  preview(host,look){

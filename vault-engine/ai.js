@@ -4,6 +4,7 @@ import {projectChestGear} from './chest-rewards.js';
 import {courtNeedsMask} from './court.js';
 import {isMagical} from './magical.js';
 import {lockedSigil} from './sigil.js';
+import {publicFishing} from './river-fishing.js';
 import {botTrialAction,trialsComplete} from './forest-trials.js';
 import {FOREST_LEVEL} from './forest.js';
 import {willFight,readiness} from './character.js';
@@ -133,15 +134,22 @@ function forestDecision(s,p,actions){
  const intro=openingBotAction(s,p,actions);if(intro)return intro;
  const incoming=actions.find(a=>a.kind==='alliance-accept');if(incoming){const q=s.players.find(x=>x.id===incoming.target);return allianceInterest(s,p,q)>=.5?incoming:actions.find(a=>a.kind==='alliance-decline'&&a.target===q.id)||incoming;}
  const immediate=botTrialAction(s,p,actions)||(p.venom?actions.find(a=>a.kind==='combat-recover'&&a.give==='potion'):null)||actions.find(a=>a.kind==='unlock-sigil')||actions.find(a=>a.kind==='stairs'||a.kind==='talk-queen'&&trialsComplete(p));if(immediate)return immediate;
+ if(s.fishingPassage&&!p.fishPassageEarned&&p.pos===s.forest.riverRoute[0]){
+  const q=publicFishing(s,p),choose=kind=>actions.find(a=>a.kind===kind);
+  const cast=actions.filter(a=>a.kind==='fish-cast'),reel=actions.filter(a=>a.kind==='fish-reel');
+  const visible=q?.visibleFish||[],density=to=>visible.filter(f=>f.zone===to).length;
+  const fish=choose('fish-release')||choose('fish-borrow-rod')||choose('fish-forage-bait')||choose('fish-wait')||reel[0]||cast.sort((a,b)=>density(b.to)-density(a.to)||a.to-b.to)[0];
+  if(fish)return fish;
+ }
  if(s.opening){const t=s.boards[FOREST_LEVEL][p.pos],collect=actions.find(a=>a.kind==='collect');
   if(collect&&(t.weapon&&!magicUser(p)&&!p.weapon||t.spell&&magicUser(p)&&!p.spell||p.healthMeter<35&&(t.food||t.stash.some(x=>x.kind==='food'))||p.venom&&t.stash.some(x=>x.kind==='flask'&&x.known&&x.contents==='healing-potion')))return collect;
  }
  if(!p.mushrooms?.some(m=>m.known&&m.contents==='common')&&actions.some(a=>a.kind==='collect')){const t=s.boards[FOREST_LEVEL][p.pos];if(t.stash?.some(m=>m.kind==='mushroom'&&m.known&&m.contents==='common'))return actions.find(a=>a.kind==='collect');}
- if(p.healthMeter<25){const food=actions.find(a=>a.kind==='eat'||a.kind==='eat-here')||actions.find(a=>a.kind==='eat-mushroom-here')||(p.mushrooms?.length>1?actions.find(a=>a.kind==='eat-mushroom'):null);if(food)return food;}
+ if(p.healthMeter<25){const food=actions.find(a=>a.kind==='eat'||a.kind==='eat-here'||a.kind==='eat-stored-fish')||actions.find(a=>a.kind==='eat-mushroom-here')||(p.mushrooms?.length>1?actions.find(a=>a.kind==='eat-mushroom'):null);if(food)return food;}
  const attack=actions.find(a=>a.kind==='attack');if(attack&&actions.every(a=>a.kind!=='move'))return attack;
  const pick=actions.find(a=>a.kind==='drink-here'&&(p.hp<p.maxHp||p.energy<5));if(pick)return pick;
  const map=new Set(p.explored[FOREST_LEVEL]||[]);
- const recover=s.opening&&needsForestCure(p)&&!s.opening.safe.includes(p.pos);const targets=recover?[s.opening.wilds]:p.ankh?[s.forest.gate]:trialsComplete(p)?[s.forest.queen]:s.forest.trials.filter(t=>!p.forestTrials[t.id].done).map(t=>t.pos);
+ const recover=s.opening&&needsForestCure(p)&&!s.opening.safe.includes(p.pos);const targets=recover?[s.opening.wilds]:p.ankh?(s.fishingPassage&&!p.fishPassageEarned?[s.forest.riverRoute[0]]:[s.forest.gate]):trialsComplete(p)?[s.forest.queen]:s.forest.trials.filter(t=>!p.forestTrials[t.id].done).map(t=>t.pos);
  const hasToll=p.riverVoyage||p.mushrooms?.some(m=>m.known&&m.contents==='common');
  const visible=targets.filter(pos=>map.has(pos));const supplies=[...map].filter(pos=>(!s.opening||s.opening.safe.includes(pos)===s.opening.safe.includes(p.pos))&&s.boards[FOREST_LEVEL][pos].stash?.some(m=>m.kind==='mushroom'&&m.known&&m.contents==='common'));
  const wanted=s.opening&&visible.length?new Set([...visible,...(!hasToll?supplies:[])]):!hasToll&&supplies.length?new Set(supplies):visible.length?new Set(visible):null;

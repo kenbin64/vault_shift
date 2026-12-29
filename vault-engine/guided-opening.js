@@ -1,4 +1,4 @@
-import {marketGoods} from './merchant-market.js';
+import {marketGoods,marketFunds} from './merchant-market.js';
 import {DIRECTIONS,edge,rotateMask} from './public/hex.js';
 export const OPENING={layout:'hub',start:12,merchant:13,forage:14,supplies:8,coins:7,bags:18,wilds:17,safe:[12,13,14,7,8,18],merchantId:'forest-merchant'};
 const forestLevel=6;
@@ -61,10 +61,25 @@ export function resetOpeningLoadout(s){
  s.log=['You begin empty-handed in a quiet clearing. Turn its trail to reach the traveling merchant.'];
 }
 export const introWords="Roaming merchant: No bag? Forage these safe clearings for a bag, arms, mushrooms and coins. Return equipped; one mushroom or coin opens the wilds. Turn thy own hex to align trails. Attacks and weapon changes cost a turn each. Beware unknown flasks. We of the Merchants' Guild roam. Good luck, traveler!";
+// If another traveler turned the merchant hub, the player may ask the
+// merchant to align the shared return road and enter in the same transaction.
+// The player must first align their own spoke, and never turns a remote hex.
+export function merchantReturnAction(s,p){
+ const o=s.opening;if(!s.freeRotation||!o?.rotatingHub||p.level!==forestLevel||p.pos===o.merchant||!o.safe.includes(p.pos))return null;
+ const board=s.boards[forestLevel],d=direction(p.pos,o.merchant);
+ if(!d||!(rotateMask(board[p.pos].mask,board[p.pos].rotation)&d.bit)||open(board,p.pos,o.merchant))return null;
+ return {kind:'merchant-return',to:o.merchant};
+}
+export function alignMerchantReturn(s,p){
+ const a=merchantReturnAction(s,p);if(!a)throw Error('No merchant return request available.');
+ const hub=s.boards[forestLevel][a.to],d=direction(p.pos,a.to);
+ const rotation=Array.from({length:6},(_,i)=>i).find(i=>rotateMask(hub.mask,i)&d.back);
+ if(rotation===undefined)throw Error('No return road.');hub.rotation=rotation;return a.to;
+}
 export function guidedActions(s,p){
  if(!s.opening||p.level!==forestLevel)return null;
  const {start,merchant,merchantId}=s.opening,board=s.boards[forestLevel];
- if(p.pos===start){const a=[{kind:'end'}];if(!p.openingDone)a.push({kind:'skip-intro'});if(open(board,start,merchant))a.push({kind:'move',to:merchant});if(s.freeRotation||!open(board,start,merchant))a.push({kind:'rotate',to:start,dir:1});return a;}
+ if(p.pos===start){const a=[{kind:'end'}];if(!p.openingDone)a.push({kind:'skip-intro'});if(open(board,start,merchant))a.push({kind:'move',to:merchant});if(s.freeRotation||!open(board,start,merchant))a.push({kind:'rotate',to:start,dir:1});const back=merchantReturnAction(s,p);if(back)a.push(back);return a;}
  if(p.pos===merchant&&!p.openingDone){const a=[{kind:'end'},{kind:'talk-merchant',target:merchantId}];if(open(board,merchant,start))a.push({kind:'move',to:start});return a;}
  return null;
 }
@@ -76,6 +91,7 @@ export function canRotateOpeningHub(s,p){
 }
 export function restrictOpeningActions(s,p,actions){
  if(!s.opening||p.level!==forestLevel)return actions;const {start,merchant,forage}=s.opening;
+ const back=merchantReturnAction(s,p);if(back)actions=[...actions,back];
  return actions.filter(a=>{
   if(['move','embark-river','sneak-guard'].includes(a.kind)&&s.opening.safe.includes(p.pos)!==s.opening.safe.includes(a.to))return false;
   if(a.kind==='rotate'&&(s.opening.safe.includes(a.to)||s.opening.safe.includes(p.pos)))
@@ -98,8 +114,8 @@ export const equippedForWilds=p=>p.bags.length>0&&(['mage','healer'].includes(p.
 export const needsForestCure=p=>p.venom&&!p.flasks.some(x=>x?.known===true&&x.contents==='healing-potion');
 function hubOpeningBotAction(s,p,actions){
  const o=s.opening,{start,merchant,forage,supplies,coins,bags,merchantId}=o;
- const find=kind=>actions.find(a=>a.kind===kind),go=to=>actions.find(a=>a.kind==='move'&&a.to===to),route=to=>p.pos===to?null:p.pos===merchant?(go(to)||find('rotate')||find('end')):(go(merchant)||find('rotate')||find('end'));
- if(p.pos===start)return go(merchant)||find('rotate');
+ const find=kind=>actions.find(a=>a.kind===kind),go=to=>actions.find(a=>a.kind==='move'&&a.to===to),route=to=>p.pos===to?null:p.pos===merchant?(go(to)||find('rotate')||find('end')):(go(merchant)||find('merchant-return')||find('rotate')||find('end'));
+ if(p.pos===start)return go(merchant)||find('merchant-return')||find('rotate');
  if(p.pos===merchant&&!p.openingDone)return find('talk-merchant');
  // Bots assist a waiting player on a different training spoke before pursuing
  // their own objective. They cannot turn a hub they do not occupy.
@@ -114,7 +130,22 @@ function hubOpeningBotAction(s,p,actions){
   const potion=n=>n&&marketGoods(n,true).find(x=>x.item.kind==='flask'&&x.item.known&&x.item.contents==='healing-potion');
   if(p.pos===supplies&&s.boards[6][supplies].stash.some(i=>i.kind==='flask'&&i.known)){const c=find('collect');if(c)return c;}
   const seller=p.pos===merchant?first:p.pos===supplies?vendor:null,stock=potion(seller);
-  if(seller){const commit=find('market-commit');if(commit)return commit;if(stock){const quote=actions.find(a=>(a.kind==='market-ask'||a.kind==='market-ask-gold')&&a.give===stock.key);if(quote)return quote;}}
+  if(seller){
+   const commit=find('market-commit');if(commit)return commit;
+   // A quote may be unaffordable; cancel it before gathering currency or selling.
+   const cancel=find('market-cancel');if(cancel)return cancel;
+   const common=p.mushrooms.some(x=>x.known===true&&x.contents==='common');
+   if(stock&&(common||p.gold>0)){const quote=actions.find(a=>a.kind===(common?'market-ask':'market-ask-gold')&&a.give===stock.key);if(quote)return quote;}
+   if(stock&&!common&&p.gold===0&&marketFunds(seller,true)>0){
+    // Sell ordinary provisions or spare treasure, never the quest's sigil.
+    for(const give of ['gem','ale','food','mana-crystal','torch']){if(give==='food'&&p.food<2)continue;const sale=actions.find(a=>a.kind==='market-sell'&&a.give===give);if(sale)return sale;}
+   }
+   const work=find('work-for-antidote');if(work)return work;
+   if(stock&&!common&&p.gold===0){const c=find('collect');if(c)return c;const search=find('search-cache');if(search&&s.boards[forestLevel][p.pos].hiddenGold)return search;
+    const target=[coins,bags,forage,supplies].find(id=>id!==p.pos&&(s.boards[forestLevel][id].gold||s.boards[forestLevel][id].hiddenGold||s.boards[forestLevel][id].stash.some(i=>i.kind==='mushroom'&&i.known&&i.contents==='common')));if(target!=null)return route(target)||find('end');
+   }
+  }
+  if(!p.gold&&!p.mushrooms.some(x=>x.known===true&&x.contents==='common')){const c=find('collect');if(c)return c;const search=find('search-cache');if(search&&s.boards[forestLevel][p.pos].hiddenGold)return search;}
   if(potion(vendor)||s.boards[6][supplies].stash.some(i=>i.kind==='flask'&&i.known))return route(supplies)||find('end');
   if(potion(first))return route(merchant)||find('end');
  }

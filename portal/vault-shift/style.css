@@ -153,6 +153,9 @@ body{height:100dvh;overflow:hidden}#layout{display:flex;flex:1;min-height:150px}
 
 #dialogue-resolve{position:absolute;bottom:5px;left:50%;transform:translateX(-50%);z-index:12;background:#1d2939;color:#fff1ce;border:2px solid #e3bb7a;border-radius:9px;max-width:min(620px,93%);width:max-content;display:flex;align-items:center;gap:6px;padding:5px;font-size:12px;box-shadow:0 3px 8px #000a}
 #dialogue-copy{min-width:0;max-height:76px;overflow:auto;overflow-wrap:anywhere}
+/* The native conversation modal already scrolls. Keep each page fully readable. */
+#dialogue-modal #dialogue-copy{max-height:none;overflow:visible;font-size:16px;line-height:1.5}
+#dialogue-modal #dialogue-resolve{box-sizing:border-box}
 #dialogue-done{flex:0 0 auto;background:#ffdf99;color:#2a2030;padding:5px 7px;font-size:11px}
 #match-log{font-size:12px;max-width:min(600px,100%);margin:2px 0}
 #match-log summary{cursor:pointer;color:#ffe5ad;font-weight:750}

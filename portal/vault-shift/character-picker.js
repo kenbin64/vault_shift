@@ -39,7 +39,7 @@ function installWizard(){
  const library=make('section','');library.setAttribute('aria-label','Character library');
  const pickerLabel=make('label','','Saved characters'),picker=make('select');picker.id='character-library';pickerLabel.append(picker);
  const libraryActions=make('div','preset-buttons');
- for(const [id,title] of [['character-load-local','Load character'],['character-delete-local','Delete character'],['character-create-new','Create new character'],['character-import','Import character file']]){
+ for(const [id,title] of [['character-load-local','Load character'],['character-delete-local','Delete character'],['character-create-new','Craft New Character'],['character-import','Import character file']]){
   const button=make('button','',title);button.type='button';button.id=id;libraryActions.append(button);
  }
  const libraryStatus=make('p','wizard-description');libraryStatus.id='character-library-status';libraryStatus.setAttribute('role','status');

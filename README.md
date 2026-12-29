@@ -1,4 +1,4 @@
-# Vault Shift v121
+# Vault Shift v123
 
 A 3D turn-based fantasy adventure for one to four adventurers, with rotating hexes, autonomous characters, seeded puzzles, voluntary alliances, and shared multiplayer quests.
 
@@ -6,7 +6,7 @@ A 3D turn-based fantasy adventure for one to four adventurers, with rotating hex
 
 [Play the published version on ButterflyFX Games](https://playbutterflyfx.com/vault-shift/play).
 
-For a self-contained local solo game, open `Vault-Shift-v121.html` in a modern WebGL browser. The prior v106 standalone is retained as an archive.
+The current web and local socket source is v123. Earlier standalone HTML releases (including v122) are kept as archives.
 
 For local socket multiplayer, install Node.js 24 or later, then run:
 
@@ -24,7 +24,7 @@ Visit http://127.0.0.1:7938/vault-shift/play or run `Play.cmd` on Windows. Creat
 - Explore the forest, three dungeon floors, and three castle floors. Imp, gnome and fairy trials lead to the Fairy Queen and Ankh. Earn a credential at every major transition; the dragon guardian, masquerade jewel, gears, and King's surrender are integral to the story.
 - One committed action per turn. Dice appear only for genuinely uncertain outcomes; click the colored die to submit the authorized action. A question and its response, or a negotiated trade, are one transaction for the initiator; the responding player does not lose a turn.
 - Customize wooden adventurers with unique player colors, race/class restrictions, and local character presets. Visible equipment reflects earned or equipped gear.
-- Rotate your occupied hex clockwise, then move only when trails match and quest locks allow entry. Solve geometric hex mosaic, memory, rune, Eye of Horus, pyramid and totem challenges, or try fishing, darts and other optional activities. Side quests can be joined remotely without revealing another player's map or replacing your original location.
+- Rotate your occupied hex clockwise to the first alignment with a new usable outlet. If none exists, leave the current path unchanged without spending a turn. In an ordinary disconnected chamber, retrace the actual incoming trail when legal; quest locks and guards still apply. Solve geometric hex mosaic, memory, rune, Eye of Horus, pyramid and totem challenges, or try fishing, darts and other optional activities. Side quests can be joined remotely without revealing another player's map or replacing your original location.
 - Autonomous NPCs have faction preferences, individual traits, finite supplies and voluntary loyalties. Hire eligible couriers, consult companions, trade or barter, free prisoners, and earn rewards through deeds. Forest natives remain in their territory.
 - Strength, stamina, armor, shields and earned helmets affect combat. Healing and magic draw from finite reserves. Single-use scouting relics or mana reveal adjacent information privately; the Ankh warns of nearby danger and remains at the castle gate. Players never fight one another.
 - Castle nobles can endorse a claim, while the unique disguised noble spy grants the jewel through a dance. The mask is required; the jewel stops the gauntlet gears. The living King may surrender if sufficiently respected and supported.
@@ -44,3 +44,11 @@ Three.js is vendored with its license at `portal/vault-shift/three/LICENSE`. Ori
 - Carved item models, contextual decisions, private directional signs and mobile-first drawers are included.
 - The saved game compatibility mode remains separate from new free-rotation campaigns.
 - The existing standalone builder uses the historical output filename; the v121 release artifact is published as Vault-Shift-v121.html.
+
+## v123 release verification
+
+- Carved Gold figures and themed forest villages, lake fishing and fairy court, Renaissance lettering and restored original intro art.
+- Starter area provides class-appropriate gear, food, water, healing potion, currency and bag upgrades.
+- Required dialogue Close and Escape both restore legal actions; smart rotation skips empty angles, keeps the sole open path, and supports safe retracing without bypassing locked gates.
+- TestThisPuppy ran 282 native tests with 282 passed, zero failed or skipped. 78 JavaScript files passed syntax. Two pre-existing static-review categories remain flagged. Two separate actual browser scenarios passed. A deterministic full campaign reached all seven levels and earned the crown.
+- Local multiplayer socket suites passed (1-4 players, 2 humans and 2 bots, social/trade, campaign restart and resume, invitation readiness and modal stacking).

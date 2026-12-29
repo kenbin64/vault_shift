@@ -5,6 +5,9 @@ import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
 import {lowerStyle} from './character-profile.js';
 
 const meshes=new Map(),materials=new Map();
+// Classic gilt used for all carved gold trim (hems, cuffs, collars, buckles, staff tips, crowns).
+// A single warm antique gold so every figure shares the same whimsical, storybook gold edge.
+export const GILT='#F1BA45';
 // These proportions are render-only; game statistics remain in the rules engine.
 export const raceProfiles=Object.freeze({
  Human:{width:1,height:1},Dwarf:{width:1.25,height:.78},
@@ -13,7 +16,7 @@ export const raceProfiles=Object.freeze({
 });
 const npcProfiles=Object.freeze({
  imp:{width:.75,height:.67},gnome:{width:1.05,height:.70},
- fairy:{width:.62,height:.79},guard:{width:1.12,height:1.02},
+ fairy:{width:.62,height:.79},pixie:{width:.61,height:.68},'fairy-queen':{width:.77,height:.98},guard:{width:1.12,height:1.02},
  prisoner:{width:.91,height:.95},knave:{width:.92,height:.98},
  noble:{width:.90,height:1.05},king:{width:1.15,height:1.02},
  merchant:{width:1.08,height:.98}
@@ -34,14 +37,24 @@ let grain;
 function woodGrain(){
  if(grain||typeof document==='undefined')return grain;
  const c=document.createElement('canvas');c.width=c.height=256;
- const ctx=c.getContext('2d');ctx.fillStyle='#f4f1e9';ctx.fillRect(0,0,256,256);
+ const ctx=c.getContext('2d');ctx.fillStyle='#F2E7CE';ctx.fillRect(0,0,256,256);
+ // Painted, cut facets in the wood: pigment pools at the edges of each chisel mark.
+ for(let i=0;i<64;i++){
+  const x=(i*73)%256,y=(i*113)%256,w=18+(i%5)*7,h=9+(i%7)*3;
+  ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+w,y+h*.3);ctx.lineTo(x+w*.7,y+h);ctx.lineTo(x-w*.23,y+h*.7);ctx.closePath();
+  ctx.fillStyle=i%3===0?'rgba(78,43,19,.11)':'rgba(255,242,206,.16)';ctx.fill();
+ }
+ // Fine grain remains visible through the painted finish.
  // Analytic, repeatable grain; a single small shared texture rather than per-model images.
- for(let n=0;n<150;n++){
-  const x=n*1.79,phase=n*1.618;
-  ctx.beginPath();ctx.strokeStyle=n%5===0?'rgba(60,43,25,.14)':'rgba(75,55,34,.06)';
-  ctx.lineWidth=n%7===0?1.2:.55;
+ // Broad tonal bands read as the depth of a sanded carved block; the fine streaks on top
+ // are the wood grain that shows through the paint of a hand-carved gift-shop figurine.
+ for(let b=0;b<8;b++){ctx.fillStyle=b%2?'rgba(118,88,54,.06)':'rgba(249,245,233,.07)';ctx.fillRect(0,b*33+Math.sin(b*1.3)*7,256,20);}
+ for(let n=0;n<170;n++){
+  const x=n*1.58,phase=n*1.618;
+  ctx.beginPath();ctx.strokeStyle=n%5===0?'rgba(56,38,20,.22)':'rgba(92,67,41,.10)';
+  ctx.lineWidth=n%7===0?1.6:.7;
   for(let y=0;y<=256;y+=4){
-   const k=x+Math.sin(y*.029+phase)*2.4+Math.sin(y*.011+phase*.4)*5.0;
+   const k=x+Math.sin(y*.029+phase)*2.7+Math.sin(y*.011+phase*.4)*5.6;
    if(!y)ctx.moveTo(k,y);else ctx.lineTo(k,y);
   }
   ctx.stroke();
@@ -51,9 +64,30 @@ function woodGrain(){
 }
 function wood(color,pattern=true,metal=0){
  const k=color+'|'+pattern+'|'+metal;
- if(!materials.has(k))materials.set(k,new T.MeshStandardMaterial({
-  color,map:pattern?woodGrain():null,roughness:metal?.45:.72,metalness:metal
- }));
+ if(!materials.has(k)){
+  // Hand-carved gift-shop figurine look. flatShading cuts every rounded form into visible
+  // chisel facets, the planes a carver leaves in painted wood, so light breaks across the
+  // figure instead of sliding over a smooth toy. A matte-satin roughness and a faint emissive
+  // tint of the base colour keep the paint rich in shadow; metal parts stay smooth and neutral.
+  // The gilt trim colour gets a soft gold sheen (a little metalness, smoother face) so it
+  // catches the warm light like leaf or painted gold, while plain painted wood stays matte.
+  const gilt=String(color).toUpperCase()===GILT;
+  // Deepen and enrich the painted colour so carved figures read as vivid storybook paint,
+  // not washed-out wood. Gold trim becomes real gilt: bright, smooth and clearly metallic.
+  const col=new T.Color(color);
+  if(!metal&&!gilt){const hsl={};col.getHSL(hsl);col.setHSL(hsl.h,Math.min(1,hsl.s*1.35+.05),hsl.l*.96);}
+  const m=new T.MeshStandardMaterial({
+   color:col,map:pattern?woodGrain():null,
+   roughness:gilt?.34:metal?.43:.76,
+   metalness:gilt?.30:metal,
+   flatShading:!metal||gilt,
+   bumpMap:pattern&&!gilt&&!metal?woodGrain():null,
+   bumpScale:.012
+  });
+  if(gilt){m.emissive=new T.Color('#8D4810');m.emissiveIntensity=.28;}
+  else if(!metal){m.emissive=col.clone();m.emissiveIntensity=.025;}
+  materials.set(k,m);
+ }
  return materials.get(k);
 }
 export function carvedWoodMaterial(color,roughness=.78,metalness=0,faceted=false){
@@ -68,7 +102,17 @@ function piece(parent,geometry,color,x,y,z,sx,sy,sz,pattern=true,metal=0){
  const m=new T.Mesh(geometry,wood(color,pattern,metal));m.position.set(x,y,z);
  m.scale.set(sx,sy,sz);m.castShadow=true;m.receiveShadow=true;parent.add(m);return m;
 }
-function tone(color,amount){return '#'+new T.Color(color).multiplyScalar(amount).getHexString();}
+export function tone(color,amount){return '#'+new T.Color(color).multiplyScalar(amount).getHexString();}
+// Cached extruded silhouettes make visible raised fabric and carved mantle panels.
+function panel(detail,key,points,depth=.045){
+ return geo('panel-'+key+'-'+detail,()=>{
+  const sh=new T.Shape();points.forEach(([x,y],i)=>i?sh.lineTo(x,y):sh.moveTo(x,y));sh.closePath();
+  return new T.ExtrudeGeometry(sh,{depth,bevelEnabled:true,bevelThickness:.012,bevelSize:.012,bevelSegments:detail==='high'?2:1});
+ });
+}
+const skirtPanel=[[-.21,0],[.02,.01],[.17,.14],[.12,.56],[-.075,.51],[-.16,.26]];
+const shoulderPanel=[[-.13,-.02],[.12,-.07],[.19,.09],[.04,.16],[-.145,.08]];
+const capePanel=[[-.24,0],[.24,0],[.27,.15],[.18,.72],[-.18,.72],[-.29,.12]];
 function tunic(detail){
  return geo('tunic-'+detail,()=>{
   const outline=new T.Shape();
@@ -80,19 +124,21 @@ function tunic(detail){
  });
 }
 function sculptedHead(detail){
+ // Full three-dimensional carved face, not a flat extruded rectangle.
  return geo('sculpted-head-'+detail,()=>{
-  const shape=new T.Shape();
-  shape.moveTo(-.105,-.186);shape.quadraticCurveTo(-.166,-.176,-.186,-.119);
-  shape.quadraticCurveTo(-.214,-.048,-.211,.056);
-  shape.quadraticCurveTo(-.201,.150,-.145,.188);
-  shape.quadraticCurveTo(-.080,.214,0,.214);
-  shape.quadraticCurveTo(.080,.214,.145,.188);
-  shape.quadraticCurveTo(.201,.150,.211,.056);
-  shape.quadraticCurveTo(.214,-.048,.186,-.119);
-  shape.quadraticCurveTo(.166,-.176,.105,-.186);
-  shape.quadraticCurveTo(0,-.207,-.105,-.186);shape.closePath();
-  const g=new T.ExtrudeGeometry(shape,{depth:.28,bevelEnabled:true,bevelThickness:.070,bevelSize:.044,bevelSegments:detail==='high'?5:detail==='medium'?3:1,curveSegments:detail==='high'?6:detail==='medium'?4:2,steps:1});
-  g.translate(0,0,-.14);return g;
+  const g=new T.SphereGeometry(1,detail==='high'?24:detail==='medium'?18:12,detail==='high'?16:detail==='medium'?12:8);
+  const pos=g.attributes.position;
+  for(let i=0;i<pos.count;i++){
+   const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);
+   // Cheeks are integral to the silhouette; narrow the jaw and round the forehead.
+   const jaw=y<-.40?.84+.16*(y+1)/.60:1;
+   const cheek=1+.05*Math.exp(-Math.pow((y+.25)*3.5,2));
+   const r=.255*jaw*cheek;
+   let front=z*.238;
+   if(z>0)front=.238*Math.pow(z,.67);
+   pos.setXYZ(i,x*r,y*.266,front);
+  }
+  pos.needsUpdate=true;g.computeVertexNormals();return g;
  });
 }
 function smile(){
@@ -104,36 +150,63 @@ function smile(){
 export function carvedHexBase(root,color,npc=false){
  const stand=piece(root,hex(),'#3D2920',0,.004,0,.47,.035,.47);
  const disc=piece(root,hex(),color,0,.032,0,.455,.102,.455);
- disc.name=npc?'npc-natural-base':'player-colored-base';stand.name='base-wood-trim';return disc;
+ disc.name=npc?'npc-natural-base':'player-colored-base';stand.name='base-wood-trim';
+ // Thin raised gilt bands, never replacing the identifying player-color surface.
+ piece(root,hex(),GILT,0,.027,0,.465,.012,.465,false).name='base-gilt-rim';return disc;
 }
 export function buildCarvedHuman(body,a,row,detail='high'){
- const race=row.race||'Human',kind=row.visualKind||race.toLowerCase(),pointed=['elf','imp','fairy'].includes(kind);
+ const race=row.race||'Human',kind=row.visualKind||race.toLowerCase(),pointed=['elf','imp','fairy','pixie','fairy-queen'].includes(kind);
  const isPlayer=!row.visualKind;
  const b=bevelBox(detail),o=oval(detail),p=(g,c,x,y,z,sx,sy,sz,pattern=true,metal=0)=>piece(body,g,c,x,y,z,sx,sy,sz,pattern,metal);
  const block=(c,x,y,z,sx,sy,sz,pattern=true,metal=0)=>p(b,c,x,y,z,sx,sy,sz,pattern,metal);
  const soft=geo('soft-'+detail,()=>new RoundedBoxGeometry(1,1,1,detail==='high'?4:detail==='medium'?2:1,.26));
  const orb=(c,x,y,z,sx,sy,sz,pattern=true)=>p(o,c,x,y,z,sx,sy,sz,pattern);
- const seam=tone(a.body,.64),trim='#C9A677',dark='#614329',boots='#4B3025';
+ const seam=tone(a.body,.64),trim=GILT,dark='#614329',boots='#4B3025';
  // Solid carved legs and boot shapes, not loosely stacked spheres.
  for(const side of [-1,1]){
-  block(seam,side*.145,.37,0,.226,.40,.235).name='trouser-leg';
-  block(boots,side*.145,.18,.047,.255,.146,.33).name='boot';
-  block('#6B4933',side*.145,.278,.022,.245,.10,.253).name='boot-cuff';
+  p(soft,seam,side*.145,.37,0,.225,.40,.235).name='trouser-leg';
+  const toe=orb(boots,side*.145,.18,.095,.135,.085,.19);toe.name='boot';
+  p(soft,boots,side*.145,.215,-.015,.235,.18,.24).name='boot';
+  p(soft,'#6B4933',side*.145,.278,.022,.245,.10,.253).name='boot-cuff';
+  orb('#A57243',side*.145,.174,.205,.099,.022,.085,false).name='boot-painted-highlight';
   block(trim,side*.145,.301,.155,.083,.035,.015).name='boot-detail';
  }
  p(tunic(detail),a.body,0,.51,0,1,1,1).name='colored-body';
+ // Overlapping front panels and sculpted side pleats are clothing only, not armor.
+ const fancy=kind!=='prisoner';
+ for(const side of [-1,1]){
+  const pleat=p(panel(detail,'coat-fold',skirtPanel),tone(a.body,side===1?.78:1.20),side*.068,.51,.154,.74*side,.88,1);
+  pleat.name='painted-coat-fold';
+  const edge=block(fancy?GILT:tone(a.body,.58),side*.17,.70,.205,.035,.28,.032);edge.rotation.z=side*.20;
+  const mantle=p(panel(detail,'mantle',shoulderPanel),tone(a.body,.75),side*.165,1.045,.15,side*.85,.88,1);mantle.name='carved-cloth-mantle';
+  const piping=block(fancy?GILT:tone(a.body,.64),side*.19,1.045,.212,.16,.04,.036);piping.rotation.z=-side*.30;
+ }
+ if(isPlayer||['elf','wizard','gnome','noble','king','fairy','merchant'].includes(kind)||['mage','healer'].includes(row.role)){
+  const cape=p(panel(detail,'cape',capePanel),tone(a.body,.58),0,.36,-.29,1.28,1.02,1.0);cape.name='carved-cloth-cape';
+  p(panel(detail,'cape-inner',capePanel),tone(a.body,.84),0,.39,-.31,1.04,.97,.55);
+  block(GILT,0,.40,-.31,.56,.047,.05).name='cape-gilt-hem';
+ }
+ if(fancy)for(let i=0;i<3;i++){orb(GILT,0,.835+i*.063,.224,.030,.030,.017,false).name='gilt-coat-button';}
+
  // Raised hem, neckline, and sewn sleeve cuffs in the same carved wood language.
  block(trim,0,.53,.168,.430,.055,.047).name='tunic-hem';
+ // Classic gilt edging on the carved tunic: a front placket and a neckline band, the look of
+ // a painted gift-shop figurine with gold piping down the coat.
+ block(trim,0,.80,.182,.055,.52,.03).name='tunic-placket';
+ block(trim,0,1.07,.158,.30,.052,.034).name='tunic-neck-trim';
  for(const side of [-1,1]){
   const upper=p(soft,a.body,side*.296,.965,.012,.200,.285,.222);upper.rotation.z=-side*.23;
-  const forearm=p(soft,trim,side*.341,.797,.028,.170,.155,.184);forearm.rotation.z=-side*.16;
+  const forearm=p(soft,tone(a.body,.78),side*.341,.797,.028,.184,.179,.198);forearm.rotation.z=-side*.16;
+  const cuff=block(fancy?GILT:tone(a.body,.58),side*.351,.744,.040,.185,.045,.205);cuff.rotation.z=-side*.16;cuff.name='gilt-sleeve-cuff';
   const hand=p(soft,a.skin,side*.355,.674,.045,.160,.170,.169);hand.rotation.z=-side*.13;hand.name='carved-hand';
   orb(a.skin,side*.299,.690,.118,.040,.054,.043);
+  // Fingertips sit on the existing hand silhouette; the body still animates as before.
+  if(detail==='high')for(let i=0;i<3;i++)orb(tone(a.skin,.87+i*.06),side*(.315+i*.029),.653,.126,.020,.034,.020);
   const collar=block(trim,side*.073,1.094,.181,.053,.151,.034);collar.rotation.z=side*.65;
  }
  // A real wraparound leather belt: the rounded ring of the torso profile is enclosed.
  block(a.beltColor||dark,0,.715,0,.468,.09,.368).name='wraparound-belt';
- block(a.buckleColor||'#D9AE65',0,.715,.196,.13,.105,.038,false,.3).name='gold-buckle';
+ block(a.buckleColor||GILT,0,.715,.196,.13,.105,.038,false,.3).name='gold-buckle';
  block('#69452D',0,.715,.220,.079,.055,.016,false);
  // Head and face use separate carved parts rather than a bare spherical peg.
  p(sculptedHead(detail),a.skin,0,1.455,-.001,1,1,1).name='head';
@@ -148,18 +221,24 @@ export function buildCarvedHuman(body,a,row,detail='high'){
    orb(a.skin,side*.254,1.455,-.009,.056,.083,.055).name='rounded-ear';
    orb(tone(a.skin,.75),side*.267,1.453,.018,.022,.045,.026);
   }
-  const eyeShape={round:[.055,.041],almond:[.060,.032],narrow:[.060,.023],wide:[.062,.048],sleepy:[.055,.026]}[a.eyeStyle];
+  const eyeShape={round:[.067,.057],almond:[.071,.042],narrow:[.069,.029],wide:[.075,.064],sleepy:[.067,.034]}[a.eyeStyle];
   const [ew,eh]=eyeShape;
   orb('#584332',side*.099,1.491,.206,ew+.008,eh+.006,.022,false);
   orb('#F1DFC4',side*.099,1.491,.228,ew,eh,.016,false).name='eye-'+a.eyeStyle;
-  orb(a.eyes,side*.099,1.490,.242,.027,Math.min(.033,eh),.009,false).name='iris';
-  orb('#26201C',side*.095,1.491,.251,.014,Math.min(.023,eh),.006,false);
-  orb('#FFF5D7',side*.089,1.502,.256,.006,.008,.004,false);
-  const brow=block(a.hair,side*.101,1.558,.224,.124,.031,.035);brow.rotation.z=side*.12;
+  orb(a.eyes,side*.099,1.490,.245,.037,Math.min(.044,eh),.013,false).name='iris';
+  orb('#26201C',side*.095,1.491,.259,.021,Math.min(.032,eh),.008,false);
+  orb('#FFF5D7',side*.083,1.510,.269,.010,.012,.005,false);
+  // Cheek pigment sits flush with the curved sculpted head rather than protruding.
+  const blush=new T.Color(a.skin).lerp(new T.Color('#C77B57'),.22).getHexString();
+  const cheek=orb('#'+blush,side*.155,1.406,.198,.048,.034,.009,false);cheek.rotation.y=side*.52;cheek.name='painted-cheek';
+  const brow=orb(a.hair,side*.101,1.564,.229,.078,.020,.016);brow.rotation.z=side*.15;
+  const upperLid=orb(tone(a.skin,.68),side*.099,1.491+eh*.81,.249,.059,.009,.010,false);upperLid.rotation.z=side*.08;
  }
- const nose=p(geo('nose',()=>new T.ConeGeometry(1,1,4)),tone(a.skin,.92),0,1.430,.255,.043,.095,.049);
- nose.rotation.x=Math.PI/2;nose.rotation.y=Math.PI/4;nose.name='carved-nose';
- p(smile(),'#70472E',0,1.347,.215,1,1,1,false).name='smile';
+ const nose=orb(tone(a.skin,1.10),0,1.429,.239,.047,.055,.053);nose.name='carved-nose';
+ for(const side of [-1,1])orb(tone(a.skin,.91),side*.029,1.407,.264,.024,.022,.022);
+ orb(tone(a.skin,.44),0,1.345,.215,.063,.027,.009,false).name='painted-smile-recess';
+ orb('#F6E7CB',0,1.352,.224,.046,.007,.005,false).name='painted-smile-highlight';
+ p(smile(),tone(a.skin,.65),0,1.343,.225,.85,.7,1,false).name='smile';
  if(a.glasses){
   const torus=geo('frame',()=>new T.TorusGeometry(1,.105,8,24));
   for(const side of [-1,1])p(torus,'#402B20',side*.10,1.492,.265,.078,.060,.064,false).name='glasses';
@@ -185,13 +264,19 @@ export function buildCarvedHuman(body,a,row,detail='high'){
  // Wardrobe and character-specific carved accessories, not stat-bearing gear.
  const cyl=(c,x,y,z,sx,sy,sz,metal=0)=>p(geo('cyl-'+detail,()=>new T.CylinderGeometry(1,1,1,detail==='high'?24:10)),c,x,y,z,sx,sy,sz,true,metal);
  const cone=(c,x,y,z,sx,sy,sz)=>p(geo('cone-'+detail,()=>new T.ConeGeometry(1,1,detail==='high'?20:8)),c,x,y,z,sx,sy,sz);
- const capColor=tone(a.body,.66),gold='#D4AD62';
+ const capColor=tone(a.body,.66),gold=GILT;
  const clothCap=()=>{if(isPlayer)return;const cap=orb(capColor,0,1.724,-.021,.289,.107,.248);cap.rotation.z=.12;cap.name='cosmetic-fighter-cap';orb(capColor,0,1.663,.152,.274,.032,.16).rotation.z=.07;};
  const robe=(color,bottom=.34)=>{
    // The full robe replaces visible trousers and boots, avoiding geometry poking through.
    for(const part of body.children)if(['trouser-leg','boot','boot-cuff','boot-detail'].includes(part.name))part.visible=false;
    const skirt=p(geo('skirt-'+bottom+'-'+detail,()=>new T.CylinderGeometry(.19,bottom,.58,detail==='high'?28:10)),color,0,.41,0,1,1,.83);skirt.name='carved-robe';
-   cyl(trim,0,.137,0,bottom*.96,.042,bottom*.80);
+   // Radial fluted folds grow from the cloth silhouette instead of flattened paint bands.
+   for(let i=0;i<8;i++){
+    const theta=i*Math.PI/4,fold=orb(tone(color,i%2?.78:1.17),Math.sin(theta)*bottom*.76,.39,Math.cos(theta)*bottom*.66,.068,.25,.047);
+    fold.rotation.y=theta;fold.rotation.z=-Math.sin(theta)*.14;fold.name='robe-fluted-fold';
+   }
+   cyl(trim,0,.137,0,bottom*.96,.060,bottom*.80);
+   block(trim,0,.40,bottom*.75,.038,.48,.036).name='robe-gilt-seam';
    
  };
  const hood=()=>{orb(tone(a.body,.6),0,1.65,-.13,.30,.20,.23);for(const side of [-1,1]){const edge=orb(a.body,side*.248,1.53,-.045,.07,.224,.12);edge.rotation.z=-side*.18;}};
@@ -226,8 +311,9 @@ export function buildCarvedHuman(body,a,row,detail='high'){
   cone(capColor,-.025,1.88,-.03,.25,.41,.24).rotation.z=.13;
   cyl(gold,0,1.71,0,.236,.046,.219);
   block('#8D673D',.14,.66,.21,.16,.16,.07).name='gnome-tool-pouch';
- }else if(kind==='fairy'){
-  robe('#66834B',.28);
+ }else if(['fairy','pixie','fairy-queen'].includes(kind)){
+  const queen=kind==='fairy-queen';robe(queen?'#68497F':kind==='pixie'?'#718BB1':'#66834B',queen?.37:.28);
+  if(queen){crown();cyl(gold,.42,.83,.11,.025,1.34,.025,.35);orb('#79C5D0',.42,1.53,.11,.073,.080,.073,false);orb(gold,0,1.1,.205,.055,.06,.03,false);}
   const wings=new T.Group();wings.name='fairy-wings';body.add(wings);
   for(const side of [-1,1]){
    const upper=piece(wings,o,'#E8C582',side*.37,1.20,-.23,.22,.39,.036);upper.rotation.z=-side*.52;

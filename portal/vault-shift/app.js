@@ -1,4 +1,4 @@
-import {openModal,activeModal} from './modal-stack.js';
+import {openModal,activeModal,releaseModalPriority} from './modal-stack.js';
 import {installPrivateMap,updatePrivateMap,visitedMapLevels} from './private-map.js';
 import {RealmMusic,musicScene} from './realm-music.js';
 import {finishStartup,failStartup} from './startup-splash.js';
@@ -51,7 +51,7 @@ const el=(tag,text,cls)=>{const node=document.createElement(tag);node.textConten
 const descriptions={warrior:'Warrior · direct martial combat',rogue:'Light-footed rogue · stealth, light blade',mage:'Magic user · ranged spell',healer:'Healer · restorative magic'};
 function raceOptions(){const old=$('role').value,roles=RACE_ROLES[$('race').value]||RACE_ROLES.Human;$('role').replaceChildren(...roles.map(role=>{const o=el('option',descriptions[role]);o.value=role;return o;}));$('role').value=roles.includes(old)?old:roles[0];}
 $('race').onchange=()=>{raceOptions();previewCharacter();};$('role').onchange=previewCharacter;$('player-color').onchange=previewCharacter;PLAYER_COLORS.forEach((color,i)=>{const o=el('option',COLOR_NAMES[i]);o.value=color;$('player-color').append(o);});raceOptions();setupCharacterPicker(raceOptions);
-const cellName=i=>{const {r,c}=coordinates(i);return 'R'+(r+1)+' C'+(c+1);};
+const cellName=i=>{const {r,c}=coordinates(i),t=game?.boards?.[level]?.[i];return t?.discovered&&t.villageTitle?t.villageTitle:'R'+(r+1)+' C'+(c+1);};
 function status(s,error=false){$('status').textContent=s;$('status').classList.toggle('error',error);}
 function send(data){
   if(data.type==='create'||data.type==='join'||data.type==='resume'){
@@ -222,17 +222,17 @@ function renderOpening(){
  const dialog=$('opening-intro'),hint=$('opening-hint'),stage=game?.opening?.stage;
  const p=game?.players?.find(x=>x.id===you),skip=legal.find(a=>a.kind==='skip-intro');
  hint.hidden=!p||!game.opening||stage==='explore'&&p.forageBagFound;
- hint.textContent=stage==='start'?'Rotate the clearing, then move to the merchant.':stage==='merchant'?'Speak to the merchant before leaving.':stage==='equipped'?'Return to the first merchant. Pay one mushroom or gold piece to enter the wilds.':stage==='cache'?'Your personal supply cache is in the foraging clearing. Collect your weapon or spell and provisions.':stage==='forage'?'Search the foraging clearing for a bag and supplies. Find mushrooms and coins in the safe clearings.':'';
+ hint.textContent=stage==='start'?'Rotate the clearing, then move to the merchant.':stage==='merchant'?'Speak to the merchant before leaving.':stage==='equipped'?'Before leaving, gather the large bag, food, water, a healing potion and spare supplies in the safe clearings. Return to the first merchant and pay one mushroom or gold piece.':stage==='cache'?'Your personal supply cache is in the foraging clearing. Collect your weapon or spell and provisions.':stage==='forage'?'First find the small bag in the foraging clearing. You can carry only two items by hand until you get it.':'';
  const guide=$('opening-action');guide.hidden=true;guide.onclick=null;
  const hub=game?.opening?.layout==='hub';if(p&&p.level===6&&(hub?[12,13,14,7,8,18]:[12,13,14,18,19]).includes(p.pos)&&!pending&&!activeSpeech){
   const towardForage=hub?{12:13,13:14,7:13,8:13,18:13}:{12:13,13:14,18:19,19:14},towardMerchant=hub?{12:13,14:13,7:13,8:13,18:13}:{12:13,18:19,19:14,14:13};
   const go=to=>legal.find(a=>a.kind==='move'&&a.to===to),find=kind=>legal.find(a=>a.kind===kind);
   let action,label;
-  if(stage==='start'){action=find('rotate')||go(13);label=action?.kind==='rotate'?'Rotate first clearing':'Walk to merchant';}
+  if(stage==='start'){action=go(13)||find('rotate');label=action?.kind==='rotate'?'Rotate first clearing':'Walk to merchant';}
   else if(stage==='merchant'){action=find('talk-merchant');label='Speak to merchant';}
   else if(stage==='forage'||stage==='cache'){
-   action=p.pos===14?(find('forage-bag')||find('collect')):(go(towardForage[p.pos])||find('rotate'));
-   label=action?.kind==='rotate'?'Rotate merchant clearing':p.pos===14?(action?.kind==='forage-bag'?'Pick up bag':'Collect journey supplies'):'Return to foraging clearing';
+   action=p.pos===14?(find('forage-bag')||find('collect')):(go(towardForage[p.pos])||find('merchant-return')||find('rotate'));
+   label=action?.kind==='merchant-return'?'Ask merchant to align the return path':action?.kind==='rotate'?'Rotate merchant clearing':p.pos===14?(action?.kind==='forage-bag'?'Pick up bag':'Collect journey supplies'):'Return to foraging clearing';
     }else if(stage==='equipped'){
    const hasMoney=p.gold>0||Number(p.currencyMushrooms)>0;
    if(!hasMoney){action=find('collect')||go((hub?{12:13,13:7,14:13,7:13,8:13,18:13}:{12:13,13:14,14:19,19:18,18:19})[p.pos]);label=action?.kind==='collect'?'Gather mushrooms and coins':'Forage for portal toll';hint.textContent='Find mushrooms or coins before paying the merchant. Search the safe clearings.';}
@@ -401,7 +401,7 @@ function openContext(target,anchor,trigger){
   const roomOptions=target.item&&!target.owned&&local?(game.lootChoices||[]).filter(x=>
     target.item==='chest'||target.item==='bag'&&(x.kind==='bag'||x.key.startsWith('stash-'))||x.kind===target.item):[];
   const ownedSelection=a=>target.item==='bag'?['drop-small-bag','drop-large-bag'].includes(a.kind):a.kind==='drop-'+target.item||a.kind==='drop-equipped-'+target.item;
-  const ownUse={ale:['drink-ale'],food:['eat'],flask:['drink'],mushroom:['eat-mushroom'],torch:['light-torch'],weapon:['equip-spare-weapon'],shield:['equip-spare-shield']};
+  const ownUse={ale:['drink-ale'],food:['eat'],'stored-fish':['eat-stored-fish'],flask:['drink'],mushroom:['eat-mushroom'],torch:['light-torch'],weapon:['equip-spare-weapon'],shield:['equip-spare-shield']};
   const ownedAction=a=>ownedSelection(a)||ownUse[target.item]?.includes(a.kind)||a.kind==='identify-supply'&&a.give===target.item;
   const inventoryDrop=target.owned&&level===player.level&&!pending?legal.filter(ownedAction):[];
   const actions=target.owned?inventoryDrop:contextActions(legal,target,{position:player.pos,board:game.boards[level],currentFloor:level===player.level,pending})
@@ -417,7 +417,7 @@ function openContext(target,anchor,trigger){
   heading.append(el('strong',target.mode==='dialogue'?'Speak to '+title:title));
   const dismiss=el('button',offer?'Put back':'×');dismiss.type='button';dismiss.setAttribute('aria-label',offer?'Put back without grabbing':'Close context');dismiss.onclick=()=>closeContext(true);heading.append(dismiss);menu.append(heading);
   if(target.mode==='dialogue'&&person&&game.players.some(x=>x.id===person.id)&&person.id!==you&&!person.bot&&person.level===player.level&&person.pos===player.pos)reactionHud.appendQuestions(menu,person);
-  if(target.item&&player.load&&local){const l=player.load;menu.append(el('p','Bag space: '+Math.max(0,l.slotLimit-l.slots)+' slots left · Weight: '+l.weight.toFixed(1)+' / '+l.weightLimit,'pickup-capacity'));}
+  if(target.item&&player.load&&local){const l=player.load;const capacityLabel=l.bags?'Bag space: ':'Hand carry (no bag): ';menu.append(el('p',capacityLabel+Math.max(0,l.slotLimit-l.slots)+' slots left · Weight: '+l.weight.toFixed(1)+' / '+l.weightLimit,'pickup-capacity'));}
   for(const choice of roomOptions){
    const a=legal.find(action=>action.kind==='grab-item'&&action.target===choice.key), label='Stow '+choice.label+(choice.quantity>1?' (1 of '+choice.quantity+')':'');
    const item=el('button',label,'scene-context-choice');item.dataset.kind='grab-item';item.disabled=!a||pending;
@@ -429,7 +429,7 @@ function openContext(target,anchor,trigger){
     const b=el('button',label,'scene-context-choice');b.dataset.kind=transfer.kind;b.type='button';b.onclick=()=>{if(legal.some(a=>a.kind===transfer.kind&&a.target===transfer.target&&a.give===transfer.give))act(transfer);};menu.append(b);
    }
    if(choice.blocked){
-    const reasons={'bag-full':'Bag full.',
+    const reasons={'bag-full':player.load?.bags?'Bag full.':'Both hands are full. Find a bag in the foraging clearing.',
       'bag-limit':'Personal bag limit reached (4 small-equivalents). Set aside a bag safely or use a courier for extra items.',
       'too-heavy':'Too heavy right now. Set aside enough weight first, or leave it here.',
       strength:'Your maximum strength is too low for this weapon.',
@@ -489,7 +489,7 @@ function pick(target,anchor,trigger){
 function directionAction(direction,p){
   const target=chamberNeighbor(game.boards[p.level],p.pos,DIRECTIONS.find(d=>d.name===direction));if(target===null)return null;
   if(rotateMode)return legal.find(x=>x.kind==='rotate'&&x.to===p.pos&&x.dir===1)||null;
-  const move=legal.find(x=>['move','embark-river','enter-wilds'].includes(x.kind)&&x.to===target);
+  const move=legal.find(x=>['move','embark-river','enter-wilds','merchant-return','retreat'].includes(x.kind)&&x.to===target);
   if(move)return move;
   const guard=game.guards.find(g=>g.level===p.level&&(g.a===p.pos&&g.b===target||g.b===p.pos&&g.a===target)&&legal.some(a=>a.kind==='guard-attack'&&a.target===g.id));
   if(guard)return {kind:'select-guard',target:guard.id};
@@ -525,7 +525,15 @@ function describeAction(a){
     case 'fish-withdraw':return 'Lift fishing line';
     case 'fish-buy-rod':return 'Buy fishing rod (2 mushrooms)';
     case 'fish-buy-bait':return 'Buy fishing bait (1 mushroom)';
-    case 'embark-river':return 'Board river boat (1 common mushroom toll)';
+    case 'fish-buy-tackle':return 'Buy tackle bag (3 mushrooms)';
+    case 'fish-borrow-rod':return 'Borrow a lake rod';
+    case 'fish-forage-bait':return 'Find a grub for bait';
+    case 'fish-wait':return 'Rest the water for more fish';
+    case 'eat-stored-fish':return 'Eat fish from tackle bag';
+    case 'embark-river':return 'Pay boatman (1 common mushroom)';
+  case 'work-for-antidote':return 'Help the merchant prepare an antidote';
+  case 'merchant-return':return 'Ask merchant to reopen return road';
+    case 'retreat':return 'Retrace the incoming trail';
     case 'sneak-guard':return 'Sneak past guard via '+directionOf(a.to)+' (d20 awareness check)';
     case 'move':{const p=game.players.find(p=>p.id===you),step=p.followPath?.[0];return step?(step.level===p.level&&step.pos===a.to?'Follow ally '+directionOf(a.to):'Leave alliance and enter '+directionOf(a.to)):'Enter '+directionOf(a.to);}
     
@@ -816,7 +824,7 @@ function renderInteractionDeck(){
  const roomGoods={relic:(tile.gold||0)+(tile.stash||[]).filter(x=>x.kind==='relic'&&!x.earned).reduce((sum,x)=>sum+(x.qty||1),0),'starter-bag':Number(!!tile.starterBagAvailable),key:Number(!!tile.key),weapon:Number(!!tile.weapon),spell:Number(!!tile.spell),armor:Number(!!tile.armor),runes:Number(!!tile.runeGate),water:Number(!!tile.waterFeature),torch:Number(!!(tile.torch?.fuel>0)),chest:tile.chestCount??0,quest:Number(!!tile.questChest),food:Number(!!tile.food)+(tile.stash||[]).filter(x=>x.kind==='food'&&!x.earned).length,flask:Number(!!tile.flask)+(tile.stash||[]).filter(x=>x.kind==='flask'&&!x.earned).length,'turn-token':(tile.stash||[]).filter(x=>x.kind==='turn-token').length,sigil:(tile.stash||[]).filter(x=>x.kind==='sigil').length,mushroom:(tile.stash||[]).filter(x=>x.kind==='mushroom').length,bag:tile.bags?.length||0};
  for(const [kind,num] of Object.entries(roomGoods))if(num)card(room,['chest','quest'].includes(kind)?'chest':kind==='starter-bag'?'bag':kind,kind==='quest'?'Quest chest':kind==='chest'?'Treasure chests':kind==='starter-bag'?'Small starter bag':kind==='relic'?'Gold coins':kind,String(num),{item:kind,scope:'room'},interaction?.item===kind&&interaction?.scope==='room');
  if(!Object.values(roomGoods).some(Boolean))room.append(el('small','No visible loot.'));
- for(const [kind,num] of Object.entries(counts(p)))if(num)card(owned,kind,kind,String(num),{item:kind,scope:'owned'},interaction?.item===kind&&interaction?.scope==='owned');
+ for(const [kind,num] of Object.entries(counts(p)))if(num)card(owned,kind==='tackle-bag'?'bag':kind==='stored-fish'?'food':kind,kind,String(num),{item:kind,scope:'owned'},interaction?.item===kind&&interaction?.scope==='owned');
 
 
  if(!interaction)return;
@@ -828,7 +836,7 @@ function renderInteractionDeck(){
   const kinds=['runes','quest'].includes(interaction.item)?['rotate-rune','claim-dragon-cache','stairs']:interaction.item==='water'?['draw-water']:interaction.item==='torch'?['take-torch']:interaction.item==='food'?['eat-here','collect']:interaction.item==='flask'?['drink-here','collect']:interaction.item==='bag'?['collect-bag','collect']:interaction.item==='mushroom'?['eat-mushroom-here','collect']:['collect'];
   actions=legal.filter(a=>kinds.includes(a.kind));
  }else{
-  const key=interaction.item;actions=legal.filter(a=>a.kind==='drop-'+key||a.kind==='drop-equipped-'+key||a.kind==='cargo-'+key||key==='ale'&&a.kind==='drink-ale'||key==='food'&&a.kind==='eat'||key==='flask'&&a.kind==='drink'||key==='mana-crystal'&&a.kind==='use-mana-crystal'||key==='scry-relic'&&a.kind==='scry-relic'||key==='mushroom'&&a.kind==='eat-mushroom'||(key==='torch'||key==='flint')&&['light-torch','snuff-torch'].includes(a.kind)||key==='weapon'&&a.kind==='equip-spare-weapon'||key==='shield'&&a.kind==='equip-spare-shield'||key==='helmet'&&a.kind==='equip-spare-helmet'||key==='key'&&a.kind==='jail-break'||key==='cargo'&&a.kind==='cargo-request');
+  const key=interaction.item;actions=legal.filter(a=>a.kind==='drop-'+key||a.kind==='drop-equipped-'+key||a.kind==='cargo-'+key||key==='ale'&&a.kind==='drink-ale'||key==='food'&&a.kind==='eat'||key==='stored-fish'&&a.kind==='eat-stored-fish'||key==='flask'&&a.kind==='drink'||key==='mana-crystal'&&a.kind==='use-mana-crystal'||key==='scry-relic'&&a.kind==='scry-relic'||key==='mushroom'&&a.kind==='eat-mushroom'||(key==='torch'||key==='flint')&&['light-torch','snuff-torch'].includes(a.kind)||key==='weapon'&&a.kind==='equip-spare-weapon'||key==='shield'&&a.kind==='equip-spare-shield'||key==='helmet'&&a.kind==='equip-spare-helmet'||key==='key'&&a.kind==='jail-break'||key==='cargo'&&a.kind==='cargo-request');
  }
  if(['runes','quest'].includes(interaction.item)&&game.dragonPuzzle){const d=game.dragonPuzzle;if(!d.solved)context.append(el('p','Runes: '+d.dials.map(x=>['Sun','Moon','Flame','Water'][x]).join(' | ')+'. Clues: '+d.clues.join('; ')+'.'));else context.append(el('p','Rune gate open. Cache: '+(d.remaining.map(i=>i.kind+' rank '+i.rank).join(', ')||'claimed')));}
  const bar=el('div','','entity-context-bar');bar.append(el('strong',(interaction.mode==='dialogue'?'Speak to ':'')+(person?.name||interaction.item||'Interaction')));const clear=el('button','Back','entity-back');clear.onclick=()=>{interaction=null;renderTrades();renderInteractionDeck();};bar.append(clear);context.append(bar);
@@ -977,7 +985,7 @@ function renderActions(){
     button.disabled=pending||level!==p.level||!action;
     const short=DIRECTIONS.find(d=>d.name===button.dataset.walk).short;
     const step=p.followPath?.[0];
-    button.textContent=action?.kind==='enter-wilds'?'Enter wilds '+short:action?.kind==='embark-river'?'Boat '+short+' (1 mushroom)':action?.kind==='move'?(step?(step.level===p.level&&step.pos===action.to?'Follow '+short:'Scout '+short):'Go '+short):action?.kind==='select-guard'?'Guard '+short:action?.kind==='rotate'?'Rotate path':short;
+    button.textContent=action?.kind==='enter-wilds'?'Enter wilds '+short:action?.kind==='embark-river'?'Pay boatman (1 mushroom)':action?.kind==='merchant-return'?'Ask merchant to return':action?.kind==='retreat'?'Retrace trail':action?.kind==='move'?(step?(step.level===p.level&&step.pos===action.to?'Follow '+short:'Scout '+short):'Go '+short):action?.kind==='select-guard'?'Guard '+short:action?.kind==='rotate'?'Rotate path':short;
     if(action?.rollRequirement){button.textContent+=' 🎲';button.title='Requires '+action.rollRequirement;}else button.removeAttribute('title');
     button.setAttribute('aria-label',action?.kind==='rotate'?'Rotate current hex clockwise':action?.kind==='select-guard'?'Inspect guarded '+button.dataset.walk+' passage':'Move '+button.dataset.walk);
 
@@ -990,7 +998,7 @@ function renderActions(){
     b.disabled=pending;b.onclick=()=>act(action);
     const inventory=action.kind.startsWith('drop-')||action.kind.startsWith('cargo-')||action.kind==='collect-bag';
     const navigation=['move','rotate'].includes(action.kind);
-    if(['move','embark-river','attempt-unmasked-ball'].includes(action.kind))$('move-options').append(b);
+    if(['move','embark-river','attempt-unmasked-ball','merchant-return','retreat'].includes(action.kind))$('move-options').append(b);
     else if(inventory)$('inventory-actions').append(b);else if(['search-cache','unlock-keyed-passage'].includes(action.kind))$('move-options').append(b);
   }
   $('eat').disabled=pending||!legal.some(x=>x.kind==='eat');
@@ -1001,7 +1009,11 @@ function renderActions(){
   if(p.hints.length!==lastClueCount){if(p.hints.length>lastClueCount)$('clue-menu').open=true;lastClueCount=p.hints.length;}
   $('rotate-mode').textContent=rotateMode?'Rotate • On':'Rotate mode';
   $('rotate-mode').setAttribute('aria-pressed',String(rotateMode));
-  $('rotate-current').disabled=pending||level!==p.level||!legal.some(a=>a.kind==='rotate'&&a.to===p.pos&&a.dir===1);
+  const canRotate=legal.some(a=>a.kind==='rotate'&&a.to===p.pos&&a.dir===1);
+  const mayExplain=game.smartRotation&&legal.some(a=>a.kind==='end')&&!p.jailTurns;
+  $('rotate-current').disabled=pending||level!==p.level||!canRotate&&!mayExplain;
+  $('rotate-current').textContent=!canRotate&&mayExplain?'No other outlets (no turn spent)':'Rotate here';
+  $('rotate-current').title=!canRotate&&mayExplain?'No other usable outlet. The current path is unchanged.':game.smartRotation?'Rotate to the next usable outlet clockwise':game.rotationSafetyBlocked?'That turn would close another adventurer’s last escape route.':'Rotate current chamber clockwise';
   renderActionPicker(sorted,p);
   const escape=legal.find(a=>a.kind==='jail-break');
   const cellmates=p.jailTurns?game.prisoners.filter(n=>n.jailCell&&n.level===p.level&&n.pos===p.pos).length:0;
@@ -1031,7 +1043,7 @@ for(const button of document.querySelectorAll('[data-walk]'))button.onclick=()=>
 $('rotate-mode').onclick=()=>{rotateMode=!rotateMode;renderActions();};
 $('rotate-current').onclick=()=>{
   if(!game||pending)return;const p=game.players.find(p=>p.id===you);
-  const choice=legal.find(a=>a.kind==='rotate'&&a.to===p.pos&&a.dir===1);if(choice&&level===p.level)act(choice);
+  const choice=legal.find(a=>a.kind==='rotate'&&a.to===p.pos&&a.dir===1);if(choice&&level===p.level)act(choice);else if(game.smartRotation&&level===p.level)status('No other usable outlets. Your hex is unchanged and no turn was spent.');
 };
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('#context-modal,#scene-context,#item-inspection')&&e.target!==$('scene'))closeContext();});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('scene-context').hidden){e.preventDefault();closeContext(true);}});
@@ -1184,6 +1196,21 @@ function organizeFooter(){
  const activityNodes=['waystone-open','stairs-controls','jail-escape','activity-open','river-fishing-open','side-challenge-open','six-lock-launcher','six-lock','forest-trial-panel','seer-stone','quest-kit','court-actions','combat-rubric','armorer'].map(id=>$(id));
  const activitiesDialog=modal('activities-modal','Nearby activities',...activityNodes);
  const dialogueDialog=modal('dialogue-modal','Conversation',$('dialogue-resolve'));
+const closeConversation = () => {
+  if (activeSpeech?.canDismiss) {
+    $('dialogue-done').click();
+  } else {
+    dialogueDialog.close();
+  }
+};
+dialogueDialog.querySelector('.game-modal-bar button')
+  .onclick = closeConversation;
+dialogueDialog.addEventListener('cancel', event => {
+  if (!activeSpeech?.canDismiss) return;
+  event.preventDefault();
+  closeConversation();
+});
+ const openConversation=()=>openModal(dialogueDialog,{priority:!!activeSpeech?.canDismiss});
  const offersDialog=modal('offers-modal','Offers & decisions',$('incoming-proposals'));
  contextDialog=modal('context-modal','Chamber interaction',$('scene-context'));
  contextDialog.addEventListener('close',()=>{if(!$('scene-context').hidden)closeContext(true);});
@@ -1197,7 +1224,7 @@ function organizeFooter(){
  for(const [label,pick] of [['Entourage','entourage'],['Match log','log'],['Settings & map','settings'],['Nearby activities','activities'],['Conversation','dialogue'],['Offers & decisions','offers']]){
   const b=el('button',label);b.type='button';b.dataset.mobilePick=pick;pop.append(b);
  }
- for(const b of pop.querySelectorAll('button[data-mobile-pick]'))b.onclick=()=>{menuDialog.close();openModal(pickDialogs[b.dataset.mobilePick]);};
+ for(const b of pop.querySelectorAll('button[data-mobile-pick]'))b.onclick=()=>{menuDialog.close();if(b.dataset.mobilePick==='dialogue')openConversation();else openModal(pickDialogs[b.dataset.mobilePick]);};
  const privateMap=installPrivateMap(dialog=>{menuDialog.close();openModal(dialog);});pop.append(privateMap.button,battleScene.button);battleScene.button.onclick=()=>{menuDialog.close();battleScene.show();};
  toggle.hidden=true;pop.hidden=false;near.open=true;
  const makeTrigger=(label,title,dialog,id)=>{const b=el('button',label);b.type='button';b.id=id;b.setAttribute('aria-label',title);b.setAttribute('aria-haspopup','dialog');b.onclick=()=>openModal(dialog);return b;};
@@ -1205,6 +1232,7 @@ function organizeFooter(){
  const actionsTrigger=makeTrigger('Actions','Open game actions',controlDialog,'footer-drawer-handle');
  const activitiesTrigger=makeTrigger('Activities','Open nearby activities',activitiesDialog,'modal-activities-trigger');
  const dialogueTrigger=makeTrigger('Dialogue','Open pending conversation',dialogueDialog,'modal-dialogue-trigger');
+ dialogueTrigger.onclick=openConversation;
  const offersTrigger=makeTrigger('Offers','Open pending decisions',offersDialog,'modal-offers-trigger');
  header.append(headerTrigger,$('world-label'),$('turn-banner'),$('match-clock'));
  footer.append(actionsTrigger,activitiesTrigger,dialogueTrigger,offersTrigger);
@@ -1213,9 +1241,12 @@ function organizeFooter(){
  function syncDialogue(){
   const showing=!$('dialogue-resolve').hidden;
   dialogueTrigger.hidden=!showing;pop.querySelector('[data-mobile-pick=dialogue]').hidden=!showing;
-  const signature=showing?String(room?.code)+':'+String(activeSpeech?.speaker??guardQuote?.target)+':'+String(activeSpeech?.text??guardQuote?.phase):'';
+  const signature=showing?JSON.stringify([room?.code,activeSpeech?.actor,activeSpeech?.revision,activeSpeech?.speaker??guardQuote?.target,activeSpeech?.text??guardQuote?.phase]):'';
+  if(!activeSpeech?.canDismiss)releaseModalPriority(dialogueDialog);
   if(!showing&&dialogueDialog.open)dialogueDialog.close();
-  if(showing&&signature!==previousDialogue&&!activeModal())openModal(dialogueDialog);
+  // A turn-blocking response must be readable immediately, even over an open parent.
+  // Spectator summaries and guard-only choices remain optional.
+  if(showing&&signature!==previousDialogue&&(activeSpeech?.canDismiss||!activeModal()))openConversation();
   previousDialogue=signature;
  }
  function syncOffers(signature,previous){
@@ -1234,7 +1265,7 @@ function organizeFooter(){
 organizeFooter();
 
 const gameTheme=$('game-theme'),musicButton=$('music-toggle');
-let musicEnabled=localStorage.getItem('vault.shift.music')!=='off';
+let musicEnabled=localStorage.getItem('vault.shift.music')==='on';
 const realmMusic=new RealmMusic({title:$('title-theme'),forest:gameTheme,dungeon:$('dungeon-theme'),castle:$('castle-theme'),battle:$('battle-theme'),fairy:$('fairy-theme')},$('fairy-chuckle'));
 function syncRealmMusic(){realmMusic.sync(musicScene(game,you,activeSpeech,guardQuote),musicEnabled,effects.enabled,!!room?.paused);}
 function applyMusic(){musicButton.textContent=musicEnabled?'Background music on':'Background music off';musicButton.setAttribute('aria-pressed',String(musicEnabled));syncRealmMusic();}

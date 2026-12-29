@@ -1,7 +1,7 @@
 // Modular, reusable wooden tabletop figurines made from shared meshes. The same factory
 // draws the picker, in-game character and portraits. Cosmetic data does not affect moves.
 import * as T from 'three';
-import {buildCarvedHuman,carvedHexBase,visualProfile} from './carved-human.js';
+import {buildCarvedHuman,carvedHexBase,visualProfile,carvedWoodMaterial,tone,GILT} from './carved-human.js';
 import {normalizeAppearance,appearanceKey,npcAppearance,starterHat,lowerStyle} from './character-profile.js';
 const geometry=new Map(),materials=new Map();
 const geo=(name,make)=>{if(!geometry.has(name))geometry.set(name,make());return geometry.get(name);};
@@ -10,7 +10,7 @@ const cyl=()=>geo('cylinder',()=>new T.CylinderGeometry(1,1,1,24));
 const cone=()=>geo('cone',()=>new T.ConeGeometry(1,1,20));
 const box=()=>geo('box',()=>new T.BoxGeometry(1,1,1));
 const ring=()=>geo('ring',()=>new T.TorusGeometry(1,.105,10,28));
-const material=(color,metal=0)=>{const k=color+'|'+metal;if(!materials.has(k))materials.set(k,new T.MeshStandardMaterial({color,roughness:metal?.42:.74,metalness:metal}));return materials.get(k);};
+const material=(color,metal=0)=>{const k=color+'|'+metal;if(!materials.has(k))materials.set(k,carvedWoodMaterial(color,metal?.42:.76,metal,!metal));return materials.get(k);};
 // Only equipped ranks count; cosmetic roles never supply weapons or armor.
 const rank=(row,key)=>key==='shield'&&row.shieldIntegrity===0?0:Math.max(0,Number(row[key])||0);
 export const equipmentVisualKey=row=>['armor','helmet','mask','weapon','shield','spell'].map(k=>rank(row,k)).join(':');
@@ -84,7 +84,12 @@ export class WoodenAdventurer {
    if(long)for(let i=0;i<9;i++){const theta=Math.PI+i*Math.PI/8;this.oval(g,a.hair,Math.cos(theta)*.27,1.46,-.045+Math.sin(theta)*.22,.087,.105,.085).name='afro-curl';}
    return;
   }
-  this.oval(g,a.hair,0,1.63,-.023,.253,.123,.228).name='hair-crown';
+  this.oval(g,tone(a.hair,.76),0,1.63,-.023,.253,.123,.228).name='hair-crown';
+  // Separate sweeping locks cast real shadows, including on the shortest hair setting.
+  for(let i=0;i<6;i++){
+   const x=(i-2.5)*.068,lock=this.oval(g,tone(a.hair,.82+(i%3)*.18),x,1.663+(i%2)*.013,.139,.051,.113,.054);
+   lock.rotation.z=.72-i*.06;lock.name='carved-hair-lock';
+  }
   this.oval(g,a.hair,0,1.52,-.125,.24,.218,.123);
   if(style==='swept')for(let i=0;i<4;i++){const m=this.oval(g,a.hair,-.115+i*.075,1.613+.024*i,.135,.092,.094,.067);m.rotation.z=.35;}
   if(style==='long'||style==='straight')for(const side of [-1,1]){
@@ -122,15 +127,17 @@ export class WoodenAdventurer {
   if(style==='none')return;
   const hat=new T.Group();hat.name='cosmetic-'+(style==='wizard'?'wizard-hat':style+'-hat');b.add(hat);if(['bouffant','spiky'].includes(a.hairStyle))hat.position.y=.11;else if(a.hairStyle==='short-afro')hat.position.y=.07;else if(a.hairStyle==='long-afro')hat.position.y=.17;
   if(style==='wizard'){
-   this.piece(hat,cyl(),color,0,1.69,0,.35,.06,.35);const crown=this.piece(hat,cone(),color,0,1.88,0,.238,.37,.238);crown.rotation.z=.10;this.piece(hat,cyl(),'#BF9C61',0,1.744,0,.222,.056,.222);
+   this.piece(hat,cyl(),GILT,0,1.68,0,.365,.026,.36);this.piece(hat,cyl(),color,0,1.71,0,.35,.06,.35);const crown=this.piece(hat,cone(),color,0,1.91,0,.238,.43,.238);crown.rotation.z=.16;this.piece(hat,cyl(),GILT,0,1.766,0,.235,.060,.225);
+   this.oval(hat,GILT,-.04,1.91,.20,.045,.061,.027).name='cosmetic-gilt-hat-medallion';
   }else if(style==='hood'){
-   this.oval(hat,color,0,1.58,-.11,.27,.22,.19);this.oval(hat,color,0,1.72,-.02,.25,.10,.22);
+   this.oval(hat,tone(color,.65),0,1.57,-.12,.29,.24,.20);this.oval(hat,color,0,1.72,-.02,.26,.12,.23);
+   for(const side of [-1,1]){const hem=this.oval(hat,GILT,side*.238,1.56,.055,.048,.181,.055);hem.rotation.z=-side*.28;}
   }else if(style==='leaf'){
-   this.oval(hat,color,0,1.68,-.04,.26,.10,.23);const point=this.piece(hat,cone(),color,0,1.79,-.09,.16,.24,.15);point.rotation.x=-.55;this.oval(hat,'#D0AE66',.16,1.73,.14,.038,.059,.018);
+   this.oval(hat,GILT,0,1.66,-.04,.269,.037,.24);this.oval(hat,color,0,1.70,-.04,.26,.10,.23);const point=this.piece(hat,cone(),color,0,1.79,-.09,.16,.24,.15);point.rotation.x=-.55;this.oval(hat,'#D0AE66',.16,1.73,.14,.038,.059,.018);
   }else if(style==='brimmed'){
-   this.piece(hat,cyl(),color,0,1.69,0,.34,.05,.32);this.oval(hat,color,0,1.75,0,.23,.12,.22);
+   this.piece(hat,cyl(),GILT,0,1.678,0,.35,.025,.33);this.piece(hat,cyl(),color,0,1.71,0,.34,.05,.32);this.oval(hat,color,0,1.77,0,.23,.13,.22);this.piece(hat,cyl(),GILT,0,1.74,0,.23,.037,.22);
   }else{
-   this.oval(hat,color,0,1.69,-.025,.261,.107,.223);this.piece(hat,box(),color,0,1.65,.211,.29,.035,.13);
+   this.oval(hat,tone(color,.76),0,1.70,-.035,.278,.040,.244);this.oval(hat,color,0,1.77,-.035,.275,.112,.242);this.oval(hat,GILT,0,1.71,.202,.244,.022,.037);this.oval(hat,tone(color,.88),0,1.707,.224,.172,.026,.103);
   }
  }
  buildKit(){const b=this.body,r=this.row.race,role=this.row.role,armorRank=rank(this.row,'armor'),royal=this.isNpc&&/Royal (castle|throne) guard/.test(this.row.rankTitle||''),guardDuty=this.isNpc&&/guard/i.test(this.row.rankTitle||'')&&this.row.damage>0;
@@ -160,6 +167,6 @@ let portraitRenderer,portraitScene,portraitCamera;
 const cache=new Map();
 export function characterPortrait(row,angle=.42){
  const key=appearanceKey(row)+'|'+equipmentVisualKey(row)+'|'+angle;if(cache.has(key))return cache.get(key);
- if(!portraitRenderer){portraitRenderer=new T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});portraitRenderer.setSize(256,256,false);portraitRenderer.outputColorSpace=T.SRGBColorSpace;portraitRenderer.toneMapping=T.ACESFilmicToneMapping;portraitScene=new T.Scene();portraitScene.add(new T.HemisphereLight('#fff4dc','#5e678a',2.5));const lamp=new T.DirectionalLight('#ffe9cf',3);lamp.position.set(3,5,4);portraitScene.add(lamp);portraitCamera=new T.PerspectiveCamera(33,1,.1,40);}
- const model=woodenFigure(row),box=new T.Box3().setFromObject(model),center=box.getCenter(new T.Vector3()),size=box.getSize(new T.Vector3());model.position.sub(center);portraitScene.add(model);const d=Math.max(size.x,size.y,size.z)*1.90;portraitCamera.position.set(Math.sin(angle)*d,d*.17,Math.cos(angle)*d);portraitCamera.lookAt(0,0,0);portraitRenderer.render(portraitScene,portraitCamera);const data=portraitRenderer.domElement.toDataURL();portraitScene.remove(model);if(cache.size>=48)cache.delete(cache.keys().next().value);cache.set(key,data);return data;
+ if(!portraitRenderer){portraitRenderer=new T.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});portraitRenderer.setSize(512,512,false);portraitRenderer.outputColorSpace=T.SRGBColorSpace;portraitRenderer.toneMapping=T.ACESFilmicToneMapping;portraitRenderer.toneMappingExposure=1.07;portraitScene=new T.Scene();portraitScene.add(new T.HemisphereLight('#fff4dc','#74624d',1.55));const lamp=new T.DirectionalLight('#fff0d6',3.6);lamp.position.set(-3,5,4);portraitScene.add(lamp);const rimP=new T.DirectionalLight('#ffce7f',2);rimP.position.set(-3,4,-4);portraitScene.add(rimP);portraitCamera=new T.PerspectiveCamera(33,1,.1,40);}
+ const model=woodenFigure(row),box=new T.Box3().setFromObject(model),center=box.getCenter(new T.Vector3()),size=box.getSize(new T.Vector3());model.position.sub(center);portraitScene.add(model);const d=Math.max(size.x,size.y,size.z)*1.78;portraitCamera.position.set(Math.sin(angle)*d,d*.17,Math.cos(angle)*d);portraitCamera.lookAt(0,0,0);portraitRenderer.render(portraitScene,portraitCamera);const data=portraitRenderer.domElement.toDataURL();portraitScene.remove(model);if(cache.size>=48)cache.delete(cache.keys().next().value);cache.set(key,data);return data;
 }

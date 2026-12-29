@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
-import {carvedWoodMaterial} from './carved-human.js';
+import {carvedWoodMaterial,GILT} from './carved-human.js';
 const clamp=(n)=>Math.max(0,Math.min(1,n));
 const ease=(n)=>{const t=clamp(n);return t*t*(3-2*t);};
 // Every visual surface uses these same individual, disposable carved miniatures.
@@ -25,7 +25,8 @@ export function disposeOwnedProps(root){
 }
 export function prop(kind){
  const group=new THREE.Group();
- const material=(c,metallic=0)=>metallic>0?new THREE.MeshStandardMaterial({color:c,metalness:metallic,roughness:.36}):carvedWoodMaterial(c,.74).clone();
+ // Each prop owns its cloned material but shares the hand-painted wood grain texture.
+ const material=(c,metallic=0)=>carvedWoodMaterial(c,metallic>0?.44:.76,metallic>0?Math.min(metallic,.43):0,true).clone();
  const add=(geo,color,x=0,y=0,z=0,metal=0,parent=group,name='')=>{
    const o=new THREE.Mesh(geo,material(color,metal));o.position.set(x,y,z);o.userData.cinematicOwned=true;o.castShadow=true;o.receiveShadow=true;o.name=name;parent.add(o);return o;
  };
@@ -54,21 +55,24 @@ export function prop(kind){
    add(rounded(.72,.46,.47,.025),'#734622',0,.24,0,0,group,'chest-body');
    for(const y of [.07,.16,.25,.34,.43])for(const z of [-.239,.239])add(rounded(.68,.012,.009,.004),'#4b2d18',0,y,z);
    for(const x of [-.26,.26])for(const z of [-.251,.251]){
-     add(rounded(.077,.46,.022,.006),'#9e733a',x,.24,z,.40);
+     add(rounded(.077,.46,.022,.006),GILT,x,.24,z,.30);
      for(const y of [.08,.40])add(new THREE.SphereGeometry(.017,9,7),'#e7ba61',x,y,z*1.055,.63);
    }
    const lid=new THREE.Group();lid.name='Rounded_lid';lid.position.y=.48;group.add(lid);
    const barrel=new THREE.Shape();barrel.moveTo(-.248,0);barrel.lineTo(.248,0);
    barrel.quadraticCurveTo(.248,.223,0,.223);barrel.quadraticCurveTo(-.248,.223,-.248,0);barrel.closePath();
    const cover=add(new THREE.ExtrudeGeometry(barrel,{depth:.70,bevelEnabled:true,bevelThickness:.012,bevelSize:.012,bevelSegments:3,curveSegments:18}),'#aa7036',-.35,0,0,0,lid,'barrel-top');cover.rotation.y=Math.PI/2;
-   for(const x of [-.26,.26])for(let i=0;i<13;i++){const a=i*Math.PI/12;const y=Math.sin(a)*.229,z=Math.cos(a)*.255;const strip=add(rounded(.075,.025,.068,.007),'#b18a4d',x,y,z,.45,lid,'lid-band');strip.rotation.x=a;}
+   for(const x of [-.26,.26])for(let i=0;i<13;i++){const a=i*Math.PI/12;const y=Math.sin(a)*.229,z=Math.cos(a)*.255;const strip=add(rounded(.075,.025,.068,.007),GILT,x,y,z,.30,lid,'lid-band');strip.rotation.x=a;}
    for(const x of [-.26,.26]){
      const pin=add(new THREE.CylinderGeometry(.024,.024,.09,12),'#d3a55b',x,.49,-.255,.65,group,'hinge-pin');pin.rotation.z=Math.PI/2;
    }
-   add(rounded(.12,.14,.03,.012),'#c49b52',0,.43,.258,.64,group,'lock-plate');
+   add(rounded(.12,.14,.03,.012),GILT,0,.43,.258,.30,group,'lock-plate');
    add(new THREE.CylinderGeometry(.020,.020,.011,16),'#302417',0,.445,.28,0,group,'keyhole').rotation.x=Math.PI/2;
    add(rounded(.013,.025,.009,.004),'#302417',0,.426,.28);
-   add(rounded(.045,.095,.029,.007),'#d0a960',0,.016,.259,.53,lid,'latch');
+   add(rounded(.045,.095,.029,.007),GILT,0,.016,.259,.30,lid,'latch');
+   // Decorative corner studs and a raised gilded lozenge, not a new lock or item.
+   for(const x of [-.32,.32])for(const y of [.065,.415])add(rounded(.038,.038,.018,.006),GILT,x,y,.253,.3);
+   let emblem=add(new THREE.OctahedronGeometry(.045),GILT,0,.20,.251,.25);emblem.scale.z=.22;
    break;}
  case 'shield':case 'armor':{const dome=add(new THREE.SphereGeometry(.16,20,12),'#bcd5e6',0,.07,0,.55);dome.scale.set(.9,1.15,.40);break;}
  case 'key':add(new THREE.TorusGeometry(.065,.018,12,20),'#ffd76b',0,.18,0,.65);add(new THREE.BoxGeometry(.035,.18,.038),'#ecb853',0,.04,0,.6);add(new THREE.BoxGeometry(.083,.033,.04),'#ecb853',.035,-.04,0,.6);break;

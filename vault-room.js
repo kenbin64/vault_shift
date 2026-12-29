@@ -1,4 +1,4 @@
-import {restoreOccupiedRoutes} from './vault-engine/rotation-navigation.js';
+import {restoreOccupiedRoutes,repairStrandedExits,repairUnreachableRoutes} from './vault-engine/rotation-navigation.js';
 import {restoreSafeOpening,seedSafeCurrency} from './vault-engine/guided-opening.js';
 import {questionDefinition,QUESTION_TTL_MS,SOCIAL_COOLDOWN_MS} from './portal/vault-shift/social-questions.js';
 import {setQuestMembership,questMembership,questMode,nearbyQuestKeys,pruneQuestMembership,isRemoteQuest} from './vault-engine/quest-parties.js';
@@ -64,11 +64,12 @@ export class VaultRoom extends DurableObject {
   return new Response(null,{status:101,webSocket:client});
  });}
  sockets(){return this.ctx.getWebSockets().filter(ws=>attachment(ws).id);}
- async saved(){const room=await this.ctx.storage.get('room');if(room?.game){restoreSafeOpening(room.game);seedSafeCurrency(room.game);if(!room.game.occupiedRotation)restoreOccupiedRoutes(room.game);}return room;}
+ async saved(){const room=await this.ctx.storage.get('room');if(room?.game){room.game.smartRotation=true;restoreSafeOpening(room.game);seedSafeCurrency(room.game);if(!room.game.occupiedRotation)restoreOccupiedRoutes(room.game);repairStrandedExits(room.game);repairUnreachableRoutes(room.game);}return room;}
  start(room){
   const fixtureSeed=this.env.VAULT_QA_SEED;
   const seed=typeof fixtureSeed==='string'&&/^\d{1,9}$/.test(fixtureSeed)?Number(fixtureSeed):crypto.getRandomValues(new Uint32Array(1))[0];
-  room.game=createGame({seed,mode:room.mode,roster:room.roster,guidedOpening:'rotating-hub',freeRotation:true});
+  room.game=createGame({seed,mode:room.mode,roster:room.roster,guidedOpening:'rotating-hub',freeRotation:true,fishingPassage:true,forestVillages:true});
+ room.game.smartRotation=true;
   room.deadline=Date.now()+GAME_MS;record(room,'The adventure begins.',1);
  }
  async publish(room){if(room.game){pruneQuestMembership(room.game);const ids=this.sockets().map(ws=>attachment(ws).id);for(const id of updateRejoinCheckpoints(room,ids)){const name=room.roster.find(p=>p.id===id)?.name||'A missing participant';record(room,name+' missed the level transition and cannot reclaim this campaign seat.');}}await this.ctx.storage.put('room',room);await this.schedule(room);this.broadcast(room);}

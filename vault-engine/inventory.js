@@ -45,6 +45,8 @@ export function itemWeight(item){
     case 'sigil':return .15;
     case 'fishing-rod':return 1.1;
     case 'fishing-bait':return .1;
+    case 'tackle-bag':return .65;
+    case 'stored-fish':return .65;
     case 'turn-token':case 'scry-relic':case 'mana-crystal':return .1;
     case 'mushroom':return .25;
     case 'torch':return .65;
@@ -63,7 +65,8 @@ export function inventoryStats(p){
     ...(p.gold?[{kind:'relic',qty:p.gold}]:[])
   ];
   const equipped=[...(p.activeTorch?[{kind:'torch'}]:[]),...(p.weapon?[{kind:'weapon',rank:p.weapon,light:p.race==='Halfling'}]:[]),...(p.spell?[{kind:'spell',rank:p.spell}]:[]),...(p.armor?[{kind:'armor',rank:p.armor}]:[]),...(p.helmet?[{kind:'helmet',rank:p.helmet}]:[]),...(p.shield?[{kind:'shield',rank:p.shield}]:[])];
-  const total=[...items,...equipped,...bags.map(capacity=>({kind:'bag',capacity}))].reduce((sum,item)=>sum+itemWeight(item),0);
+  const tackle=p.tackleBag?[{kind:'tackle-bag'},...Array.from({length:p.fishingCatch||0},()=>({kind:'stored-fish'}))]:[];
+  const total=[...items,...equipped,...tackle,...bags.map(capacity=>({kind:'bag',capacity}))].reduce((sum,item)=>sum+itemWeight(item),0);
   const weight=Math.round(total*100)/100,weightLimit=p.strength*2,slots=items.length,bagUnits=bags.reduce((sum,capacity)=>sum+bagUnitsFor(capacity),0),slotLimit=Math.min(PERSONAL_BAG_UNITS*SMALL_BAG_SLOTS,bags.length?bags.reduce((sum,capacity)=>sum+capacity,0):(p.handCarry||0));
   return {weight,weightLimit,slots,slotLimit,bags:bags.length,bagUnits,maxBagUnits:PERSONAL_BAG_UNITS,smallBags:bags.filter(x=>x===SMALL_BAG_SLOTS).length,largeBags:bags.filter(x=>x===LARGE_BAG_SLOTS).length,overweight:weight>weightLimit+1e-9||slots>slotLimit};
 }
@@ -95,6 +98,8 @@ function put(p,item){
     case 'food':{p.foodQuality??=[];while(p.foodQuality.length<p.food)p.foodQuality.push(null);p.foodQuality.push(item.quality??null);p.food++;return true;}
     case 'fishing-rod':p.fishingRods=(p.fishingRods||0)+1;return true;
     case 'fishing-bait':p.fishingBait=(p.fishingBait||0)+1;return true;
+    case 'tackle-bag':if(p.tackleBag)return false;p.tackleBag=true;return true;
+    case 'stored-fish':if(!p.tackleBag||(p.fishingCatch||0)>=6)return false;p.fishingCatch=(p.fishingCatch||0)+1;return true;
     case 'turn-token':p.turnTokens=(p.turnTokens||0)+1;return true;
     case 'scry-relic':p.scryRelics=(p.scryRelics||0)+1;return true;
     case 'mana-crystal':p.manaCrystals=(p.manaCrystals||0)+1;return true;
@@ -131,6 +136,8 @@ export function peekDrop(p,kind){
   switch(kind){
     case 'fishing-rod':return p.fishingRods?{kind:'fishing-rod'}:null;
     case 'fishing-bait':return p.fishingBait?{kind:'fishing-bait'}:null;
+    case 'tackle-bag':return p.tackleBag&&!p.fishingCatch?{kind:'tackle-bag'}:null;
+    case 'stored-fish':return p.fishingCatch?{kind:'stored-fish',quality:'fine'}:null;
     case 'turn-token':return p.turnTokens?{kind:'turn-token'}:null;
     case 'scry-relic':return p.scryRelics?{kind:'scry-relic'}:null;
     case 'mana-crystal':return p.manaCrystals?{kind:'mana-crystal'}:null;
@@ -169,6 +176,8 @@ export function removeItem(p,kind){
   switch(kind){
     case 'fishing-rod':p.fishingRods--;break;
     case 'fishing-bait':p.fishingBait--;break;
+    case 'tackle-bag':p.tackleBag=false;break;
+    case 'stored-fish':p.fishingCatch--;break;
     case 'turn-token':p.turnTokens--;break;
     case 'scry-relic':p.scryRelics--;break;
     case 'mana-crystal':p.manaCrystals--;break;
@@ -196,5 +205,5 @@ export function removeItem(p,kind){
   }
   return item;
 }
-export const dropKinds=['fishing-rod','fishing-bait','food','ale','sigil','turn-token','scry-relic','mana-crystal','gem','mushroom','flask','torch','equipped-torch','flint','key','weapon','spell','armor','equipped-weapon','equipped-spell','equipped-armor','helmet','equipped-helmet','shield','equipped-shield','relic','bag'];
+export const dropKinds=['fishing-rod','fishing-bait','tackle-bag','stored-fish','food','ale','sigil','turn-token','scry-relic','mana-crystal','gem','mushroom','flask','torch','equipped-torch','flint','key','weapon','spell','armor','equipped-weapon','equipped-spell','equipped-armor','helmet','equipped-helmet','shield','equipped-shield','relic','bag'];
 export const cargoWeight=n=>Math.round(n.cargo.reduce((sum,item)=>sum+itemWeight(item),0)*100)/100;

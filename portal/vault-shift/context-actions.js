@@ -21,7 +21,7 @@ export function contextActions(legal,target,{position,board,currentFloor,pending
  if(!currentFloor||pending||!target)return [];
  if(Number.isInteger(target.tile)){
    const room=board[target.tile];if(!room||room.void)return [];
-   const choices=legal.filter(a=>(a.kind==='skip-intro'&&target.tile===position||a.to===target.tile&&['move','sneak-guard','rotate','embark-river','attempt-unmasked-ball','forage-bag','enter-wilds','return-safe','unlock-sigil'].includes(a.kind)));
+   const choices=legal.filter(a=>(a.kind==='skip-intro'&&target.tile===position||a.to===target.tile&&['move','sneak-guard','rotate','embark-river','attempt-unmasked-ball','forage-bag','enter-wilds','return-safe','unlock-sigil','merchant-return'].includes(a.kind)));
    if(choices.length||target.tile===position)return choices;
    return DIRECTIONS.some(d=>edge(position,d)===target.tile)?legal.filter(a=>a.kind==='rotate'&&a.to===position):[];
  }

@@ -2,6 +2,7 @@ import {canConverse} from './context-actions.js';
 import {woodenFigure,woodenNpc,equipmentVisualKey} from './wooden-adventurer.js';
 import {npcAppearance} from './character-profile.js';
 import {carvedWoodMaterial} from './carved-human.js';
+import {carvedSnake,carvedCrocodile,poseCarvedAnimal} from './carved-animals.js';
 import {RACE_ROLES} from './races.js';
 import {avatarKey} from './player-colors.js';
 import {rockWall,graniteWall} from './wall-materials.js';
@@ -21,7 +22,7 @@ export function grandRoom(board,focus){
  const candidate=board.find(t=>t?.id===focus&&t.discovered&&name(t))||board.find(t=>t?.discovered&&t.grandChamber)||board.find(t=>t?.discovered&&t.queenFountain);
  if(!candidate)return null;const label=name(candidate);return {id:candidate.id,name:label,scale:label==='Masquerade Ball'?2:label==='Puzzle courtyard'||label==='Rune chamber'?1.6:2.25};
 }
-const layoutSignature=(board,focus)=>board.map(t=>t?.void?'void':t?.discovered?'d'+t.mask+':'+(t.grandChamber||'')+':'+Number(t.ambientLight>.5)+':'+Number(!!t.torch)+':'+Number(!!t.torch?.lit):t?.frontier?'f'+(t.sigilSeal&&!t.sigilSeal.open?t.sigilSeal.symbol:''):t?'x':'void').join(',')+'|grand:'+(grandRoom(board,focus)?.id??'');
+const layoutSignature=(board,focus)=>board.map(t=>t?.void?'void':t?.discovered?'d'+t.mask+':'+(t.grandChamber||t.forestVillage||'')+':'+Number(t.ambientLight>.5)+':'+Number(!!t.torch)+':'+Number(!!t.torch?.lit):t?.frontier?'f'+(t.sigilSeal&&!t.sigilSeal.open?t.sigilSeal.symbol:''):t?'x':'void').join(',')+'|grand:'+(grandRoom(board,focus)?.id??'');
 const ASSETS=['tile-floor','stone-wall','pillar','chest','stairs','portal','warrior','rogue','mage','healer','goblin','boss','king','sentinel','dragon'];
 const loader=new GLTFLoader();
 const cell=id=>{const {x,z}=world(id);return new THREE.Vector3(x,0,z);};
@@ -52,13 +53,17 @@ export class DungeonView{
     this.camera=new THREE.PerspectiveCamera(39,1,.1,150);
     this.renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
     this.renderer.setPixelRatio(Math.min(devicePixelRatio,1.5));this.renderer.shadowMap.enabled=true;this.renderer.shadowMap.type=THREE.PCFSoftShadowMap;
-    this.renderer.toneMapping=THREE.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.05;this.renderer.outputColorSpace=THREE.SRGBColorSpace;
+    this.renderer.toneMapping=THREE.ACESFilmicToneMapping;this.renderer.toneMappingExposure=1.12;this.renderer.outputColorSpace=THREE.SRGBColorSpace;
     this.controls=new OrbitControls(this.camera,canvas);this.controls.enableDamping=true;this.controls.maxPolarAngle=Math.PI*.45;
     this.controls.minDistance=7;this.controls.maxDistance=98;this.cameraGoal=null;this.manualCapture=false;this.reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');this.controls.addEventListener('start',()=>{this.cameraGoal=null;this.openingPair=null;this.slideParty=null;});this.reset();
-    const ambient=new THREE.HemisphereLight('#b7c5e8','#594533',1.6);this.scene.add(ambient);
-    const key=new THREE.DirectionalLight('#ffe1ae',2.6);key.position.set(-15,22,10);key.castShadow=true;
-    key.shadow.mapSize.set(1024,1024);Object.assign(key.shadow.camera,{left:-25,right:25,top:25,bottom:-25});key.shadow.normalBias=.045;this.scene.add(key);
-    const rim=new THREE.DirectionalLight('#588eff',1.2);rim.position.set(12,8,-15);this.scene.add(rim);
+    const ambient=new THREE.HemisphereLight('#bcc9ea','#6b4f37',1.5);this.scene.add(ambient);
+    const key=new THREE.DirectionalLight('#ffe1ae',2.7);key.position.set(-15,22,10);key.castShadow=true;
+    key.shadow.mapSize.set(2048,2048);Object.assign(key.shadow.camera,{left:-25,right:25,top:25,bottom:-25});key.shadow.normalBias=.045;key.shadow.radius=3.2;this.scene.add(key);
+    // Warm carved rim light from behind and above: the bright painted edge that lifts each
+    // figurine and prop off the dark vault, the signature look of hand-painted wood carvings.
+    const carveRim=new THREE.DirectionalLight('#ffcf8a',1.7);carveRim.position.set(9,16,-13);this.scene.add(carveRim);
+    // Cool fill from the far side keeps the shadow side from going flat without fighting the warm paint.
+    const rim=new THREE.DirectionalLight('#6f9bff',.85);rim.position.set(14,7,-15);this.scene.add(rim);
     for(const [x,z] of [[-7,-6],[7,6]]){const lamp=new THREE.PointLight('#ffae52',36,11,2);lamp.position.set(x,3.5,z);this.scene.add(lamp);} const floor=new THREE.Mesh(new THREE.PlaneGeometry(160,160),material('#151d30'));floor.rotation.x=-Math.PI/2;floor.position.y=-.40;floor.receiveShadow=true;this.scene.add(floor);
     this.board=new THREE.Group();this.scene.add(this.board);
     this.props=new THREE.Group();this.scene.add(this.props);
@@ -108,7 +113,9 @@ export class DungeonView{
     const renderer=new THREE.WebGLRenderer({alpha:true,antialias:true,preserveDrawingBuffer:true});
     renderer.setSize(112,112,false);renderer.outputColorSpace=THREE.SRGBColorSpace;
     const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(35,1,.1,100);
-    scene.add(new THREE.HemisphereLight('#fff2d7','#3e5574',2.7));const lamp=new THREE.DirectionalLight('#ffe7b9',3);lamp.position.set(2,4,5);scene.add(lamp);
+    renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;
+    scene.add(new THREE.HemisphereLight('#fff2d7','#3e5574',2.5));const lamp=new THREE.DirectionalLight('#ffe7b9',3);lamp.position.set(2,4,5);scene.add(lamp);
+    const rimIcon=new THREE.DirectionalLight('#ffd49a',1.5);rimIcon.position.set(-2,4,-4);scene.add(rimIcon);
     const icons={};
     const shot=(id,g)=>{const box=new THREE.Box3().setFromObject(g),center=box.getCenter(new THREE.Vector3()),size=box.getSize(new THREE.Vector3());g.position.sub(center);scene.add(g);camera.position.set(2,1.5,4).normalize().multiplyScalar(Math.max(size.x,size.y,size.z)*3.0);camera.lookAt(0,0,0);renderer.render(scene,camera);icons[id]=renderer.domElement.toDataURL();scene.remove(g);disposeOwnedProps(g);};
     for(const id of ['warrior','rogue','mage','healer','goblin','sentinel','boss','king','dragon','chest'])shot(id,this.spawn(id));
@@ -322,10 +329,13 @@ export class DungeonView{
       const person=woodenNpc(npc,npc.courtClass==='noble'?'mage':'civilian');person.scale.setScalar(npc.courtClass==='noble'?.79:.68);person.position.copy(this.cell(npc.pos)).add(new THREE.Vector3((-.55)*ROOM_SCALE,.09,(-.2)*ROOM_SCALE));person.userData={actor:npc.id,npc:true,tooltip:npc.name||npc.role};this.props.add(person);
     }
     for(const merchant of state.merchants.filter(m=>m.level===this.level&&m.pos===focus&&!m.travelingCourier)){
-      const trader=woodenNpc({...merchant,visualKind:'merchant'},'mage');trader.scale.setScalar(.84);trader.position.copy(this.cell(merchant.pos)).add(new THREE.Vector3((.7)*ROOM_SCALE,.09,(-.14)*ROOM_SCALE));trader.userData={actor:merchant.id,npc:true,tooltip:merchant.name||'Mage Merchant'};this.props.add(trader);
+      const trader=woodenNpc({...merchant,visualKind:merchant.visualKind||'merchant'},merchant.visualKind==='gnome'?'civilian':'mage',merchant.visualKind==='gnome'?'Dwarf':'Human');trader.scale.setScalar(.84);trader.position.copy(this.cell(merchant.pos)).add(new THREE.Vector3((.7)*ROOM_SCALE,.09,(-.14)*ROOM_SCALE));trader.userData={actor:merchant.id,npc:true,tooltip:merchant.name||'Mage Merchant'};this.props.add(trader);
     }
   }
   styleSpecies(root,species,individual=false){
+    if(species==='snake'||species==='crocodile'){
+      root.clear();root.add(species==='snake'?carvedSnake():carvedCrocodile());return;
+    }
     const colors={orc:'#72944f',gnome:'#b99465',imp:'#b96076',fairy:'#a8d9ef',beast:'#8c7662',thief:'#465166',crocodile:'#507548',snake:'#64743d',goblin:'#749248'};
     if(!colors[species])return;
     if(!individual)root.traverse(o=>{if(o.isMesh){const tint=m=>{const c=m.clone();if(c.color)c.color.lerp(new THREE.Color(colors[species]),.55);return c;};o.material=Array.isArray(o.material)?o.material.map(tint):tint(o.material);}});
@@ -347,18 +357,6 @@ export class DungeonView{
       const orb=new THREE.Mesh(new THREE.SphereGeometry(.1,10,8),new THREE.MeshBasicMaterial({color:'#ccf8ff'}));orb.position.set(0,1.65,.12);root.add(orb);const light=new THREE.PointLight('#b3eaff',2.5,4,2);light.position.set(0,1.4,0);root.add(light);
     }
     if(species==='thief'){add(new THREE.ConeGeometry(.35,.42,16),'#262e42',0,1.72,0);add(new THREE.BoxGeometry(.36,.09,.05),'#182030',0,1.44,.28);add(new THREE.SphereGeometry(.20,12,10),'#735336',.37,.58,-.12);}
-    if(species==='crocodile'){
-      root.clear();const body=add(new THREE.SphereGeometry(.36,18,12),'#506140',0,.26,0);body.scale.set(.95,.65,1.85);
-      const head=add(new THREE.BoxGeometry(.43,.22,.68),'#63764b',0,.23,.65);head.rotation.x=-.04;
-      add(new THREE.ConeGeometry(.22,.82,10),'#3e553b',0,.21,-.80,-Math.PI/2).rotation.x=-Math.PI/2;
-      for(const sign of [-1,1]){add(new THREE.SphereGeometry(.065,10,8),'#e8c85c',sign*.17,.39,.65);for(const z of [-.25,.33])add(new THREE.BoxGeometry(.22,.14,.28),'#435b36',sign*.32,.15,z);}
-      for(let z=-.42;z<.4;z+=.19)add(new THREE.ConeGeometry(.08,.13,5),'#2a4830',0,.52,z);
-    }
-    if(species==='snake'){
-      root.clear();for(let i=0;i<8;i++){const z=-.6+i*.17,x=Math.sin(i*.8)*.22;const seg=add(new THREE.SphereGeometry(.14-i*.007,12,10),i%2?'#7c8845':'#3f6136',x,.17,z);seg.scale.set(1,.75,1.6);}
-      add(new THREE.SphereGeometry(.18,14,10),'#697946',-.08,.28,.62).scale.set(.9,.7,1.3);
-      for(const sign of [-1,1])add(new THREE.SphereGeometry(.04,8,6),'#e2cc55',-.08+sign*.11,.35,.70);
-    }
     if(species==='beast'){
       root.clear();
       const torso=add(new THREE.SphereGeometry(.42,18,14),'#8c7662',0,.50,0);torso.scale.set(.8,.75,1.35);
@@ -377,7 +375,7 @@ export class DungeonView{
     let root;
     if(!monster)root=woodenFigure(row,{detail:'medium'});
     else if(row.id==='boss'){root=woodenNpc({...row,visualKind:'king'},'civilian');}
-    else if(['gnome','imp','fairy'].includes(species)){root=woodenNpc({...row,visualKind:species},'civilian',species==='gnome'?'Dwarf':'Elf');}
+    else if(['gnome','imp','fairy'].includes(species)){root=woodenNpc({...row,visualKind:row.visualKind||(row.id==='fairy-queen'?'fairy-queen':species)},'civilian',species==='gnome'?'Dwarf':'Elf');}
     else if(individual){const n=npcAppearance(row),race=species==='gnome'?'Dwarf':['fairy','imp','goblin'].includes(species)?'Elf':'Human',role=species==='fairy'||species==='gnome'?'civilian':species==='thief'?'rogue':'warrior';
       const skin={orc:'#78984F',imp:'#B96076',fairy:'#C5C4E1',goblin:'#8EA663'}[species];if(skin)n.appearance.skin=skin;root=woodenFigure({...n,race,role},{base:false,npc:true});
     }else root=this.spawn(asset);
@@ -433,7 +431,7 @@ export class DungeonView{
     for(const dir of DIRECTIONS){
       const to=chamberNeighbor(state.boards[level],focus,dir);if(to===null)continue;
       const guard=state.guards.find(g=>g.hp>0&&!g.travelingCourier&&!['allied','deserted'].includes(g.disposition)&&g.level===level&&(g.a===focus&&g.b===to||g.b===focus&&g.a===to));
-      const move=legal.some(a=>['move','embark-river'].includes(a.kind)&&a.to===to);
+      const move=legal.some(a=>['move','embark-river','merchant-return'].includes(a.kind)&&a.to===to);
       if(!guard||(move&&guard.disposition!=='bribed'))continue;
       const group=new THREE.Group();
       group.position.copy(this.cell(focus)).add(this.cell(to).sub(this.cell(focus)).multiplyScalar(.46));
@@ -455,7 +453,7 @@ export class DungeonView{
   positionSpeech(now){
     const node=document.getElementById('character-speech'),speech=this.speech,copy=document.getElementById('dialogue-copy');
     // Full dialogue belongs to the paged dock, not an overlapping speech balloon.
-    if(document.body.classList.contains('board-playing')){node.hidden=true;if(copy)copy.hidden=false;return;}
+    if(copy?.closest('dialog')||document.body.classList.contains('in-game')||document.body.classList.contains('board-playing')){node.hidden=true;if(copy)copy.hidden=false;return;}
     if(!speech){node.hidden=true;if(copy)copy.hidden=false;return;}
     const object=this.actors.get(speech.speaker)?.group||[...this.props.children,...this.boundaries.children].find(o=>o.userData.actor===speech.speaker||o.userData.guard===speech.speaker);
     if(!object){node.hidden=true;if(copy)copy.hidden=false;return;}
@@ -495,7 +493,7 @@ export class DungeonView{
       const m=this.tiles[t.id];if(m.rotation!==t.rotation){m.rotation=t.rotation;
         const desired=-t.rotation*Math.PI/3;let delta=desired-m.group.rotation.y;
         while(delta>Math.PI)delta-=2*Math.PI;while(delta< -Math.PI)delta+=2*Math.PI;m.target=m.group.rotation.y+delta;}
-      const move=legal.some(a=>(['move','dash','embark-river'].includes(a.kind))&&a.to===t.id);
+      const move=legal.some(a=>(['move','dash','embark-river','merchant-return'].includes(a.kind))&&a.to===t.id);
       for(const {section,dir} of m.wallSections){
         const rotated=DIRECTIONS[(DIRECTIONS.indexOf(dir)+t.rotation)%DIRECTIONS.length];
         section.visible=!m.exterior.includes(rotated);
@@ -641,7 +639,12 @@ export class DungeonView{
     const anchored=this.slideParty;
     for(const [id,a] of this.actors){const offset=anchored?.get(id);
       if(offset)a.group.position.copy(this.controls.target).add(offset);
-      else a.group.position.lerp(a.target,responsiveness(170));if(a.species==='fairy'){const moving=Math.hypot(a.target.x-a.group.position.x,a.target.z-a.group.position.z)>.07;const hover=moving?0:.39+.11*Math.sin(now*.004);a.group.position.y=a.target.y+hover;a.ring.position.y=.015-hover;}let delta=a.yaw-a.group.rotation.y;delta=Math.atan2(Math.sin(delta),Math.cos(delta));a.group.rotation.y+=delta*responsiveness(130);}
+      else a.group.position.lerp(a.target,responsiveness(170));
+      if(!this.reducedMotion.matches&&['snake','crocodile'].includes(a.species)){
+        const moving=Math.hypot(a.target.x-a.group.position.x,a.target.z-a.group.position.z)>.07;
+        poseCarvedAnimal(a.group,now,moving?1:.35);
+      }
+      if(a.species==='fairy'){const moving=Math.hypot(a.target.x-a.group.position.x,a.target.z-a.group.position.z)>.07;const hover=moving?0:.39+.11*Math.sin(now*.004);a.group.position.y=a.target.y+hover;a.ring.position.y=.015-hover;}let delta=a.yaw-a.group.rotation.y;delta=Math.atan2(Math.sin(delta),Math.cos(delta));a.group.rotation.y+=delta*responsiveness(130);}
     if(this.dance&&this.state)this.dance(now,this.state,this.actors,this.cell(24));
     if(anchored&&!this.cameraGoal)this.slideParty=null;
     this.controls.update();if(!this.acquisitionScene?.render(now,this.renderer))this.renderer.render(this.scene,this.camera);this.positionSpeech(now);this.updateNpcTargets();this.inspection?.render(now);

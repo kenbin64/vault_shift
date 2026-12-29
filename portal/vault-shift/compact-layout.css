@@ -166,3 +166,108 @@ body.in-game .game-modal #board-fallback>.board-fallback-body{display:grid;max-h
 @media(max-width:620px){#lobby .card,#waiting .card{width:min(100%,420px);padding:9px 12px}#lobby .card>p{display:none}#character-builder{padding:6px}#lobby-avatar{width:115px;height:115px}.wizard-step button{min-height:40px}}
 
 .wizard-exit{display:block;color:#e7c98e;font-size:.84rem;margin:.6rem 0}.wizard-resume summary{padding:.5rem 0}#lobby button.primary:hover:not(:disabled),#waiting button.primary:hover:not(:disabled){background:#ffd98a;color:#30230f}
+
+/* Classic gilded book-binding treatment. Decoration only: existing modal layout,
+   scrolling, controls, decision colors and board visibility remain untouched. */
+#lobby .card,#waiting .card,body dialog[open]:not(#contextual-dice){
+ background:
+  linear-gradient(105deg,rgba(93,65,34,.17),transparent 16%,transparent 84%,rgba(93,65,34,.19)),
+  repeating-linear-gradient(135deg,rgba(244,218,162,.016) 0 1px,transparent 1px 5px),
+  linear-gradient(150deg,#24354a 0%,#172336 42%,#101b2c 100%);
+ color:#f6ead0;
+ border:3px solid #c49a50;
+ border-radius:10px;
+ box-shadow:inset 0 0 0 1px #f5da91,inset 0 0 0 4px #58411d,
+  inset 0 0 0 5px #b58a45,inset 0 12px 25px #080e1b45,0 10px 30px #0009;
+}
+#lobby .card h2,#waiting .card h2,body dialog[open] h2{
+ font-family:Georgia,'Times New Roman',serif;
+ color:#ffe1a1;
+ text-shadow:0 1px 1px #2c1908;
+}
+#lobby .wizard-heading,#waiting h3,.game-modal h3{
+ font-family:Georgia,'Times New Roman',serif;
+ color:#ebc783;
+ border-bottom:1px solid #957038;
+ padding-bottom:4px;
+}
+.game-modal-bar{
+ background:linear-gradient(#27364a,#172336);
+ border-bottom:1px solid #b9904a;
+}
+#lobby .card button,#waiting .card button,body dialog[open] button:not(.dice-roll-button){
+ border-color:#b9904a;
+ box-shadow:inset 0 1px 0 #ffe0a559,inset 0 -2px 0 #2d1e0d9c;
+}
+#lobby .card button:not(.primary):not(:disabled),#waiting .card button:not(.primary):not(:disabled){
+ background:linear-gradient(#33435a,#202e41);
+ color:#f3ddb1;
+}
+#lobby .card button.primary:not(:disabled),#waiting .card button.primary:not(:disabled),
+#character-create-new:not(:disabled){
+ background:linear-gradient(#f6d995 0%,#d6ac5b 48%,#b38335 100%);
+ color:#30220c;
+ border:1px solid #fbe1a0;
+ box-shadow:inset 0 1px 1px #ffefbf,inset 0 -2px 1px #80551d,0 2px 5px #0005;
+}
+#lobby .card :is(input:not([type=checkbox]):not([type=color]),select),
+#waiting .card :is(input:not([type=checkbox]):not([type=color]),select),
+body dialog[open] :is(input:not([type=checkbox]):not([type=color]):not([type=range]),select,textarea){
+ border-color:#9d793e;
+ color:#f5e8ca;
+ background:#152032;
+ box-shadow:inset 0 2px 4px #0005,inset 0 0 0 1px #c39b5429;
+}
+#lobby .card :focus-visible,#waiting .card :focus-visible,body dialog[open] :focus-visible{
+ outline:2px solid #ffe2a1;
+ outline-offset:2px;
+}
+@media(max-width:480px){
+ #lobby .card,#waiting .card,body dialog[open]:not(#contextual-dice){
+  border-width:2px;
+  box-shadow:inset 0 0 0 1px #e5c27b,inset 0 0 0 3px #58411d,0 8px 20px #0009;
+ }
+}
+
+/* Renaissance lettering and corner tooling: locally served OFL display face.
+   Keep body text, labels and ordinary controls readable on mobile. */
+@font-face{
+ font-family:VaultBlackletter;
+ src:url('./UnifrakturCook-Bold.ttf') format('truetype');
+ font-style:normal;font-weight:700;font-display:swap;
+}
+#lobby .card,#waiting .card,body dialog[open]:not(#contextual-dice),#ending .card{
+ --gilt-rosette:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cg fill='none' stroke='%23e5bd72' stroke-width='1.2'%3E%3Cpath d='M16 2l3 9 11 5-11 3-3 11-3-11-11-3 11-5z'/%3E%3Cpath d='M16 7q-6-5-9 0t4 9q-9-2-7 6t12-3q-2 9 6 7t-2-10q9 2 7-6t-11 3z'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23b68c42'/%3E%3C/g%3E%3C/svg%3E");
+ background-image:var(--gilt-rosette),var(--gilt-rosette),var(--gilt-rosette),var(--gilt-rosette),
+  linear-gradient(105deg,rgba(93,65,34,.17),transparent 16%,transparent 84%,rgba(93,65,34,.19)),
+  repeating-linear-gradient(135deg,rgba(244,218,162,.016) 0 1px,transparent 1px 5px),
+  linear-gradient(150deg,#26384e,#172336 42%,#101b2c);
+ background-position:top 6px left 6px,top 6px right 6px,bottom 6px left 6px,bottom 6px right 6px,center,center,center;
+ background-size:18px 18px,18px 18px,18px 18px,18px 18px,auto,auto,auto;
+ background-repeat:no-repeat,no-repeat,no-repeat,no-repeat,repeat,repeat,repeat;
+}
+#lobby .card h2,#waiting .card h2,#ending .card h2,body dialog[open] h2,
+#lobby .wizard-heading,#lobby .card h3,#waiting h3,.game-modal h3,
+header .brand h1,#character-create-new{
+ font-family:VaultBlackletter,'Old English Text MT',Georgia,serif;
+ font-weight:700;letter-spacing:.015em;line-height:1.2;
+}
+#lobby .card h2,#waiting .card h2,#ending .card h2,body dialog[open] h2{
+ font-size:clamp(1.25rem,3vw,1.9rem);color:#ffe3a2;
+}
+#lobby .wizard-heading,#lobby .card h3,#waiting h3,.game-modal h3{
+ font-size:clamp(1.05rem,2.3vw,1.35rem);
+}
+#character-create-new{font-size:1.2rem}
+@media(max-width:480px){
+ #lobby .card,#waiting .card,body dialog[open]:not(#contextual-dice),#ending .card{
+  background-size:12px 12px,12px 12px,12px 12px,12px 12px,auto,auto,auto;
+ }
+}
+
+/* Keep the status line clear of the corner stamping. */
+#lobby-status{padding-inline-start:10px}
+#ending .card{
+ color:#f6ead0;border:3px solid #c49a50;border-radius:10px;
+ box-shadow:inset 0 0 0 1px #f5da91,inset 0 0 0 4px #58411d,inset 0 0 0 5px #b58a45,0 10px 30px #0009;
+}

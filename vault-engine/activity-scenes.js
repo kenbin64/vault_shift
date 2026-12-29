@@ -7,14 +7,18 @@ const catalog={hunt:{title:'Woodland tracking',reward:{kind:'food',quality:'fine
 export function installActivities(s){
  if(s.activities)return;
  s.activities=[];
+ const village=s.forest?.villages?.gnome;
+ if(village){const level=s.forest.level;s.activities.push({kind:'darts',title:'Gnome Village Darts',level,pos:village.market,id:'gnome-darts:'+village.market,sessions:{}});
+  if(village.home!==village.market)s.activities.push({kind:'chance',title:'Market Lucky Stones',level,pos:village.home,id:'gnome-lucky:'+village.home,sessions:{}});
+ }
  const place=(kind,levels)=>{for(const level of levels){if(!s.boards[level])continue;
   const rooms=s.boards[level].filter(t=>!t.void&&!t.openingZone&&![0,12,24].includes(t.id)&&!t.sideChallenge&&!t.grandChamber&&!t.runeGate&&!t.gauntletTrial&&!t.forestTrial&&!t.queenFountain&&!t.forestGate&&!t.forestDock&&!t.maskSeller&&!t.trap&&!t.prisoner&&t.terrain!=='river'&&!s.fishing?.sites.some(q=>q.level===level&&q.pos===t.id)&&!s.activities.some(q=>q.level===level&&q.pos===t.id)&&!s.monsters.some(n=>n.level===level&&n.pos===t.id));
   if(!rooms.length)continue;const room=rooms[fishHash(s.seed,'activity:'+kind)%rooms.length];
   s.activities.push({kind,level,pos:room.id,id:kind+':'+level+':'+room.id,sessions:{}});return;
  }};
- if(s.forest){place('hunt',[s.forest.level]);place('chance',[s.forest.level,1]);}
+ if(s.forest){place('hunt',[s.forest.level]);if(!s.activities.some(q=>q.kind==='chance'))place('chance',[s.forest.level,1]);}
  else place('chance',[1]);
- place('maze',[2,3,1]);place('darts',s.forest?[s.forest.level,3,1]:[3,1]);
+ place('maze',[2,3,1]);if(!s.activities.some(q=>q.kind==='darts'))place('darts',s.forest?[s.forest.level,3,1]:[3,1]);
 }
 const dirs=[[0,-1],[1,0],[0,1],[-1,0]];
 // Seeded depth-first maze; all nine cells are reachable, and each edge has its reciprocal.
@@ -60,6 +64,6 @@ export function applyActivity(s,p,action,io){
 }
 export function publicActivity(s,p){
  const q=here(s,p);if(!q)return null;const a=session(s,q,p),group=inActivityParty(s,p,q),done=finished(q,a,p,group);
- return {id:q.id,kind:q.kind,title:catalog[q.kind].title,phase:done?'done':a.phase,message:done&&!q.claimedPlayers?.[p.id]?'This quest reward is already collected or you did not contribute.':a.message,roll:a.roll,coinFace:a.coinFace,coinCall:a.coinCall,outcome:a.outcome,score:a.score??0,attempts:a.attempts,scoreboard:q.kind==='darts'&&questMembership(s,p.id)===questKey('activity',q)?s.players.filter(x=>questMembership(s,x.id)===questKey('activity',q)).map(x=>({name:x.name,score:session(s,q,x).score??0})):[],position:a.position,facing:a.facing,trail:a.phase==='tracked'?a.trail:null,
+ return {id:q.id,kind:q.kind,title:q.title||catalog[q.kind].title,phase:done?'done':a.phase,message:done&&!q.claimedPlayers?.[p.id]?'This quest reward is already collected or you did not contribute.':a.message,roll:a.roll,coinFace:a.coinFace,coinCall:a.coinCall,outcome:a.outcome,score:a.score??0,attempts:a.attempts,scoreboard:q.kind==='darts'&&questMembership(s,p.id)===questKey('activity',q)?s.players.filter(x=>questMembership(s,x.id)===questKey('activity',q)).map(x=>({name:x.name,score:session(s,q,x).score??0})):[],position:a.position,facing:a.facing,trail:a.phase==='tracked'?a.trail:null,
   ...(q.kind==='maze'?{open:makeMaze(s.seed,q.id)[a.position]}:{}),...(!done&&a.phase==='won'?{reward:{...catalog[q.kind].reward}}:{})};
 }
