@@ -114,3 +114,49 @@ test('new adventurers have no carried possessions, no food and no coins',()=>{
   assert.deepEqual(v.belongings.bags,[]);assert.deepEqual(v.belongings.hands.items,[]);
  }
 });
+
+test('a funded but exhausted private-home adventurer can pay and enter without compulsory weapon or bag',()=>{
+ const s=make(1),p=s.players[0],o=s.opening;
+ take(s,p,'rotate');take(s,p,'leave-home');take(s,p,'talk-merchant');
+ Object.assign(p,{gold:3,strength:0,energy:0,food:7,foodQuality:[],bags:[6,12,6],forageBagFound:true,flasks:[{kind:'flask',known:true,contents:'healing-potion'}]});ready(s,p);
+ const legal=legalActions(s,p.id);assert.ok(legal.some(a=>a.kind==='pay-wilds'&&a.give==='relic'));
+ assert.doesNotMatch(JSON.stringify(viewFor(s,p.id).opening),/undefined/);
+ assert.match(viewFor(s,p.id).opening.recoveryNotice,/energy.*strength|strength.*energy/i);
+ assert.ok(legal.some(a=>a.kind==='return-home'));assert.ok(legal.some(a=>a.kind==='eat'));
+ take(s,p,'pay-wilds');assert.equal(p.gold,2);assert.equal(p.wildsUnlocked,true);assert.equal(p.pos,o.merchant);
+ take(s,p,'enter-wilds');assert.equal(p.pos,o.wilds);assert.equal(viewFor(s,p.id).levelNames[FOREST_LEVEL],'Enchanted Forest');
+});
+test('exhausted adventurer can return only to their own cottage, rest, preserve goods and leave again',()=>{
+ const s=make(2),p=s.players[0],q=s.players[1],home=p.pos,other=q.pos;
+ take(s,p,'rotate');take(s,p,'leave-home');take(s,p,'talk-merchant');
+ Object.assign(p,{gold:3,food:7,strength:0,energy:0,bags:[6,12,6],wildsUnlocked:true});ready(s,p);
+ assert.ok(legalActions(s,p.id).some(a=>a.kind==='return-home'));
+ assert.throws(()=>applyCore(s,p.id,{kind:'move',to:other}));
+ take(s,p,'return-home');assert.equal(p.pos,home);assert.equal(p.level,HOME_TERRITORY_LEVEL);assert.equal(p.gold,3);assert.equal(p.food,7);assert.equal(p.wildsUnlocked,true);
+ assert.equal(q.pos,other);assert.equal(viewFor(s,p.id).boards[p.level][other].void,true);
+ take(s,p,'rest-home');assert.equal(p.strength,p.maxStrength);assert.equal(p.energy,12);
+ take(s,p,'rotate');take(s,p,'leave-home');assert.equal(p.pos,s.opening.merchant);assert.equal(p.gold,3);assert.equal(p.wildsUnlocked,true);
+ ready(s,p);assert.ok(legalActions(s,p.id).some(a=>a.kind==='enter-wilds'));
+});
+
+test('a paid private-home adventurer can enter while another adventurer explores a safe spoke, then that adventurer can return',()=>{
+ const s=make(2),p=s.players[0],q=s.players[1],o=s.opening;s.smartRotation=true;
+ for(const player of [p,q]){take(s,player,'rotate');take(s,player,'leave-home');take(s,player,'talk-merchant');}
+ function go(player,to){
+  for(let i=0;i<6;i++){
+   ready(s,player);const travel=legalActions(s,player.id).find(a=>['move','merchant-return'].includes(a.kind)&&a.to===to);
+   if(travel){applyCore(s,player.id,travel);return;}
+   take(s,player,'rotate');
+  }
+  assert.fail('No safe route '+to);
+ }
+ go(q,o.forage);p.gold=2;take(s,p,'pay-wilds');take(s,p,'enter-wilds');assert.equal(p.pos,o.wilds);
+ go(q,o.merchant);assert.equal(q.pos,o.merchant);assert.equal(q.wildsUnlocked,false);
+});
+test('no money means no portal even in private-home campaigns; both currencies are separate legal choices when held',()=>{
+ const s=make(1),p=s.players[0];
+ take(s,p,'rotate');take(s,p,'leave-home');take(s,p,'talk-merchant');ready(s,p);
+ assert.ok(!legalActions(s,p.id).some(a=>a.kind==='pay-wilds'||a.kind==='enter-wilds'));
+ p.gold=1;p.mushrooms=[{contents:'common',known:true}];
+ assert.deepEqual(legalActions(s,p.id).filter(a=>a.kind==='pay-wilds').map(a=>a.give).sort(),['mushroom','relic']);
+});

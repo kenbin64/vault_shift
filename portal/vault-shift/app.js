@@ -37,7 +37,7 @@ const reactionHud=new ReactionHud(send,view);
 const effects=new GameEffects($('effects-toggle'));
 const acquisitions=new AcquisitionScene(view,$('acquisition-scene'),effects);view.acquisitionScene=acquisitions;
 let rewardNotice,prizeSignature='',rewardTimer;
-function flashReward(events,code){const cue=(events||[]).filter(e=>e.cue==='loot'||e.cue==='victory').at(-1);if(!cue)return;const key=code+':'+cue.id;if(key===prizeSignature)return;prizeSignature=key;if(!rewardNotice){rewardNotice=document.createElement('div');rewardNotice.id='reward-fanfare';rewardNotice.setAttribute('role','status');document.querySelector('.view').append(rewardNotice);}rewardNotice.textContent='★ Reward earned! ★';rewardNotice.hidden=false;clearTimeout(rewardTimer);rewardNotice.classList.remove('reward-flash');void rewardNotice.offsetWidth;rewardNotice.classList.add('reward-flash');rewardTimer=setTimeout(()=>rewardNotice.hidden=true,2200);}
+function flashReward(events,code){const cue=(events||[]).filter(e=>e.cue==='loot'||e.cue==='victory').at(-1);if(!cue)return;const key=code+':'+cue.id;if(key===prizeSignature)return;prizeSignature=key;if(!rewardNotice){rewardNotice=document.createElement('div');rewardNotice.id='reward-fanfare';rewardNotice.setAttribute('role','status');document.querySelector('.view').append(rewardNotice);}rewardNotice.textContent='â˜… Reward earned! â˜…';rewardNotice.hidden=false;clearTimeout(rewardTimer);rewardNotice.classList.remove('reward-flash');void rewardNotice.offsetWidth;rewardNotice.classList.add('reward-flash');rewardTimer=setTimeout(()=>rewardNotice.hidden=true,2200);}
 let rotateMode=false,turnTokenArmed=false,focusPlayerId=null,characterViewActive=false,focusCameraPending=false,focusCameraFresh=true;
 let drawerUI=null,lastOfferSignature='',contextDialog=null;
 let newCharacterPending=null;
@@ -50,7 +50,7 @@ const params=new URLSearchParams(location.search);
 let floorNames=['Sixfold Lock','Warden','Red Dragon','Gate hall','Masquerade','Throne room','Enchanted Forest'];
 const roleLabels={warrior:'Warrior',rogue:'Light-footed rogue',mage:'Magic user',healer:'Healer'};
 const el=(tag,text,cls)=>{const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;return node;};
-const descriptions={warrior:'Warrior · direct martial combat',rogue:'Light-footed rogue · stealth, light blade',mage:'Magic user · ranged spell',healer:'Healer · restorative magic'};
+const descriptions={warrior:'Warrior Â· direct martial combat',rogue:'Light-footed rogue Â· stealth, light blade',mage:'Magic user Â· ranged spell',healer:'Healer Â· restorative magic'};
 function raceOptions(){const old=$('role').value,roles=RACE_ROLES[$('race').value]||RACE_ROLES.Human;$('role').replaceChildren(...roles.map(role=>{const o=el('option',descriptions[role]);o.value=role;return o;}));$('role').value=roles.includes(old)?old:roles[0];}
 $('race').onchange=()=>{raceOptions();previewCharacter();};$('role').onchange=previewCharacter;$('player-color').onchange=previewCharacter;PLAYER_COLORS.forEach((color,i)=>{const o=el('option',COLOR_NAMES[i]);o.value=color;$('player-color').append(o);});raceOptions();setupCharacterPicker(raceOptions);
 const cellName=i=>{const {r,c}=coordinates(i),t=game?.boards?.[level]?.[i];return t?.discovered&&t.villageTitle?t.villageTitle:'R'+(r+1)+' C'+(c+1);};
@@ -105,7 +105,7 @@ function connect(initial){
   if(socket)socket.close();
   const code=['join','resume'].includes(initial.type)?initial.code:Array.from(crypto.getRandomValues(new Uint8Array(5)),x=>x.toString(16).padStart(2,'0')).join('').toUpperCase();
   const next=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+'/vault-shift/socket/'+code);
-  socket=next;connected=false;$('lobby-status').textContent='Connecting to the room…';
+  socket=next;connected=false;$('lobby-status').textContent='Connecting to the roomâ€¦';
   socket.onopen=()=>{if(socket!==next)return;connected=true;$('network').textContent='SOCKET READY';next.send(JSON.stringify(initial));};
   socket.onmessage=e=>{
     if(socket!==next)return;
@@ -150,7 +150,7 @@ function connect(initial){
         const currentAllies=game.alliedIds||[],joined=currentAllies.filter(id=>!previousAllies.includes(id)),left=previousAllies.filter(id=>!currentAllies.includes(id));
         const notice=$('alliance-notice');
         if(joined.length){notice.hidden=false;notice.classList.remove('separated');notice.textContent='Alliance formed with '+joined.map(id=>game.players.find(p=>p.id===id)?.name||'adventurer').join(', ')+'. Reunite in the same hex to share explored rooms.';}
-        else if(left.length){notice.hidden=false;notice.classList.add('separated');notice.textContent='Alliance ended with '+left.map(id=>previousPlayers.find(p=>p.id===id)?.name||'adventurer').join(', ')+'. '+(currentAllies.length?'Only your and remaining allies’ explored rooms are visible.':'Only rooms you personally explored are visible.');}
+        else if(left.length){notice.hidden=false;notice.classList.add('separated');notice.textContent='Alliance ended with '+left.map(id=>previousPlayers.find(p=>p.id===id)?.name||'adventurer').join(', ')+'. '+(currentAllies.length?'Only your and remaining alliesâ€™ explored rooms are visible.':'Only rooms you personally explored are visible.');}
         else if(!previous)notice.hidden=true;
       }else $('alliance-notice').hidden=true;
     }else if(m.type==='error'){dicePrompt.error(m.message);awaitingQuestInvite=false;pending=false;$('dialogue-done').disabled=false;status(m.message,true);$('lobby-status').textContent=m.message;$('waiting-status').textContent=m.message;renderActions();renderGuardChoices();renderProposals();campaignView();}
@@ -165,10 +165,10 @@ function rosterCards(players){
    if(game?.players[game.turn].id===p.id)card.classList.add('active');
    const images=view.models.size?view.portraits():{};
    const portrait=el('img','','portrait');portrait.alt=(p.race||'Human')+' '+p.role;portrait.src=characterPortrait(p);card.append(portrait);
-   const main=el('div','','player-main');main.append(el('strong',p.name+(p.id===you?' (you)':'')),el('small',(p.race||'Human')+' '+roleLabels[p.role]+(p.bot?' · AI':'')));
+   const main=el('div','','player-main');main.append(el('strong',p.name+(p.id===you?' (you)':'')),el('small',(p.race||'Human')+' '+roleLabels[p.role]+(p.bot?' Â· AI':'')));
    if(game){const hp=el('div','','hp');const bar=el('div','');bar.style.width=100*p.hp/p.maxHp+'%';hp.append(bar);main.append(hp,el('small',p.hp+'/'+p.maxHp+' HP'));
      if(p.id===you){const items=el('button','Items','locker-button');items.title='Wallet and items';items.onclick=e=>{e.stopPropagation();locker(p,images,game,you);};card.append(items);card.classList.add('own-card');}
-      card.title=canFocusPlayer(game,you,p.id)?'Double-click to focus this player’s hex':'This player’s location is private unless active or allied';card.ondblclick=()=>setFocusPlayer(p.id);}
+      card.title=canFocusPlayer(game,you,p.id)?'Double-click to focus this playerâ€™s hex':'This playerâ€™s location is private unless active or allied';card.ondblclick=()=>setFocusPlayer(p.id);}
    card.append(main);return card;
  });
 }
@@ -178,7 +178,7 @@ function renderGuardChoices(){
  const p=game?.players.find(x=>x.id===you);
  const showing=!!(quote&&p&&game.phase==='playing'&&(!activeSpeech||activeSpeech.canDismiss&&activeSpeech.speaker===quote.target));
  panel.hidden=!showing;$('dialogue-resolve').hidden=!activeSpeech&&!showing;
- $('dialogue-done').textContent=showing?'I hear thee · decide next turn':'So be it · conclude conversation';
+ $('dialogue-done').textContent=showing?'I hear thee Â· decide next turn':'So be it Â· conclude conversation';
  if(!showing)return;
  const fight=legal.find(a=>a.kind==='guard-attack'&&a.target===quote.target), offers=legal.filter(a=>a.kind==='guard-offer'&&a.target===quote.target);
  const check=label=>{const b=el('button',label);b.type='button';panel.append(b);return b;};
@@ -219,14 +219,23 @@ function renderGuardChoices(){
  else if(bribePrompt&&!p.gold)panel.append(el('small','You have no relics to offer.'));
 }
 function campaignView(){renderCampaign({room,game,you,connected,pending,offline:typeof socket?.exportOfflineCheckpoint==='function'});}
-let openingShown=null;
+let openingShown=null,recoveryShown=null;
+/** Purpose: create or reset a dedicated opening guide control. Arguments: id (string), guide (DOM button). Return: DOM button. */
+function openingControl(id,guide){
+ let b=$(id);if(!b){b=el('button','');b.id=id;b.type='button';}if(b.parentElement!==guide.parentElement)guide.after(b);
+ b.hidden=true;b.onclick=null;return b;
+}
+/** Purpose: expose exact currently authorized portal and recovery choices. Arguments: button (DOM button), action (legal action), label (string). Return: void. */
+function showOpeningControl(button,action,label){if(!action)return;button.hidden=false;button.textContent=label;button.onclick=()=>act(action);}
+
 function renderOpening(){
  const dialog=$('opening-intro'),hint=$('opening-hint'),stage=game?.opening?.stage;
  const p=game?.players?.find(x=>x.id===you),skip=legal.find(a=>a.kind==='skip-intro');
  hint.hidden=!p||!game.opening||stage==='explore'&&p.forageBagFound;
- hint.textContent=stage==='home'?(legal.some(a=>a.kind==='leave-home')?'The path is open. Click the next green hex to leave home.':'Click thy home hex to rotate it and open the trail.'):stage==='start'?'Rotate the clearing, then move to the merchant.':stage==='merchant'?'Speak to the merchant before leaving.':stage==='equipped'?'Before leaving, gather the large bag, food, water, a healing potion and spare supplies in the safe clearings. Return to the first merchant and pay one mushroom or gold piece.':stage==='cache'?'Your personal supply cache is in the foraging clearing. Collect your weapon or spell and provisions.':stage==='forage'?'First find the small bag in the foraging clearing. You can carry only two items by hand until you get it.':'';
+ hint.textContent=stage==='home'?(game.opening.recovering?'Rest in thy cottage to restore health, strength and energy.':legal.some(a=>a.kind==='leave-home')?'The path is open. Click the next green hex to leave home.':'Click thy home hex to rotate it and open the trail.'):stage==='start'?'Rotate the clearing, then move to the merchant.':stage==='merchant'?'Speak to the merchant before leaving.':stage==='equipped'?'Before leaving, gather the large bag, food, water, a healing potion and spare supplies in the safe clearings. Return to the first merchant and pay one mushroom or gold piece.':stage==='cache'?'Your personal supply cache is in the foraging clearing. Collect your weapon or spell and provisions.':stage==='forage'?'First find the small bag in the foraging clearing. You can carry only two items by hand until you get it.':'';
  const guide=$('opening-action');guide.hidden=true;guide.onclick=null;
- if(stage==='home'&&p&&!pending&&!activeSpeech){const action=legal.find(a=>a.kind==='leave-home')||legal.find(a=>a.kind==='rotate');if(action){guide.hidden=false;guide.textContent=action.kind==='rotate'?'Turn thy home hex':'Enter next hex';guide.onclick=()=>act(action);}}
+ const heal=openingControl('opening-heal',guide),home=openingControl('opening-return-home',guide),alternate=openingControl('opening-portal-alternate',guide);
+ if(stage==='home'&&p&&!pending&&!activeSpeech){const action=legal.find(a=>a.kind==='rest-home')||legal.find(a=>a.kind==='leave-home')||legal.find(a=>a.kind==='rotate');if(action){guide.hidden=false;guide.textContent=action.kind==='rest-home'?'Rest at thy cottage':action.kind==='rotate'?'Turn thy home hex':'Enter next hex';guide.onclick=()=>act(action);}}
  const hub=game?.opening?.layout==='hub';if(p&&p.level===6&&(hub?[12,13,14,7,8,18]:[12,13,14,18,19]).includes(p.pos)&&!pending&&!activeSpeech){
   const towardForage=hub?{12:13,13:14,7:13,8:13,18:13}:{12:13,13:14,18:19,19:14},towardMerchant=hub?{12:13,14:13,7:13,8:13,18:13}:{12:13,18:19,19:14,14:13};
   const go=to=>legal.find(a=>a.kind==='move'&&a.to===to),find=kind=>legal.find(a=>a.kind===kind);
@@ -236,18 +245,36 @@ function renderOpening(){
   else if(stage==='forage'||stage==='cache'){
    action=p.pos===14?(find('forage-bag')||find('collect')):(go(towardForage[p.pos])||find('merchant-return')||find('rotate'));
    label=action?.kind==='merchant-return'?'Ask merchant to align the return path':action?.kind==='rotate'?'Rotate merchant clearing':p.pos===14?(action?.kind==='forage-bag'?'Pick up bag':'Collect journey supplies'):'Return to foraging clearing';
-    }else if(stage==='equipped'){
+    }else if(stage==='equipped'||stage==='portal-ready'){
    const hasMoney=p.gold>0||Number(p.currencyMushrooms)>0;
    if(!hasMoney){action=find('collect')||go((hub?{12:13,13:7,14:13,7:13,8:13,18:13}:{12:13,13:14,14:19,19:18,18:19})[p.pos]);label=action?.kind==='collect'?'Gather mushrooms and coins':'Forage for portal toll';hint.textContent='Find mushrooms or coins before paying the merchant. Search the safe clearings.';}
-   else{action=p.pos===13?(find('pay-wilds')||find('collect')):go(towardMerchant[p.pos]);label=p.pos===13?'Pay portal toll':'Return to first merchant';}
+   else{action=p.pos===13?(find('pay-wilds')||find('collect')):(go(towardMerchant[p.pos])||find('merchant-return')||find('rotate'));label=p.pos===13?'Pay portal toll':action?.kind==='rotate'?'Rotate thy hex toward merchant':'Return to first merchant';}
   }
   else if(stage==='explore'&&p.pos===13){action=find('enter-wilds');label='Enter the wilds';}
   if(!action&&game.opening?.rotatingHub&&stage!=='merchant'&&p.pos===13){action=find('rotate');label='Rotate merchant clearing';}
   if(action){guide.hidden=false;guide.textContent=action.kind==='rotate'&&p.pos===13?'Rotate merchant clearing':label;guide.onclick=()=>act(action);}
  }
+ const recovery=game?.opening?.recoveryNotice;
+ if(!pending&&!activeSpeech&&p?.level===6&&p.pos===13){
+  const enter=legal.find(a=>a.kind==='enter-wilds'),payments=legal.filter(a=>a.kind==='pay-wilds');
+  if(enter)showOpeningControl(guide,enter,'Enter the Enchanted Forest');
+  else if(payments.length){showOpeningControl(guide,payments[0],describe(payments[0]));if(payments[1])showOpeningControl(alternate,payments[1],describe(payments[1]));}
+  if(recovery){
+   hint.hidden=false;hint.textContent=recovery;
+   showOpeningControl(home,legal.find(a=>a.kind==='return-home'),'Return home to rest');
+   const food=legal.find(a=>a.kind==='eat')||legal.find(a=>a.kind==='eat-mushroom')||legal.find(a=>a.kind==='drink');
+   showOpeningControl(heal,food,food?.kind==='eat'?'Eat food to recover':food?.kind==='eat-mushroom'?'Eat mushroom to recover':'Drink flask');
+  }
+ }
+ if(recovery&&!room?.paused&&!pending&&!activeSpeech&&game?.players[game.turn]?.id===you){
+  const key=room.code+':'+you;
+  if(recoveryShown!==key&&!dialog.open){recoveryShown=key;$('opening-title').textContent='Roaming merchant';$('opening-story').textContent=recovery;$('opening-details').textContent='Choose how to recover. Thy paid passage and belongings are safe.';$('opening-skip').hidden=true;openModal(dialog);}
+  return;
+ }
+ if(!recovery)recoveryShown=null;
  if(!game||!['start','home'].includes(stage)){if(dialog.open)dialog.close();return;}
  $('opening-title').textContent=stage==='home'?p.name+' : Thy quest begins':'Your journey begins';
- $('opening-story').textContent=stage==='home'?p.name+' leaves home without a penny to go on an adventure. Click on thy hex to rotate and leave.':'You arrive empty-handed. Turn the clearing until its trail aligns with the one available passage. Move to the next hex and speak to the traveling merchant before proceeding.';
+ $('opening-story').textContent=stage==='home'?(game.opening.recovering?p.name+' has returned home to recover. Rest before setting forth again.':p.name+' leaves home without a penny to go on an adventure. Click on thy hex to rotate and leave.'):'You arrive empty-handed. Turn the clearing until its trail aligns with the one available passage. Move to the next hex and speak to the traveling merchant before proceeding.';
  $('opening-details').textContent=stage==='home'?'Gather supplies in Home Territory. The Enchanted Forest awaits beyond the portal, opened by the merchant for a price.':'If you have played before, skip the introductory conversation and align the first trail. You still begin with nothing.';
  $('opening-skip').hidden=stage==='home';
  if(room.code!==openingShown){openingShown=room.code;let seen=false;try{seen=localStorage.getItem('vault-shift.intro.'+room.code)==='seen';}catch{}if(!seen&&!dialog.open){openModal(dialog);}}
@@ -286,7 +313,7 @@ function render(){
     const atEnd=eventsList.scrollTop+eventsList.clientHeight>=eventsList.scrollHeight-12;
     const position=eventsList.scrollTop;
     eventsList.dataset.signature=signature;
-    eventsList.replaceChildren(...matchEvents.map(entry=>el('li','Round '+entry.round+' · '+entry.text)));
+    eventsList.replaceChildren(...matchEvents.map(entry=>el('li','Round '+entry.round+' Â· '+entry.text)));
     eventsList.scrollTop=atEnd?eventsList.scrollHeight:position;
   }
   reactionHud.refresh(game,you,connected);
@@ -308,7 +335,7 @@ function render(){
     return;
   }
   const player=game.players.find(p=>p.id===you),active=game.players[game.turn],mapFocus=resolveFocusPlayer(game,you,focusPlayerId);
-  $('mobile-hp').textContent=player.hp+'/'+player.maxHp+' HP · '+(active.id===you?'Your turn':active.name+'’s turn');
+  $('mobile-hp').textContent=player.hp+'/'+player.maxHp+' HP Â· '+(active.id===you?'Your turn':active.name+'â€™s turn');
   $('last-move').textContent=game.lastMove||'The adventure begins.';
   $('roster').replaceChildren(...rosterCards(game.players));reactionHud.refreshBadges();
   const bossAlive=game.bossAlive;
@@ -316,9 +343,9 @@ function render(){
   const goal=(player.gold||0)+' of your relics';
   const forest=game.forest,forestLevel=forest?.level;
   const forestWallet=player.level===forestLevel?(player.currencyMushrooms||0)+' currency mushrooms':goal;
-  $('quest').textContent=forestWallet+' / '+(player.level===forestLevel?(forest.ankh?'The Fairy Queen granted the Ankh. Find the dungeon entrance.':'Complete Imp darts, Gnome glyphs and the Fairy harp, then seek the Fairy Queen’s fountain. ('+(forest.completed?.length||0)+'/3 domains)') : ['Connect all six pipes and find the longsword and shield.','Defeat the Warden and solve the rune seal.','Defeat Red Fire Death with the lance, shield and fire-resistant armor.','Evade patrols and defeat the Gate Captain.','Buy a mask, dance for a jewel and overcome the Marshal.','Jam the gears and rally a paid entourage to win the crown.'][player.level]);
+  $('quest').textContent=forestWallet+' / '+(player.level===forestLevel?(forest.ankh?'The Fairy Queen granted the Ankh. Find the dungeon entrance.':'Complete Imp darts, Gnome glyphs and the Fairy harp, then seek the Fairy Queenâ€™s fountain. ('+(forest.completed?.length||0)+'/3 domains)') : ['Connect all six pipes and find the longsword and shield.','Defeat the Warden and solve the rune seal.','Defeat Red Fire Death with the lance, shield and fire-resistant armor.','Evade patrols and defeat the Gate Captain.','Buy a mask, dance for a jewel and overcome the Marshal.','Jam the gears and rally a paid entourage to win the crown.'][player.level]);
   $('log').replaceChildren(...game.log.slice().reverse().map(line=>el('div',line,'event')));
-  $('ai-trace').textContent=game.aiTrace?game.aiTrace.actor+' · '+game.aiTrace.engine+' · '+game.aiTrace.evaluations+'/'+game.aiTrace.capacity+' evaluations · '+game.aiTrace.pruned+' pruned.':'AI decisions appear when a bot takes a turn.';
+  $('ai-trace').textContent=game.aiTrace?game.aiTrace.actor+' Â· '+game.aiTrace.engine+' Â· '+game.aiTrace.evaluations+'/'+game.aiTrace.capacity+' evaluations Â· '+game.aiTrace.pruned+' pruned.':'AI decisions appear when a bot takes a turn.';
   floorNames=game.levelNames||floorNames;
   $('round').textContent='Round '+game.round;$('level-title').textContent=(floorNames[level]==='Home Territory'?'HOME TERRITORY':'LEVEL '+(level===forestLevel?1:level+(forest?2:1))+' : '+floorNames[level].toUpperCase())+(mapFocus?.level===level&&game.boards[level][mapFocus.pos]?.grandChamber?' | '+game.boards[level][mapFocus.pos].grandChamber.toUpperCase():'');
   floorNames=game.levelNames||floorNames;
@@ -329,18 +356,18 @@ function render(){
     nav.replaceChildren(placeholder,...levels.map(l=>{const option=el('option',l.label);option.value=String(l.level);return option;}));nav.dataset.key=key;}
   nav.value=levels.some(l=>l.level===level)?String(level):'';
   $('turn-banner').style.setProperty('--turn-color',active.color||'#f5ca76');document.documentElement.style.setProperty('--my-player-color',player.color||'#f5ca76');
-  $('turn-banner').textContent=room.paused?'Campaign paused':activeSpeech?(active.name+' · dialogue in progress'):game.phase==='finished'?'Game complete':active.name+(active.jailTurns?' · '+(active.custody==='rack'?'RACK':'JAILED')+' ('+active.jailTurns+' turns)':' · choose one action');
-  $('player-panel').textContent=player.name+' · '+player.race+' '+roleLabels[player.role]+' · '+player.hp+'/'+player.maxHp+' HP · XP '+player.xp+' · '+player.gold+' relics · '+(['mage','healer'].includes(player.role)?'Magic rank '+player.spell:'Weapon rank '+player.weapon)+' · Armor '+player.armor;
+  $('turn-banner').textContent=room.paused?'Campaign paused':activeSpeech?(active.name+' Â· dialogue in progress'):game.phase==='finished'?'Game complete':active.name+(active.jailTurns?' Â· '+(active.custody==='rack'?'RACK':'JAILED')+' ('+active.jailTurns+' turns)':' Â· choose one action');
+  $('player-panel').textContent=player.name+' Â· '+player.race+' '+roleLabels[player.role]+' Â· '+player.hp+'/'+player.maxHp+' HP Â· XP '+player.xp+' Â· '+player.gold+' relics Â· '+(['mage','healer'].includes(player.role)?'Magic rank '+player.spell:'Weapon rank '+player.weapon)+' Â· Armor '+player.armor;
   if(game.nextPassage){const g=game.nextPassage;$('quest').append(' | '+g.token+': '+(g.redeemed?'used':g.earned?'earned':'locked')+'. '+(!g.earned?g.deed:''));}
-  if(player.level!==forestLevel&&player.level>=game.castleStart&&game.royalSupport)$('quest').append(' Royal support '+game.royalSupport.secured+'/'+game.royalSupport.total+(game.royalSupport.political?' | Nobles supporting your claim: '+game.royalSupport.political:'')+(game.royalSupport.rival?' · '+game.royalSupport.rival+' rival-aligned defender(s)':'')+'.');
-  $('survival').textContent='Health meter '+(player.healthMeter??48)+'/48 | Strength '+player.strength+'/'+player.maxStrength+' · Energy '+player.energy+'/12 · Food '+player.food+' · Flasks '+player.flasks+' · Jail keys '+player.keys+' · Trade weapons '+player.spareWeapons.length+' · Trade spells '+player.spareSpells.length;
+  if(player.level!==forestLevel&&player.level>=game.castleStart&&game.royalSupport)$('quest').append(' Royal support '+game.royalSupport.secured+'/'+game.royalSupport.total+(game.royalSupport.political?' | Nobles supporting your claim: '+game.royalSupport.political:'')+(game.royalSupport.rival?' Â· '+game.royalSupport.rival+' rival-aligned defender(s)':'')+'.');
+  $('survival').textContent='Health meter '+(player.healthMeter??48)+'/48 | Strength '+player.strength+'/'+player.maxStrength+' Â· Energy '+player.energy+'/12 Â· Food '+player.food+' Â· Flasks '+player.flasks+' Â· Jail keys '+player.keys+' Â· Trade weapons '+player.spareWeapons.length+' Â· Trade spells '+player.spareSpells.length;
   const hunger=document.createElement('progress');hunger.max=48;hunger.value=player.healthMeter??48;hunger.setAttribute('aria-label','Food health meter');hunger.style.width='100%';hunger.style.height='8px';$('survival').append(hunger);
   if(player.helmet)$('player-panel').append(' | Helmet rank '+player.helmet);if(player.shield)$('player-panel').append(' | Shield '+player.shield+' ('+player.shieldIntegrity+' condition)');if(player.weapon)$('player-panel').append(' | Weapon condition '+(player.weaponIntegrity??(40+16*player.weapon)));
   if(player.activeTorch)$('survival').append(' | Torch '+(player.activeTorch.lit?'lit':'unlit')+': '+player.activeTorch.fuel+' turns');
   $('survival').append(' | Actions taken '+(player.actionsTaken||0));const token=$('turn-token-arm');token.hidden=!(player.turnTokens>0);token.disabled=game.turn===undefined||game.players[game.turn]?.id!==you||!!activeSpeech||pending||game.bonusTurn===you||player.jailTurns>0;token.setAttribute('aria-pressed',String(turnTokenArmed));token.textContent=(turnTokenArmed?'Token armed - click to cancel':'Arm turn token')+' ('+(player.turnTokens||0)+')';if(player.lastSneak)$('survival').append(' | Sneak d20 '+player.lastSneak.roll+' + '+player.lastSneak.bonus+' vs '+player.lastSneak.awareness+' '+(player.lastSneak.success?'passed':'noticed'));if(player.maxMana){$('survival').append(' | Mana '+player.mana+'/'+player.maxMana+(player.mana===0?' (dagger fallback)':''));const meter=document.createElement('meter');meter.min=0;meter.max=player.maxMana;meter.value=player.mana;meter.setAttribute('aria-label','Mana remaining');meter.style.width='75px';$('survival').append(' ',meter);}for(const [label,value,max] of [['Healing reserve',player.healingReserve,player.maxHealing],['Fire armor',player.fireMailCondition??36,player.fireMail?36:0]])if(max){const bar=document.createElement('meter');bar.min=0;bar.max=max;bar.value=value;bar.setAttribute('aria-label',label);bar.style.width='75px';$('survival').append(' | '+label+' '+value+'/'+max+' ',bar);}if(player.venom)$('survival').append(' | VENOM: healing potion required');if(player.reputation)$('survival').append(' | Renown '+player.reputation.renown+' | Standing '+Object.entries(player.reputation.standings||{}).map(([kind,points])=>kind+': '+points).join(', '));
    if(player.mushroomBuff)$('survival').append(' | '+player.mushroomBuff.kind+' enchantment: '+player.mushroomBuff.turns+' turns');
   $('group-summary').textContent=(game.alliedIds.length?'Allied with '+game.players.filter(x=>game.alliedIds.includes(x.id)).map(x=>x.name).join(', '):'No current alliances');
-  $('carry').textContent='Weight '+player.load.weight.toFixed(1)+' / '+player.load.weightLimit+' · Slots '+player.load.slots+'/'+player.load.slotLimit+' · '+player.load.smallBags+' small + '+player.load.largeBags+' large ('+player.load.bagUnits+'/'+player.load.maxBagUnits+' bag units)'+(player.load.overweight?' · OVERBURDENED':'');
+  $('carry').textContent='Weight '+player.load.weight.toFixed(1)+' / '+player.load.weightLimit+' Â· Slots '+player.load.slots+'/'+player.load.slotLimit+' Â· '+player.load.smallBags+' small + '+player.load.largeBags+' large ('+player.load.bagUnits+'/'+player.load.maxBagUnits+' bag units)'+(player.load.overweight?' Â· OVERBURDENED':'');
   status(room.paused?'Campaign saved. The host must resume before anyone can take another turn.':game.phase==='finished'?'Adventure complete.':activeSpeech?(activeSpeech.canDismiss?'Dismiss the response to end your turn.':active.name+' is reading a response.'):active.id===you?'Your turn. Arrows enter open rooms or rotate your current chamber clockwise when blocked.':active.name+' is taking a turn.');
   view.viewerId=you;
   if(view.models.size){
@@ -380,7 +407,7 @@ function compactTradeChoices(root,offers,target,player){
 function compactMarketChoices(root,actions,subject){
  const shop=game?.merchantMarket?.merchants.find(n=>n.id===subject);if(!shop)return false;
  const market=actions.filter(a=>a.target===subject&&a.kind.startsWith('market-')),quote=game.merchantMarket.quote?.target===subject?game.merchantMarket.quote:null;
- const box=el('section','','compact-market');box.setAttribute('aria-label','Merchant wares and offers');box.append(el('strong','Merchant stock · '+shop.currency));
+ const box=el('section','','compact-market');box.setAttribute('aria-label','Merchant wares and offers');box.append(el('strong','Merchant stock Â· '+shop.currency));
  let icons={};try{icons=view.portraits();}catch{}
  const invoke=a=>{const valid=legal.find(x=>a.kind==='market-barter-basket'?x.kind===a.kind&&x.target===a.target:JSON.stringify(x)===JSON.stringify(a));if(valid&&!pending&&!activeSpeech)act(a.kind==='market-barter-basket'?{...valid,items:a.items}:valid);};
  if(quote){renderQuoteControls(box,{quote,actions:market,icons,invoke,inventory:()=>ownLocker({returnLabel:'Back to offer'}),disabled:pending||!!activeSpeech});const notes=el('button','Read notes');notes.type='button';notes.onclick=()=>openModal($('notes-modal'),{inspectChild:true});box.append(notes);}
@@ -409,9 +436,9 @@ function openContext(target,anchor,trigger){
   menu.dataset.mode=target.mode==='dialogue'?'dialogue':subject?'person':Number.isInteger(target.tile)?'hex':'item';
   const title=Number.isInteger(target.tile)?(game.boards[level][target.tile]?.homeExit?'Road to the merchant':game.boards[level][target.tile]?.privateHome?'Thy home':'Chamber '+cellName(target.tile)):target.item?(target.item==='chest'?'Treasure chest':target.item):person?.name||(target.guard?'Doorway guard':'Character');
   heading.append(el('strong',target.mode==='dialogue'?'Speak to '+title:title));
-  const dismiss=el('button',offer?'Put back':'×');dismiss.type='button';dismiss.setAttribute('aria-label',offer?'Put back without grabbing':'Close context');dismiss.onclick=()=>closeContext(true);heading.append(dismiss);menu.append(heading);
+  const dismiss=el('button',offer?'Put back':'Ã—');dismiss.type='button';dismiss.setAttribute('aria-label',offer?'Put back without grabbing':'Close context');dismiss.onclick=()=>closeContext(true);heading.append(dismiss);menu.append(heading);
   if(target.mode==='dialogue'&&person&&game.players.some(x=>x.id===person.id)&&person.id!==you&&!person.bot&&person.level===player.level&&person.pos===player.pos)reactionHud.appendQuestions(menu,person);
-  if(target.item&&player.load&&local){const l=player.load;const capacityLabel=l.bags?'Bag space: ':'Hand carry (no bag): ';menu.append(el('p',capacityLabel+Math.max(0,l.slotLimit-l.slots)+' slots left · Weight: '+l.weight.toFixed(1)+' / '+l.weightLimit,'pickup-capacity'));}
+  if(target.item&&player.load&&local){const l=player.load;const capacityLabel=l.bags?'Bag space: ':'Hand carry (no bag): ';menu.append(el('p',capacityLabel+Math.max(0,l.slotLimit-l.slots)+' slots left Â· Weight: '+l.weight.toFixed(1)+' / '+l.weightLimit,'pickup-capacity'));}
   for(const choice of roomOptions){
    const a=legal.find(action=>action.kind==='grab-item'&&action.target===choice.key), label='Stow '+choice.label+(choice.quantity>1?' (1 of '+choice.quantity+')':'');
    const item=el('button',label,'scene-context-choice');item.dataset.kind='grab-item';item.disabled=!a||pending;
@@ -535,7 +562,7 @@ function directionOf(to){
   const p=game.players.find(p=>p.id===you);
   return to===p.pos?'current room':heading(p.pos,to)?.name??cellName(to);
 }
-function rollBadge(a){return a?.rollRequirement?" · "+(a.rollRequirement==="coin toss"?"🪙 Coin toss required":"🎲 "+a.rollRequirement+" required"):"";}
+function rollBadge(a){return a?.rollRequirement?" Â· "+(a.rollRequirement==="coin toss"?"ðŸª™ Coin toss required":"ðŸŽ² "+a.rollRequirement+" required"):"";}
 function describe(a){return describeAction(a)+rollBadge(a);}
 function describeAction(a){
   if(a.kind.startsWith('drop-'))return 'Put down '+a.kind.slice(5).replaceAll('-',' ');
@@ -545,6 +572,8 @@ function describeAction(a){
     case 'pay-wilds':return 'Pay '+(a.give==='mushroom'?'1 mushroom':'1 gold')+' to open the portal';
     case 'enter-wilds':return 'Enter the paid portal to the wilds';
     case 'return-safe':return 'Return through the portal';
+    case 'return-home':return 'Return home to rest';
+    case 'rest-home':return 'Rest at thy cottage';
     case 'leave-home':return 'Enter next hex';
     case 'skip-intro':return 'Skip introduction and align trail';
     case 'forage-bag':return 'Pick up small bag';
@@ -647,7 +676,7 @@ function describeAction(a){
     case 'spare-guard':return 'Spare for a possible clue or token';
     case 'finish-guard':return 'Finish the defeated guard';
     case 'barter-information':return 'Offer '+String(a.give).replaceAll('-',' ')+' for information';
-    case 'talk-queen':return 'Receive the Fairy Queen’s quest';
+    case 'talk-queen':return 'Receive the Fairy Queenâ€™s quest';
     case 'talk-creature':return 'Talk';
     case 'read-creature':return 'Read its reaction';
     case 'talk-merchant':return 'Talk to Mage Merchant';
@@ -667,7 +696,7 @@ function describeAction(a){
     case 'entourage-refuse-hireling':case 'entourage-refuse-wages':return 'Refuse agreed wages';
     case 'entourage-barter':return 'Offer '+a.give+' for limited entourage service';
     case 'entourage-gift':return 'Give '+a.give+' freely (no service owed)';
-    case 'hire-courier':return 'Hire courier · 3 hexes ('+(game.players.find(p=>p.id===you).level===game.forest?.level?'1 mushroom':'1 relic')+')';
+    case 'hire-courier':return 'Hire courier Â· 3 hexes ('+(game.players.find(p=>p.id===you).level===game.forest?.level?'1 mushroom':'1 relic')+')';
     case 'renew-courier':return 'Prepay 3 more hexes';
     case 'dismiss-courier':return 'Dismiss courier (cargo stays with them)';
     case 'hire-guide':return 'Pay willing guide for a clue (1 relic)';
@@ -804,8 +833,8 @@ function renderProposals(){
   row.append(controls);panel.append(row);
  };
  for(const x of game.allianceOffers.filter(x=>x.to===you))add('Alliance from '+name(x.from),'Accept to share explored map with this alliance.',x.from,'alliance-accept','alliance-decline');
- for(const x of game.tradeOffers.filter(x=>x.to===you))add('Barter with '+name(x.from),'They give '+term(x.offered,x.give)+' · You give '+term(null,x.want),x.from,'player-trade-accept','player-trade-decline');
- if(me?.npcOffer){const x=me.npcOffer;add('Barter with '+name(x.target),'They give '+term(x.item,x.item.kind)+' · You give '+term(null,x.give),x.target,'npc-trade-accept','npc-trade-decline');}
+ for(const x of game.tradeOffers.filter(x=>x.to===you))add('Barter with '+name(x.from),'They give '+term(x.offered,x.give)+' Â· You give '+term(null,x.want),x.from,'player-trade-accept','player-trade-decline');
+ if(me?.npcOffer){const x=me.npcOffer;add('Barter with '+name(x.target),'They give '+term(x.item,x.item.kind)+' Â· You give '+term(null,x.give),x.target,'npc-trade-accept','npc-trade-decline');}
  const quote=game.merchantMarket?.quote;
  if(quote){
   const choices=legal.filter(a=>a.target===quote.target&&['market-commit','market-cancel','market-counter','market-barter-counter','market-barter-basket'].includes(a.kind));
@@ -824,7 +853,7 @@ function renderAlliances(){
   const p=game.players.find(x=>x.id===you),panel=$('alliances');panel.replaceChildren();
   const add=(text,kind,target)=>{const b=el('button',text),action=legal.find(a=>a.kind==='alliance-'+kind&&a.target===target);b.disabled=pending||!action;b.onclick=()=>{if(action)act(action);};panel.append(b);};
   const allies=game.players.filter(x=>game.alliedIds.includes(x.id));
-  if(allies.length){panel.append(el('p','Allied with '+allies.map(x=>x.name).join(', ')+'; meet in a hex to share explored maps.'));const toggle=el('button',p.mapSharing===false?'Map sharing off — turn on':'Map sharing on — keep private');toggle.id='map-share-toggle';toggle.type='button';toggle.setAttribute('aria-pressed',String(p.mapSharing!==false));toggle.disabled=!!room?.paused;toggle.onclick=()=>send({type:'map-sharing',share:p.mapSharing===false});panel.append(toggle);add('Leave alliance','leave',allies[0].id);}
+  if(allies.length){panel.append(el('p','Allied with '+allies.map(x=>x.name).join(', ')+'; meet in a hex to share explored maps.'));const toggle=el('button',p.mapSharing===false?'Map sharing off â€” turn on':'Map sharing on â€” keep private');toggle.id='map-share-toggle';toggle.type='button';toggle.setAttribute('aria-pressed',String(p.mapSharing!==false));toggle.disabled=!!room?.paused;toggle.onclick=()=>send({type:'map-sharing',share:p.mapSharing===false});panel.append(toggle);add('Leave alliance','leave',allies[0].id);}
   for(const other of game.players.filter(x=>x.id!==you&&x.level===p.level&&x.pos===p.pos&&!game.alliedIds.includes(x.id))){
     const offer=game.allianceOffers.some(x=>x.from===other.id&&x.to===you);
     const sent=game.allianceOffers.some(x=>x.from===you&&x.to===other.id);
@@ -886,7 +915,7 @@ function renderInteractionDeck(){
    if(tag.item&&tag.scope==='owned'){openContext({item:tag.item,owned:true,cell:p.pos},null,b);return;}
    if(tag.item&&tag.scope==='room'){openContext({item:tag.item,scope:'room',cell:p.pos},null,b);return;}
    interaction=tag;renderActions();renderTrades();renderInteractionDeck();
-  };wrapper.append(b);if(tag.id&&canConverse(game,tag.id,legal,you)){const talk=el('button','💬','entity-speech');talk.type='button';talk.setAttribute('aria-label','Speak to '+label);talk.title='Speak to '+label;talk.onclick=()=>{const subject=game.guards.some(g=>g.id===tag.id)?{guard:tag.id}:{actor:tag.id};pick({...subject,mode:'dialogue'},view.actorAnchor(tag.id),talk);};wrapper.append(talk);}return b;
+  };wrapper.append(b);if(tag.id&&canConverse(game,tag.id,legal,you)){const talk=el('button','ðŸ’¬','entity-speech');talk.type='button';talk.setAttribute('aria-label','Speak to '+label);talk.title='Speak to '+label;talk.onclick=()=>{const subject=game.guards.some(g=>g.id===tag.id)?{guard:tag.id}:{actor:tag.id};pick({...subject,mode:'dialogue'},view.actorAnchor(tag.id),talk);};wrapper.append(talk);}return b;
  };
  const section=(root,title)=>{const head=el('strong',title,'deck-heading'),strip=el('div','','entity-strip');root.append(head,strip);return strip;};
  const hiddenCourierIds=new Set([...game.prisoners,...game.guards,...game.monsters].filter(n=>n.travelingCourier).map(n=>n.id));
@@ -982,7 +1011,7 @@ function renderEntourage(){
   ids.add(n.id);
   const row=el('section','','entourage-member');
   row.append(el('strong',n.name+(n.active?' (Courier)':' (Former courier)')),el('small',(n.active?'Prepaid travel: '+n.travelCredit+' hexes. ':'')+'Cargo: '+n.cargoCount+' / '+n.cargoBag+' slots.'));
-  if(n.cargoItems?.length)row.append(el('p',n.cargoItems.map(x=>x.kind+(x.rank?' rank '+x.rank:'')+(x.qty?' ×'+x.qty:'')).join(', ')));
+  if(n.cargoItems?.length)row.append(el('p',n.cargoItems.map(x=>x.kind+(x.rank?' rank '+x.rank:'')+(x.qty?' Ã—'+x.qty:'')).join(', ')));
   const controls=el('div','','entourage-controls');
   for(const a of legal.filter(x=>x.target===n.id&&(/^(cargo-|renew-courier|dismiss-courier|npc-|entourage-)/.test(x.kind)))){
    const b=el('button',describe(a));b.disabled=blocked;b.onclick=()=>act(a);controls.append(b);
@@ -1018,13 +1047,13 @@ function renderActions(){
   if(sealed){
     const actions=legal.filter(a=>a.target===sealedRoom.sealWarden);
     const options=actions.filter(a=>['attack','subdue-enemy','offer-flask','guard-bribe','talk-creature'].includes(a.kind)).map(a=>describe(a));
-    const msg='SEALED ROOM — '+(sealedRoom.sealWardenName||'The warden')+' holds the exits. '
-      +(options.length?'Your legal options: '+options.join(' · ')+'. ':'Resolve the warden on your turn. ')
+    const msg='SEALED ROOM â€” '+(sealedRoom.sealWardenName||'The warden')+' holds the exits. '
+      +(options.length?'Your legal options: '+options.join(' Â· ')+'. ':'Resolve the warden on your turn. ')
       +'The passages reopen when the warden is no longer hostile.';
     if($('sealed-message').textContent!==msg)$('sealed-message').textContent=msg;
   }else $('sealed-message').textContent='';
 
-  $('toggle-moves').textContent=showMoves?'Hide moves · Shift':'Show moves · Shift';
+  $('toggle-moves').textContent=showMoves?'Hide moves Â· Shift':'Show moves Â· Shift';
   $('toggle-moves').setAttribute('aria-pressed',String(showMoves));
   if(!game)return;
   const p=game.players.find(p=>p.id===you);
@@ -1033,9 +1062,9 @@ function renderActions(){
   $('paid-direction').textContent=game.paidDirection?.blocked?'Gold arrow: rotate to align':'Gold arrow: paid direction';
   const guard=selected?.guard&&game.guards.find(g=>g.id===selected.guard);
   const actor=selected?.actor&&(game.players.find(x=>x.id===selected.actor)||game.monsters.find(x=>x.id===selected.actor));
-  $('selection').textContent=guard?'Guarded doorway · '+guard.hp+'/'+guard.maxHp+' HP · Bribe costs '+guard.bribe+' relic(s)'+(guard.refused?' · Loyal: refuses bribes':''):tile&&!tile.discovered?(tile.frontier?'Unexplored chamber. Enter to discover its contents.':'Unknown passage. Shift a nearby wall to open a route.'):tile?cellName(tile.id)+' · '+(tile.shared?'Allied map · ':'')+(tile.gold?tile.gold+' relics · ':'')+(tile.weapon?'Weapon upgrade · ':'')+(tile.spell?'Magic upgrade · ':'')+(tile.waterFeature?(tile.waterFeature==='fountain'?'Fountain | ':'Water pool | '):'')+(tile.armor?'Armor · ':'')+(tile.prisoner?'Prisoner · ':'')+(tile.key?'Jail key · ':'')+(tile.bags?.length?'Loot bags · ':'')+(tile.stash?.length?'Dropped items · ':'')+(tile.trap?.spent?'Sprung '+tile.trap.kind+' · ':'')+(tile.food?'Food · ':'')+(tile.flask?'Unidentified flask · ':'')+(tile.portal?'Open portal':tile.id===12?'Entrance':level===game.boards.length-1&&tile.id===24?'Vault portal':'Dungeon chamber'):actor?(actor.name||actor.type.toUpperCase())+' · '+actor.hp+'/'+actor.maxHp+' HP':'Click a room or monster.';
+  $('selection').textContent=guard?'Guarded doorway Â· '+guard.hp+'/'+guard.maxHp+' HP Â· Bribe costs '+guard.bribe+' relic(s)'+(guard.refused?' Â· Loyal: refuses bribes':''):tile&&!tile.discovered?(tile.frontier?'Unexplored chamber. Enter to discover its contents.':'Unknown passage. Shift a nearby wall to open a route.'):tile?cellName(tile.id)+' Â· '+(tile.shared?'Allied map Â· ':'')+(tile.gold?tile.gold+' relics Â· ':'')+(tile.weapon?'Weapon upgrade Â· ':'')+(tile.spell?'Magic upgrade Â· ':'')+(tile.waterFeature?(tile.waterFeature==='fountain'?'Fountain | ':'Water pool | '):'')+(tile.armor?'Armor Â· ':'')+(tile.prisoner?'Prisoner Â· ':'')+(tile.key?'Jail key Â· ':'')+(tile.bags?.length?'Loot bags Â· ':'')+(tile.stash?.length?'Dropped items Â· ':'')+(tile.trap?.spent?'Sprung '+tile.trap.kind+' Â· ':'')+(tile.food?'Food Â· ':'')+(tile.flask?'Unidentified flask Â· ':'')+(tile.portal?'Open portal':tile.id===12?'Entrance':level===game.boards.length-1&&tile.id===24?'Vault portal':'Dungeon chamber'):actor?(actor.name||actor.type.toUpperCase())+' Â· '+actor.hp+'/'+actor.maxHp+' HP':'Click a room or monster.';
   const here=game.monsters.filter(m=>(m.hp>0||m.disposition==='subdued'||m.disposition==='spared')&&m.level===p.level&&m.pos===p.pos);
-  $('encounter').textContent=p.castleAlert?'CASTLE ALERT: Choose an open exit and risk an escape roll, or submit to arrest.':p.arrestGuard?(p.guardEncounter?.phase==='bribe'?'ARREST DEMANDED: Try an available escape or submit to jail.':'ARREST DEMANDED: Resist the guard or submit to jail.'):p.jailTurns?(p.custody==='rack'?'RACK: ':'JAILED: ')+p.jailTurns+' lost turns remain. '+(p.keys&&p.custody!=='rack'?'Use a key to return to where you were captured.':'Waiting for release at this level entrance.'):here.length?'Encounter! '+here.map(m=>(m.name||m.type)+(m.disposition==='allied'?' changed allegiance':m.disposition==='deserted'?' fleeing':m.disposition==='subdued'?' subdued':m.disposition==='spared'?' spared':m.id==='boss'?(game.kingProtected?' awaiting the defeat of his royal guards':' ready to surrender'):m.type==='boss'&&(['mage','healer'].includes(p.role)?p.spell:p.weapon)<m.requiredWeapon?' requires rank '+m.requiredWeapon+' '+(['mage','healer'].includes(p.role)?'magic':'weapon')+' from a chest or trade':m.id==='boss'&&game.kingProtected?' protected by remaining enemies':' '+m.hp+'/'+m.maxHp+' HP')).join(' · '):(p.pos===12&&p.level<game.boards.length-1&&game.unlockedLevel<=p.level?'Entrance to this level. Neutralize the defenders to reveal the portal.':'Room clear. Explore the green passages.');
+  $('encounter').textContent=p.castleAlert?'CASTLE ALERT: Choose an open exit and risk an escape roll, or submit to arrest.':p.arrestGuard?(p.guardEncounter?.phase==='bribe'?'ARREST DEMANDED: Try an available escape or submit to jail.':'ARREST DEMANDED: Resist the guard or submit to jail.'):p.jailTurns?(p.custody==='rack'?'RACK: ':'JAILED: ')+p.jailTurns+' lost turns remain. '+(p.keys&&p.custody!=='rack'?'Use a key to return to where you were captured.':'Waiting for release at this level entrance.'):here.length?'Encounter! '+here.map(m=>(m.name||m.type)+(m.disposition==='allied'?' changed allegiance':m.disposition==='deserted'?' fleeing':m.disposition==='subdued'?' subdued':m.disposition==='spared'?' spared':m.id==='boss'?(game.kingProtected?' awaiting the defeat of his royal guards':' ready to surrender'):m.type==='boss'&&(['mage','healer'].includes(p.role)?p.spell:p.weapon)<m.requiredWeapon?' requires rank '+m.requiredWeapon+' '+(['mage','healer'].includes(p.role)?'magic':'weapon')+' from a chest or trade':m.id==='boss'&&game.kingProtected?' protected by remaining enemies':' '+m.hp+'/'+m.maxHp+' HP')).join(' Â· '):(p.pos===12&&p.level<game.boards.length-1&&game.unlockedLevel<=p.level?'Entrance to this level. Neutralize the defenders to reveal the portal.':'Room clear. Explore the green passages.');
   const merchant=game.merchants.find(m=>m.level===p.level&&m.pos===p.pos);
   if(merchant){
     const traded=p.tradedMerchants.includes(merchant.id);
@@ -1059,7 +1088,7 @@ function renderActions(){
     const short=DIRECTIONS.find(d=>d.name===button.dataset.walk).short;
     const step=p.followPath?.[0];
     button.textContent=action?.kind==='leave-home'?'Enter next hex':action?.kind==='enter-wilds'?'Enter wilds '+short:action?.kind==='embark-river'?'Pay boatman (1 mushroom)':action?.kind==='merchant-return'?'Ask merchant to return':action?.kind==='retreat'?'Retrace trail':action?.kind==='move'?(step?(step.level===p.level&&step.pos===action.to?'Follow '+short:'Scout '+short):'Go '+short):action?.kind==='select-guard'?'Guard '+short:action?.kind==='rotate'?'Rotate path':short;
-    if(action?.rollRequirement){button.textContent+=' 🎲';button.title='Requires '+action.rollRequirement;}else button.removeAttribute('title');
+    if(action?.rollRequirement){button.textContent+=' ðŸŽ²';button.title='Requires '+action.rollRequirement;}else button.removeAttribute('title');
     button.setAttribute('aria-label',action?.kind==='rotate'?'Rotate current hex clockwise':action?.kind==='select-guard'?'Inspect guarded '+button.dataset.walk+' passage':'Move '+button.dataset.walk);
 
   }
@@ -1081,13 +1110,13 @@ function renderActions(){
   $('context-actions').hidden=false;
   if(notes.length!==lastClueCount){if(notes.length>lastClueCount)$('clue-menu').open=true;lastClueCount=notes.length;}
   const journalButton=$('modal-notes-trigger');if(journalButton)journalButton.textContent=notes.length?'Notes ('+notes.length+')':'Notes';
-  $('rotate-mode').textContent=rotateMode?'Rotate • On':'Rotate mode';
+  $('rotate-mode').textContent=rotateMode?'Rotate â€¢ On':'Rotate mode';
   $('rotate-mode').setAttribute('aria-pressed',String(rotateMode));
   const canRotate=legal.some(a=>a.kind==='rotate'&&a.to===p.pos&&a.dir===1);
   const mayExplain=game.smartRotation&&legal.some(a=>a.kind==='end')&&!p.jailTurns;
   $('rotate-current').disabled=pending||level!==p.level||!canRotate&&!mayExplain;
   $('rotate-current').textContent=!canRotate&&mayExplain?'No other outlets (no turn spent)':'Rotate here';
-  $('rotate-current').title=!canRotate&&mayExplain?'No other usable outlet. The current path is unchanged.':game.smartRotation?'Rotate to the next usable outlet clockwise':game.rotationSafetyBlocked?'That turn would close another adventurer’s last escape route.':'Rotate current chamber clockwise';
+  $('rotate-current').title=!canRotate&&mayExplain?'No other usable outlet. The current path is unchanged.':game.smartRotation?'Rotate to the next usable outlet clockwise':game.rotationSafetyBlocked?'That turn would close another adventurerâ€™s last escape route.':'Rotate current chamber clockwise';
   renderActionPicker(sorted,p);
   const escape=legal.find(a=>a.kind==='jail-break');
   const cellmates=p.jailTurns?game.prisoners.filter(n=>n.jailCell&&n.level===p.level&&n.pos===p.pos).length:0;
@@ -1097,7 +1126,7 @@ function renderActions(){
   keyButton.onclick=()=>escape&&act(escape);
   $('end-turn').textContent=p.jailTurns?(p.custody==='rack'?'Wait on rack':'Wait in jail'):'Pass turn';
   $('end-turn').disabled=pending||!legal.some(x=>x.kind==='end');
-  if(level!==p.level)$('selection').append(' · Watching the other floor.');
+  if(level!==p.level)$('selection').append(' Â· Watching the other floor.');
 }
 
 $('dialogue-done').onclick=()=>{
@@ -1308,7 +1337,7 @@ dialogueDialog.addEventListener('cancel', event => {
  const privateMap=installPrivateMap(dialog=>{menuDialog.close();openModal(dialog);});pop.append(privateMap.button,battleScene.button);battleScene.button.onclick=()=>{menuDialog.close();battleScene.show();};
  toggle.hidden=true;pop.hidden=false;near.open=true;
  const makeTrigger=(label,title,dialog,id)=>{const b=el('button',label);b.type='button';b.id=id;b.setAttribute('aria-label',title);b.setAttribute('aria-haspopup','dialog');b.onclick=()=>openModal(dialog);return b;};
- const headerTrigger=makeTrigger('☰ Menu','Open game menu',menuDialog,'header-drawer-handle');
+ const headerTrigger=makeTrigger('â˜° Menu','Open game menu',menuDialog,'header-drawer-handle');
  const actionsTrigger=makeTrigger('Actions','Open game actions',controlDialog,'footer-drawer-handle');
  const inventoryTrigger=makeTrigger('Inventory','Inspect my belongings',$('item-dialog'),'modal-own-inventory-trigger');inventoryTrigger.onclick=()=>ownLocker();
  const activitiesTrigger=makeTrigger('Activities','Open nearby activities',activitiesDialog,'modal-activities-trigger');

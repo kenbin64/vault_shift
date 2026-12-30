@@ -21,3 +21,32 @@ export function matchingBagActions(item,items,legal){
   return consumption[kind]===item.kind&&index===0;
  });
 }
+
+/**
+ * Purpose: collapse indistinguishable units only within their current bag.
+ * Arguments: items (array of public actual items, including indices).
+ * Return: array of groups with stable identities, physical units and quantity.
+ */
+export function groupBagItems(items=[]){
+ const groups=new Map();
+ for(const item of items){
+  const attributes=Object.entries(item).filter(([key])=>!['index','qty'].includes(key)).sort(([a],[b])=>a.localeCompare(b));
+  const key=JSON.stringify(attributes);
+  if(!groups.has(key))groups.set(key,{key,item,units:[],quantity:0});
+  const group=groups.get(key);group.units.push(item);group.quantity+=item.qty??1;
+ }
+ return [...groups.values()];
+}
+/**
+ * Purpose: expose one equivalent legal action per grouped bag item, retaining the authoritative index.
+ * Arguments: group (object), items (array of actual items), legal (array of actions).
+ * Return: array of distinct applicable actions for units in that bag.
+ */
+export function matchingGroupedBagActions(group,items,legal){
+ const seen=new Set(),result=[];
+ for(const item of group.units)for(const action of matchingBagActions(item,items,legal)){
+  const key=JSON.stringify([action.kind,action.give,action.target]);
+  if(!seen.has(key)){seen.add(key);result.push(action);}
+ }
+ return result;
+}

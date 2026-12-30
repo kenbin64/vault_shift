@@ -98,7 +98,7 @@ export function restrictOpeningActions(s,p,actions){
    return s.freeRotation?a.to===p.pos:canRotateOpeningHub(s,p)&&a.to===merchant;
   // The hub can turn freely. Do not let its last occupant abandon another
   // adventurer on a disconnected training spoke: align their return first.
-  if(s.freeRotation&&s.opening.rotatingHub&&p.pos===merchant&&['move','enter-wilds'].includes(a.kind)&&
+  if(!s.homeTerritoryLevel&&s.freeRotation&&s.opening.rotatingHub&&p.pos===merchant&&['move','enter-wilds'].includes(a.kind)&&
      !s.players.some(q=>q.id!==p.id&&q.level===forestLevel&&q.pos===merchant)){
    const stranded=s.players.some(q=>q.id!==p.id&&q.level===forestLevel&&s.opening.safe.includes(q.pos)&&q.pos!==merchant&&
        (a.kind==='enter-wilds'||q.pos!==a.to));
@@ -111,6 +111,8 @@ export function restrictOpeningActions(s,p,actions){
  });
 }
 export const equippedForWilds=p=>p.bags.length>0&&(['mage','healer'].includes(p.role)?p.spell>0:p.weapon>0);
+/** Purpose: private-home campaigns require payment; older campaigns retain their equipment gate. Arguments: state (object), player (object). Return: boolean. */
+export const mayPayWilds=(s,p)=>!!s.homeTerritoryLevel||equippedForWilds(p);
 export const needsForestCure=p=>p.venom&&!p.flasks.some(x=>x?.known===true&&x.contents==='healing-potion');
 function hubOpeningBotAction(s,p,actions){
  const o=s.opening,{start,merchant,forage,supplies,coins,bags,merchantId}=o;

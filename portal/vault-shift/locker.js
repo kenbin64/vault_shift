@@ -1,4 +1,4 @@
-import {matchingBagActions,itemKey} from './bag-actions.js';
+import {matchingBagActions,groupBagItems,matchingGroupedBagActions} from './bag-actions.js';
 import {openModal} from './modal-stack.js';
 import {characterPortrait,visibleQuestWeapon,visibleFireMail} from './wooden-adventurer.js';
 const $=id=>document.getElementById(id);
@@ -33,7 +33,7 @@ function itemCaption(item){
  if(item.kind==='flask'&&item.contents)return item.contents.replaceAll('-',' ');
  if(item.kind==='mushroom'&&item.contents)return item.contents.replaceAll('-',' ')+' mushroom';
  if(item.symbol)return item.symbol+' sigil';
- return (labels[item.kind]||item.kind)+(item.rank?' · rank '+item.rank:'')+(item.quality==='fine'?' · fine ration':'')+(item.fuel!=null?' · '+item.fuel+' fuel':'');
+ return (labels[item.kind]||item.kind)+(item.rank?' · rank '+item.rank:'')+(item.quality==='fine'?' · fine ration':'')+(item.condition!=null?' | Condition '+item.condition:'')+(item.fuel!=null?' · '+item.fuel+' fuel':'');
 }
 function questItems(p){
  return [{kind:'equip-carried-weapon',label:'Carried weapon · rank '+p.weapon,icon:'weapon',present:p.weapon&&visibleQuestWeapon(p)}, {kind:'equip-quest-blade',label:'Longsword',icon:'quest-blade',present:p.blade&&! (visibleQuestWeapon(p)==='blade')},{kind:'equip-quest-lance',label:'Dragon Lance',icon:'quest-lance',present:p.lance&&!(visibleQuestWeapon(p)==='lance')},{kind:'equip-fire-mail',label:'Fire armor',icon:'fire-mail',present:p.fireMail&&!visibleFireMail(p)},{kind:'equip-quest-shield',label:'Quest shield',icon:'quest-shield',present:p.questShieldPending>0},{kind:'ankh',label:'Ankh',icon:'sigil',present:p.ankh},{kind:'jewel',label:'Royal jewel',icon:'gem',present:p.jewel}].filter(x=>x.present);
@@ -45,19 +45,19 @@ function drawLocker(){
  c.replaceChildren();$('open-locker').hidden=true;
  const actions=actionControls.getActions?.()||[],items=groups.flatMap(x=>x.items);
  const chooseAction=(a,target)=>{const b=el('button','locker-action',actionControls.describe?.(a)||a.kind);b.type='button';b.onclick=()=>{const fresh=(actionControls.getActions?.()||[]).find(x=>JSON.stringify(x)===JSON.stringify(a));if(!fresh)return;$('item-dialog').close();actionControls.perform?.(fresh);};target.append(b);};
- const selectTile=(item,parent)=>{const k=item.kind==='flask'&&item.contents==='fairy-water'?'fairy-water':item.kind;const button=el('button','item-tile bag-item');button.type='button';button.title=itemCaption(item);button.append(icon(k,images),el('strong','',String(item.qty??1)),el('small','',itemCaption(item)));button.setAttribute('aria-pressed',String(session.item===itemKey(item)));button.onclick=()=>{session.item=itemKey(item);drawLocker();};parent.append(button);};
+ const selectTile=(entry,parent)=>{const item=entry.item,k=item.kind==='flask'&&item.contents==='fairy-water'?'fairy-water':item.kind;const button=el('button','item-tile bag-item');button.type='button';button.title=itemCaption(item);button.append(icon(k,images),el('strong','',String(entry.quantity)),el('small','',itemCaption(item)));button.setAttribute('aria-pressed',String(session.item===entry.key));button.onclick=()=>{session.item=entry.key;drawLocker();};parent.append(button);};
  if(group){
   const back=el('button','bag-back','All belongings');back.type='button';back.onclick=()=>{session.group=null;session.item=null;drawLocker();};c.append(back,el('h3','',group.label),el('p','capacity',group.slots+(group.capacity==null?' unassigned slots':(' / '+group.capacity+' slots'))));
-  if(group.items.length){const grid=el('div','item-grid');for(const item of group.items)selectTile(item,grid);c.append(grid);}
+  if(group.items.length){const grid=el('div','item-grid');for(const entry of groupBagItems(group.items))selectTile(entry,grid);c.append(grid);}
   else c.append(el('p','capacity','This '+(group.id==='hands'?'space':'bag')+' is empty.'));
-  const selected=group.items.find(item=>itemKey(item)===session.item);
-  if(selected){const panel=el('section','bag-item-actions');panel.append(el('h3','',itemCaption(selected)));const choices=matchingBagActions(selected,items,actions);for(const action of choices)chooseAction(action,panel);if(!choices.length)panel.append(el('p','capacity','No action for this item right now. You may inspect it at any time.'));c.append(panel);}
+  const selected=groupBagItems(group.items).find(entry=>entry.key===session.item);
+  if(selected){const panel=el('section','bag-item-actions');panel.append(el('h3','',itemCaption(selected.item)+' ('+selected.quantity+' in '+group.label+')'));const choices=matchingGroupedBagActions(selected,items,actions);for(const action of choices)chooseAction(action,panel);if(!choices.length)panel.append(el('p','capacity','No action for this item right now. You may inspect it at any time.'));c.append(panel);}
   $('item-dialog-title').textContent=group.label;return;
  }
  if(p.gold>=1){const wallet=el('div','wallet');wallet.append(icon('relic',images),el('strong','',p.gold+' gold'));c.append(wallet);}
  if(p.level===game.forest?.level&&p.currencyMushrooms>=1){const wallet=el('div','wallet');wallet.append(icon('mushroom',images),el('strong','',p.currencyMushrooms+' currency mushrooms'));c.append(wallet);}
  c.append(el('h3','','Your bags'));
- if(groups.length){const grid=el('div','item-grid');for(const bag of groups){const b=el('button','item-tile bag-container');b.type='button';if(bag.icon)b.append(icon(bag.icon,images));b.append(el('strong','',bag.label),el('small','',bag.capacity==null?bag.slots+' unassigned slots':bag.slots+' / '+bag.capacity+' slots'+(bag.slots===0?' · Empty':'')));b.onclick=()=>{session.group=bag.id;session.item=null;drawLocker();};grid.append(b);}c.append(grid);c.append(el('p','capacity','Bags show the current packed view of shared carrying slots. Items can shift between bags after inventory changes.'));}else c.append(el('p','capacity','No bags or carried belongings yet.'));
+ if(groups.length){const grid=el('div','item-grid');for(const bag of groups){const b=el('button','item-tile bag-container');b.type='button';if(bag.icon)b.append(icon(bag.icon,images));b.append(el('strong','',bag.label),el('small','',bag.capacity==null?bag.slots+' unassigned slots':bag.slots+' / '+bag.capacity+' slots'+(bag.slots===0?' · Empty':'')));if(bag.items.length)b.append(el('small','bag-summary',groupBagItems(bag.items).map(entry=>entry.quantity+' '+itemCaption(entry.item)).join(' | ')));b.onclick=()=>{session.group=bag.id;session.item=null;drawLocker();};grid.append(b);}c.append(grid);c.append(el('p','capacity','Bags show the current packed view of shared carrying slots. Items can shift between bags after inventory changes.'));}else c.append(el('p','capacity','No bags or carried belongings yet.'));
  const equipped=equippedLabels(p);if(p.activeTorch)equipped.push('Torch in hand');if(p.mask)equipped.push('Masquerade mask');if(equipped.length)c.append(el('p','capacity','Equipped or in hand: '+equipped.join(' | ')));
  if(p.shield)c.append(el('p','capacity','Shield rank '+p.shield+' | Condition '+p.shieldIntegrity));if(p.weapon)c.append(el('p','capacity',(visibleQuestWeapon(p)?'Carried weapon condition ':'Weapon condition ')+(p.weaponIntegrity??(40+p.weapon*16))));
  const quest=questItems(p);if(quest.length){c.append(el('h3','','Quest gear and carried equipment'));const grid=el('div','item-grid');for(const q of quest){const b=el('div','item-tile');b.append(icon(q.icon,images),el('strong','',q.label));for(const a of matchingBagActions({kind:q.kind},items,actions))chooseAction(a,b);grid.append(b);}c.append(grid);}

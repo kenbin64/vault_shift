@@ -34,6 +34,7 @@ export function installPrivateHomes(state){
 export function privateHomeActions(state,player,actorId){
  if(!atPrivateHome(state,player)||state.phase!=='playing'||state.players[state.turn]?.id!==actorId||actorId!==player.id||state.ap!==1||state.dialogueTurn)return [];
  const home=state.boards[player.level][player.pos],actions=[{kind:'end'}];
+ if(canRestAtHome(state,player))actions.push({kind:'rest-home'});
  if(rotateMask(home.mask,home.rotation)&HOME_EXIT_BIT)actions.push({kind:'leave-home',to:state.opening.merchant});
  else actions.push({kind:'rotate',to:home.id,dir:1,steps:(6-home.rotation)%6});
  return actions;
@@ -50,6 +51,38 @@ export function privateHomeExitPreview(state,player){
  if(!(rotateMask(home.mask,home.rotation)&HOME_EXIT_BIT))return null;
  const exit=edge(home.id,DIRECTIONS[0]);
  return state.boards[player.level][exit]?.void?exit:null;
+}
+
+/**
+ * Purpose: recognize an exhausted adventurer who may ask the first merchant for recovery.
+ * Arguments: state (object), player (object).
+ * Return: boolean.
+ */
+export function needsHomeRecovery(state,player){
+ return state.homeTerritoryLevel===HOME_TERRITORY_LEVEL&&player.level===FOREST_LEVEL&&
+  player.pos===state.opening?.merchant&&player.openingDone&&(player.energy<=0||player.strength<=0);
+}
+
+/** Purpose: offer rest only in the adventurer's own cottage when recovering, injured or exhausted. Arguments: state (object), player (object). Return: boolean. */
+export function canRestAtHome(state,player){return atPrivateHome(state,player)&&(player.homeRecovery||player.hp<player.maxHp||player.energy<=0||player.strength<=0);}
+
+/** Purpose: provide the merchant's recovery instruction. Arguments: state (object), player (object). Return: string or null. */
+export function homeRecoveryNotice(state,player){
+ return needsHomeRecovery(state,player)?'Roaming merchant: Good traveler, thy energy or strength is spent. Use thy food or healing items to restore thyself, or return to thine own cottage and rest.':null;
+}
+
+/**
+ * Purpose: return only the exhausted player to their own cottage; companions and other players remain behind.
+ * Arguments: state (object), player (object).
+ * Return: void.
+ */
+export function returnPrivateHome(state,player){
+ if(!needsHomeRecovery(state,player))throw Error('Thy cottage recovery is not available here.');
+ const home=state.boards[HOME_TERRITORY_LEVEL].find(t=>t.homeOwner===player.id);
+ if(!home)throw Error('Thy private cottage is unavailable.');
+ home.rotation=5;player.level=HOME_TERRITORY_LEVEL;player.pos=home.id;player.homeRecovery=true;
+ player.explored[HOME_TERRITORY_LEVEL]=[home.id];
+ player.followPath=[];delete player.inboundHex;delete player.paidDirection;delete player.npcOffer;
 }
 
 /** Purpose: close the private opening and clear it from map history on departure. Arguments: state (object), player (object). Return: number, the merchant clearing destination. */
