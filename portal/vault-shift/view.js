@@ -24,7 +24,7 @@ export function grandRoom(board,focus){
  const candidate=board.find(t=>t?.id===focus&&t.discovered&&name(t))||board.find(t=>t?.discovered&&t.grandChamber)||board.find(t=>t?.discovered&&t.queenFountain);
  if(!candidate)return null;const label=name(candidate);return {id:candidate.id,name:label,scale:label==='Masquerade Ball'?2:label==='Puzzle courtyard'||label==='Rune chamber'?1.6:2.25};
 }
-const layoutSignature=(board,focus)=>board.map(t=>t?.void?'void':t?.discovered?'d'+t.mask+':'+(t.grandChamber||t.forestVillage||'')+':'+Number(t.ambientLight>.5)+':'+Number(!!t.torch)+':'+Number(!!t.torch?.lit):t?.frontier?'f'+(t.sigilSeal&&!t.sigilSeal.open?t.sigilSeal.symbol:''):t?'x':'void').join(',')+'|grand:'+(grandRoom(board,focus)?.id??'');
+const layoutSignature=(board,focus)=>board.map(t=>t?.void?'void':t?.discovered?'d'+t.mask+':'+(t.grandChamber||t.forestVillage||'')+':'+Number(t.ambientLight>.5)+':'+Number(!!t.torch)+':'+Number(!!t.torch?.lit):t?.frontier?'f'+(t.homeExit?'home-exit':'')+(t.sigilSeal&&!t.sigilSeal.open?t.sigilSeal.symbol:''):t?'x':'void').join(',')+'|grand:'+(grandRoom(board,focus)?.id??'');
 const ASSETS=['tile-floor','stone-wall','pillar','chest','stairs','portal','warrior','rogue','mage','healer','goblin','boss','king','sentinel','dragon'];
 const loader=new GLTFLoader();
 const cell=id=>{const {x,z}=world(id);return new THREE.Vector3(x,0,z);};
@@ -207,7 +207,7 @@ export class DungeonView{
         const shadow=hexSlab(radius*.96,.12,'#172637');
         shadow.position.y=.05;shadow.visible=!!t.frontier;g.add(shadow);
         if(t.frontier){
-          const question=labelSprite(t.sigilSeal&&!t.sigilSeal.open?'SEALED '+t.sigilSeal.symbol.toUpperCase():'UNKNOWN',t.sigilSeal&&!t.sigilSeal.open?'#e9ca75':'#83c7b4');question.position.y=.55;question.scale.set(1.8,.50,1);g.add(question);
+          const question=labelSprite(t.homeExit?'ENTER HEX':t.sigilSeal&&!t.sigilSeal.open?'SEALED '+t.sigilSeal.symbol.toUpperCase():'UNKNOWN',t.sigilSeal&&!t.sigilSeal.open?'#e9ca75':'#83c7b4');question.position.y=.55;question.scale.set(1.8,.50,1);g.add(question);
         }
         this.board.add(g);
         const marker=markLine('#69dfb4');marker.position.copy(this.cell(t.id));if(t.id===this.grandLayout?.id)marker.scale.set(this.grandLayout.scale,1,this.grandLayout.scale);marker.visible=false;this.board.add(marker);
@@ -509,7 +509,9 @@ export class DungeonView{
     this.state=state;this.contextLegal=legal;
     const layoutKey=layoutSignature(state.boards[level],focus);
     if(level!==this.level||layoutKey!==this.layoutKey){const oldGrand=this.grandLayout?.id;this.build(state,level,focus);if(Number.isInteger(focus)&&(this.grandLayout?.id===focus||oldGrand!==this.grandLayout?.id)){if(characterView)this.characterFocus(focus);else this.focus(focus,true);}}
-    if(this.openingPair&&(level!==0||focus!==this.openingPair[0]))this.openingPair=null;
+    const homeExit=state.boards[level].find(t=>t?.homeExit);
+    if(homeExit&&Number.isInteger(focus)&&!characterView&&this.openingPair?.[1]!==homeExit.id){this.openingPair=[focus,homeExit.id];this.fitOpening(focus,homeExit.id);}
+    if(this.openingPair&&(!homeExit&&level!==0||focus!==this.openingPair[0]))this.openingPair=null;
     if(firstBoard&&showOpening&&(level===0||level===state.forest?.level)&&Number.isInteger(focus)&&Number.isInteger(state.openingHex)){
       this.openingPair=[focus,state.openingHex];this.fitOpening(...this.openingPair);
     }
@@ -518,7 +520,7 @@ export class DungeonView{
       const m=this.tiles[t.id];if(m.rotation!==t.rotation){m.rotation=t.rotation;
         const desired=-t.rotation*Math.PI/3;let delta=desired-m.group.rotation.y;
         while(delta>Math.PI)delta-=2*Math.PI;while(delta< -Math.PI)delta+=2*Math.PI;m.target=m.group.rotation.y+delta;}
-      const move=legal.some(a=>(['move','dash','embark-river','merchant-return'].includes(a.kind))&&a.to===t.id);
+      const move=legal.some(a=>t.homeExit&&a.kind==='leave-home'||(['move','dash','embark-river','merchant-return'].includes(a.kind))&&a.to===t.id);
       for(const {section,dir} of m.wallSections){
         const rotated=DIRECTIONS[(DIRECTIONS.indexOf(dir)+t.rotation)%DIRECTIONS.length];
         section.visible=!m.exterior.includes(rotated);

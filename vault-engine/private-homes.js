@@ -1,4 +1,4 @@
-import {COUNT,DIRECTIONS,rotateMask} from './public/hex.js';
+import {COUNT,DIRECTIONS,edge,rotateMask} from './public/hex.js';
 import {FOREST_LEVEL} from './forest.js';
 
 export const HOME_TERRITORY_LEVEL=FOREST_LEVEL+1;
@@ -37,6 +37,19 @@ export function privateHomeActions(state,player,actorId){
  if(rotateMask(home.mask,home.rotation)&HOME_EXIT_BIT)actions.push({kind:'leave-home',to:state.opening.merchant});
  else actions.push({kind:'rotate',to:home.id,dir:1,steps:(6-home.rotation)%6});
  return actions;
+}
+
+/**
+ * Purpose: project the aligned cottage route as a selectable preview, not a real room.
+ * Arguments: state (object), player (object).
+ * Return: number or null, the adjacent preview coordinate.
+ */
+export function privateHomeExitPreview(state,player){
+ if(!atPrivateHome(state,player))return null;
+ const home=state.boards[player.level][player.pos];
+ if(!(rotateMask(home.mask,home.rotation)&HOME_EXIT_BIT))return null;
+ const exit=edge(home.id,DIRECTIONS[0]);
+ return state.boards[player.level][exit]?.void?exit:null;
 }
 
 /** Purpose: close the private opening and clear it from map history on departure. Arguments: state (object), player (object). Return: number, the merchant clearing destination. */

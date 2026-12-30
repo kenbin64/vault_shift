@@ -3,7 +3,7 @@ import {hasFairyWater,consumeFairyWater,ordinaryFlaskIndex,consumeOrdinaryFlask,
 import {compatibleLoot} from './loot-claims.js';
 import {installRealmPopulation} from './realm-population.js';
 import {restoreOccupiedRoutes,rotationKeepsRoutes,rotationStrandsPlayer,repairUnreachableRoutes} from './rotation-navigation.js';
-import {installPrivateHomes,isHomeTerritory,atPrivateHome,privateHomeActions,leavePrivateHome,maySeeHomeLocation,inHomeTerritory} from './private-homes.js';
+import {installPrivateHomes,isHomeTerritory,atPrivateHome,privateHomeActions,privateHomeExitPreview,leavePrivateHome,maySeeHomeLocation,inHomeTerritory} from './private-homes.js';
 import {OPENING,configureOpeningMap,resetOpeningLoadout,openingProtected,introWords,guidedActions,restrictOpeningActions,equippedForWilds,alignMerchantReturn} from './guided-opening.js';
 import {publicTurnWatch,rememberTurnAction} from './turn-watch.js';
 import {battleAudience,recordBattleStrike,publicBattleReport} from './battle-report.js';
@@ -703,7 +703,9 @@ export function viewFor(s,id){
   const validLocation=other=>Number.isInteger(other.level)&&Number.isInteger(other.pos)&&s.boards[other.level]?.[other.pos]?.id===other.pos&&!s.boards[other.level][other.pos].void;
   const mayLocate=other=>maySeeHomeLocation(s,p,other)&&validLocation(other)&&((watchWorldLocation&&other.id===activeId)||(allied(s,p.id,other.id)&&sharesMapWith(p,other)));
   const colocated=other=>validLocation(other)&&sameRoom(p,other);
+  const homeExit=privateHomeExitPreview(s,p);
   result.boards=s.boards.map((board,level)=>board.map(t=>{
+    if(level===p.level&&t.id===homeExit)return {id:t.id,homeExit:true,mask:0,rotation:0,discovered:false,frontier:true};
     if(isHomeTerritory(s,level)&&(!atPrivateHome(s,p)||t.homeOwner!==p.id))return {id:t.id,void:true,mask:0,rotation:0,gold:0,discovered:false,frontier:false};
     const visible=known(level,t.id);
     if(watchWorldLocation&&activePlayer?.level===level&&activePlayer.pos===t.id&&(!visible||privateActiveHex(level,t.id)))return {id:t.id,mask:0,rotation:0,discovered:true,frontier:false,activeFocus:true,shared:true,gold:0,weapon:0,spell:0,armor:0,food:false,flask:false,key:false,prisoner:null,bags:[],stash:[],trap:null,portal:false};

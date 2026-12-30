@@ -24,7 +24,7 @@ export function setupLocker(controls={}){actionControls=controls;for(const id of
 function packedGroups(p){
  const b=p.belongings;if(!b)return [];
  const out=b.bags.map(x=>({...x,label:x.starter?'Starter bag':(x.capacity===12?'Large bag':'Small bag')+' '+x.id.slice(4),icon:'bag'}));
- if(b.hands)out.push({...b.hands,id:'hands',label:'Carried in hands',icon:'food',slots:b.hands.items.length});
+ if(b.hands?.items.length)out.push({...b.hands,id:'hands',label:'Carried in hands',icon:null,slots:b.hands.items.length});
  if(b.tackle)out.push({...b.tackle,id:'tackle',label:'Tackle bag',icon:'tackle-bag',slots:b.tackle.items.length});
  if(b.overflow.length)out.push({id:'overflow',label:'Over capacity',icon:'bag',capacity:null,slots:b.overflow.length,items:b.overflow});
  return out;
@@ -57,7 +57,7 @@ function drawLocker(){
  if(p.gold>=1){const wallet=el('div','wallet');wallet.append(icon('relic',images),el('strong','',p.gold+' gold'));c.append(wallet);}
  if(p.level===game.forest?.level&&p.currencyMushrooms>=1){const wallet=el('div','wallet');wallet.append(icon('mushroom',images),el('strong','',p.currencyMushrooms+' currency mushrooms'));c.append(wallet);}
  c.append(el('h3','','Your bags'));
- if(groups.length){const grid=el('div','item-grid');for(const bag of groups){const b=el('button','item-tile bag-container');b.type='button';b.append(icon(bag.icon,images),el('strong','',bag.label),el('small','',bag.capacity==null?bag.slots+' unassigned slots':bag.slots+' / '+bag.capacity+' slots'+(bag.slots===0?' · Empty':'')));b.onclick=()=>{session.group=bag.id;session.item=null;drawLocker();};grid.append(b);}c.append(grid);c.append(el('p','capacity','Bags show the current packed view of shared carrying slots. Items can shift between bags after inventory changes.'));}else c.append(el('p','capacity','No bags or carried belongings yet.'));
+ if(groups.length){const grid=el('div','item-grid');for(const bag of groups){const b=el('button','item-tile bag-container');b.type='button';if(bag.icon)b.append(icon(bag.icon,images));b.append(el('strong','',bag.label),el('small','',bag.capacity==null?bag.slots+' unassigned slots':bag.slots+' / '+bag.capacity+' slots'+(bag.slots===0?' · Empty':'')));b.onclick=()=>{session.group=bag.id;session.item=null;drawLocker();};grid.append(b);}c.append(grid);c.append(el('p','capacity','Bags show the current packed view of shared carrying slots. Items can shift between bags after inventory changes.'));}else c.append(el('p','capacity','No bags or carried belongings yet.'));
  const equipped=equippedLabels(p);if(p.activeTorch)equipped.push('Torch in hand');if(p.mask)equipped.push('Masquerade mask');if(equipped.length)c.append(el('p','capacity','Equipped or in hand: '+equipped.join(' | ')));
  if(p.shield)c.append(el('p','capacity','Shield rank '+p.shield+' | Condition '+p.shieldIntegrity));if(p.weapon)c.append(el('p','capacity',(visibleQuestWeapon(p)?'Carried weapon condition ':'Weapon condition ')+(p.weaponIntegrity??(40+p.weapon*16))));
  const quest=questItems(p);if(quest.length){c.append(el('h3','','Quest gear and carried equipment'));const grid=el('div','item-grid');for(const q of quest){const b=el('div','item-tile');b.append(icon(q.icon,images),el('strong','',q.label));for(const a of matchingBagActions({kind:q.kind},items,actions))chooseAction(a,b);grid.append(b);}c.append(grid);}

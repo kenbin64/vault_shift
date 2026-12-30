@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createGame,legalActions,applyCore,viewFor,neighbors,canEnterRemoteQuest,FOREST_LEVEL} from '../rules.js';
 import {HOME_TERRITORY_LEVEL} from '../private-homes.js';
 import {executeBot} from '../ai.js';
+import {contextActions} from '../../portal/vault-shift/context-actions.js';
 import {repairStrandedExits,occupiedRoutesConnected} from '../rotation-navigation.js';
 
 const make=(count=4,bots=false)=>createGame({seed:31,guidedOpening:'private-homes',freeRotation:true,fishingPassage:true,forestVillages:true,
@@ -88,4 +89,28 @@ test('Enchanted Forest starts only after the merchant is paid and the traveler e
  take(s,p,'pay-wilds');assert.equal(viewFor(s,p.id).levelNames[FOREST_LEVEL],'Home Territory');
  take(s,p,'enter-wilds');assert.equal(viewFor(s,p.id).levelNames[FOREST_LEVEL],'Enchanted Forest');
  assert.equal(p.pos,o.wilds);
+});
+
+// The rendered board must offer a real selectable destination after rotation.
+test('home rotation reveals exactly one adjacent clickable exit without creating a public room',()=>{
+ const s=make(4);const p=s.players[0];
+ assert.equal(viewFor(s,p.id).boards[p.level].filter(t=>t.homeExit).length,0);
+ take(s,p,'rotate');ready(s,p);
+ const v=viewFor(s,p.id),board=v.boards[p.level],exit=board.find(t=>t.homeExit);
+ assert.ok(exit,'the aligned home has a selectable adjacent exit');
+ assert.equal(exit.id,p.pos+1);assert.equal(exit.frontier,true);
+ assert.equal(s.boards[p.level][exit.id].void,true);
+ const legal=legalActions(s,p.id),chosen=contextActions(legal,{tile:exit.id},{position:p.pos,board,currentFloor:true});
+ assert.deepEqual(chosen,legal.filter(a=>a.kind==='leave-home'));
+ assert.deepEqual(contextActions(legal,{tile:p.pos},{position:p.pos,board,currentFloor:true}),chosen);
+ assert.equal(viewFor(s,s.players[1].id).boards[p.level].filter(t=>t.homeExit).length,0);
+ take(s,p,'leave-home');assert.equal(viewFor(s,p.id).boards[HOME_TERRITORY_LEVEL].filter(t=>t.homeExit).length,0);
+});
+test('new adventurers have no carried possessions, no food and no coins',()=>{
+ const s=make(4);
+ for(const p of s.players){
+  const v=viewFor(s,p.id).players.find(x=>x.id===p.id);
+  assert.equal(v.food,0);assert.equal(v.gold,0);assert.equal(v.load.slots,0);
+  assert.deepEqual(v.belongings.bags,[]);assert.deepEqual(v.belongings.hands.items,[]);
+ }
 });
