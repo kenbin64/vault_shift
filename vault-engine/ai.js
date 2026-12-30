@@ -395,7 +395,7 @@ export function executeTurn(state,id,action,{trace=null,holdTurn=false}={}){
   }
   // A still-pending merchant negotiation is a revision, but not a completed turn.
   // Only the terminal outcome consumes an action point, bonus or world tick.
-  if(next.ap===1&&actor.marketQuote&&['market-ground-ask','market-ask','market-ask-gold','market-sell','market-counter','market-barter-counter'].includes(action.kind)){
+  if(next.ap===1&&actor.marketQuote&&['market-ground-ask','market-ask','market-ask-gold','market-sell','market-counter','market-barter-counter','market-barter-basket'].includes(action.kind)){
     next.lastMove=publicMove(next,id,action);next.revision++;if(trace)next.aiTrace=trace;
     delete next.privateLogActor;return next;
   }

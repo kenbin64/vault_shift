@@ -1,4 +1,5 @@
 import {inventoryStats} from './inventory.js';
+import {basketPayables,inspectBasket} from './market-basket.js';
 import {marketGoods,marketPrices,marketPublic,marketFunds,marketAccepts,marketLabel,marketCounters,quotePublic,marketPublicItem} from './merchant-market.js';
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const saleKinds=['food','flask','mushroom','spell','mana-crystal','scry-relic','gem','weapon','armor','helmet','shield','torch','key','ale','flint','sigil'];
@@ -24,7 +25,7 @@ function settle(s,p,q,d,commit,barter=null){
  }else if(q.side==='buy'){
   if(!d.removeNpcGood(seller.inventory,q.item))return false;
   if(barter){
-   const goods=d.peekDrop(buyer,barter);if(!canSell(goods,forest)||!d.removeItem(buyer,barter)||!d.addNpcGood(seller,d.fromGiver(goods,p.id)))return false;
+   for(const give of Array.isArray(barter)?barter:[barter]){const goods=d.peekDrop(buyer,give);if(!canSell(goods,isForest(p,d))||!d.removeItem(buyer,give)||!d.addNpcGood(seller,d.fromGiver(goods,p.id)))return false;}
   }else if(forest){if(!d.payMushrooms(buyer,seller,q.price))return false;}
   else{if(buyer.gold<q.price)return false;buyer.gold-=q.price;d.npcPay(seller,q.price);}
   if(!d.receive(buyer,d.fromGiver(q.item,n.id)))return false;
@@ -39,7 +40,7 @@ function settle(s,p,q,d,commit,barter=null){
   }else{if(seller.inventory.wallet<q.price||!d.receive(buyer,{kind:'relic',qty:q.price}))return false;seller.inventory.wallet-=q.price;}
   if(!d.addNpcGood(seller,d.fromGiver(goods,p.id)))return false;
  }
- if(commit){Object.assign(p,buyer);n.inventory=seller.inventory;delete p.marketQuote;d.trustGain(n,p);d.acquired(p,['buy','ground-swap'].includes(q.side)?q.item:{kind:forest?'mushroom':'relic',qty:q.price});d.log(n.name+': A fair bargain! Our trade is sealed for '+(q.side==='ground-swap'?'thy offered '+marketLabel(marketPublicItem(q.groundItem)):barter?'thy '+barter.replaceAll('-',' '):coinWords(q.price,q.currency))+'. May fortune favor thy journey.');}
+ if(commit){Object.assign(p,buyer);n.inventory=seller.inventory;delete p.marketQuote;d.trustGain(n,p);d.acquired(p,['buy','ground-swap'].includes(q.side)?q.item:{kind:forest?'mushroom':'relic',qty:q.price});d.log(n.name+': A fair bargain! Our trade is sealed for '+(q.side==='ground-swap'?'thy offered '+marketLabel(marketPublicItem(q.groundItem)):barter?'thy '+(Array.isArray(barter)?barter.map(x=>x.replaceAll('-',' ')).join(', '):barter.replaceAll('-',' ')):coinWords(q.price,q.currency))+'. May fortune favor thy journey.');}
  return true;
 }
 // The merchant's words describe only the public agreed quote and the player's own funds.
@@ -51,6 +52,8 @@ function payableItems(p,forest,d){
  }
  return items;
 }
+/** Purpose: distinct basket identifiers, avoiding the overlapping generic sigil alias. Arguments: player (object). Return: string array. */
+function basketKeys(p){return [...new Set([...saleKinds.filter(x=>x!=='sigil'),...(p.sigils||[]).map(x=>'sigil:'+x)])];}
 function bagAdvice(s,p,q,d){
  const n=s.merchants.find(x=>x.id===q.target);
  if(!n)return null;
@@ -90,7 +93,7 @@ export function marketView(s,p,d){
  });
  const q=p.marketQuote;
  return {merchants,quote:validQuote(s,p,q,d)?{...quotePublic(q),speech:marketSpeech(s,p,q,d),
-  payable:q.side==='buy'&&!q.countered?payableItems(p,isForest(p,d),d).map(({give,item})=>({give,item:marketPublicItem(item),label:marketLabel(marketPublicItem(item))})):[]}:null};
+  payable:q.side==='buy'&&!q.countered?basketPayables(p,basketKeys(p),item=>canSell(item,isForest(p,d)),d):[]}:null};
 }
 export function marketActions(s,p,n,d){
  if(!local(s,p,n,d))return [];
@@ -101,7 +104,11 @@ export function marketActions(s,p,n,d){
   if(settle(s,p,quote,d,false))out.push({kind:'market-commit',target:n.id});
   if(quote.side==='ground-swap')return out;
   for(const price of marketCounters(quote))out.push({kind:'market-counter',target:n.id,give:price});
-  if(quote.side==='buy'&&!quote.countered)for(const {give} of payableItems(p,isForest(p,d),d))out.push({kind:'market-barter-counter',target:n.id,give});
+  if(quote.side==='buy'&&!quote.countered){
+   const payable=payableItems(p,isForest(p,d),d);
+   for(const {give} of payable)out.push({kind:'market-barter-counter',target:n.id,give});
+   if(payable.length)out.push({kind:'market-barter-basket',target:n.id});
+  }
   return out;
  }
  if(!p.bot&&d.trustOf(n,p)>=2&&n.temperament!=='hostile'){
@@ -132,6 +139,13 @@ export function applyMarket(s,p,a,d){
   if(!item||!ground||!canSell(ground.item,forest))throw Error('Invalid ground barter.');
   p.marketQuote={side:'ground-swap',target:n.id,key:a.give,item:structuredClone(item),groundKey:a.want,groundItem:structuredClone(ground.item),level:p.level,pos:p.pos,price:0,currency:forest?'mushrooms':'gold',countered:true,status:'Initial offer'};
   d.log(n.name+': '+marketSpeech(s,p,p.marketQuote,d));return;
+ }
+ if(a.kind==='market-barter-basket'){
+  const q=p.marketQuote,offer=inspectBasket(p,n,a.items,basketKeys(p),item=>canSell(item,forest),trust,d);
+  if(!offer)throw Error('Choose only items actually available in thy belongings.');
+  q.countered=true;
+  if(marketAccepts(n,trust,q,offer.value)&&settle(s,p,q,d,true,a.items))return;
+  q.status='Counteroffer declined; original offer stands';d.log(n.name+': '+marketSpeech(s,p,q,d));return;
  }
  if(a.kind==='market-barter-counter'){
   const q=p.marketQuote,item=d.peekDrop(p,a.give);q.countered=true;

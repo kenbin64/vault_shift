@@ -382,7 +382,7 @@ function compactMarketChoices(root,actions,subject){
  const market=actions.filter(a=>a.target===subject&&a.kind.startsWith('market-')),quote=game.merchantMarket.quote?.target===subject?game.merchantMarket.quote:null;
  const box=el('section','','compact-market');box.setAttribute('aria-label','Merchant wares and offers');box.append(el('strong','Merchant stock · '+shop.currency));
  let icons={};try{icons=view.portraits();}catch{}
- const invoke=a=>{const valid=legal.find(x=>JSON.stringify(x)===JSON.stringify(a));if(valid&&!pending&&!activeSpeech)act(valid);};
+ const invoke=a=>{const valid=legal.find(x=>a.kind==='market-barter-basket'?x.kind===a.kind&&x.target===a.target:JSON.stringify(x)===JSON.stringify(a));if(valid&&!pending&&!activeSpeech)act(a.kind==='market-barter-basket'?{...valid,items:a.items}:valid);};
  if(quote){renderQuoteControls(box,{quote,actions:market,icons,invoke,inventory:()=>ownLocker({returnLabel:'Back to offer'}),disabled:pending||!!activeSpeech});const notes=el('button','Read notes');notes.type='button';notes.onclick=()=>openModal($('notes-modal'),{inspectChild:true});box.append(notes);}
  else renderStock(box,{shop,actions:market,icons,invoke,disabled:pending||!!activeSpeech});
 
@@ -808,11 +808,11 @@ function renderProposals(){
  if(me?.npcOffer){const x=me.npcOffer;add('Barter with '+name(x.target),'They give '+term(x.item,x.item.kind)+' · You give '+term(null,x.give),x.target,'npc-trade-accept','npc-trade-decline');}
  const quote=game.merchantMarket?.quote;
  if(quote){
-  const choices=legal.filter(a=>a.target===quote.target&&['market-commit','market-cancel','market-counter','market-barter-counter'].includes(a.kind));
+  const choices=legal.filter(a=>a.target===quote.target&&['market-commit','market-cancel','market-counter','market-barter-counter','market-barter-basket'].includes(a.kind));
   if(choices.length){
    panel.hidden=false;const row=el('div','','proposal-entry');
    row.append(el('strong',name(quote.target)+' offers'));let icons={};try{icons=view.portraits();}catch{}
-   const invoke=a=>{const valid=legal.find(x=>JSON.stringify(x)===JSON.stringify(a));if(valid&&!pending&&!activeSpeech)act(valid);};
+   const invoke=a=>{const valid=legal.find(x=>a.kind==='market-barter-basket'?x.kind===a.kind&&x.target===a.target:JSON.stringify(x)===JSON.stringify(a));if(valid&&!pending&&!activeSpeech)act(a.kind==='market-barter-basket'?{...valid,items:a.items}:valid);};
    renderQuoteControls(row,{quote,actions:choices,icons,invoke,inventory:()=>ownLocker({returnLabel:'Back to offer'}),disabled:pending||!!activeSpeech});panel.append(row);
   }
  }else{

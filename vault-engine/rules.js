@@ -2537,7 +2537,7 @@ function applyCoreInternal(s,id,action){
       if(p.level===FOREST_LEVEL&&isMagical(n)&&n.species!=='imp'&&!p.fishingRods)words+=fishingAdvice(s,p);
       log(s,n.name+': '+words);break;
     }
-    case 'market-ground-ask':case 'market-ask':case 'market-ask-gold':case 'market-sell':case 'market-counter':case 'market-barter-counter':case 'market-cancel':case 'market-commit':{applyMarket(s,p,legal,marketDeps(s));if(p.marketQuote)return legal;break;}
+    case 'market-ground-ask':case 'market-ask':case 'market-ask-gold':case 'market-sell':case 'market-counter':case 'market-barter-counter':case 'market-barter-basket':case 'market-cancel':case 'market-commit':{applyMarket(s,p,legal.kind==='market-barter-basket'?{...legal,items:action.items}:legal,marketDeps(s));if(p.marketQuote)return legal;break;}
     case 'pay-wilds':{const m=s.merchants.find(n=>n.id===s.opening.merchantId);if(!equippedForWilds(p)||p.wildsUnlocked)throw Error('The merchant requires basic equipment first.');if(legal.give==='mushroom'){if(!payMushrooms(p,m,1))throw Error('The portal requires one mushroom.');}else{if(p.gold<1)throw Error('The portal requires one gold piece.');p.gold--;npcPay(m,1);}p.wildsUnlocked=true;log(s,'Roaming merchant: Thy bag and arms are ready. Thy payment is received. Enter the portal, brave traveler.');soundCue(s,p,'passage');break;}
     case 'enter-wilds':travelParty(s,p,FOREST_LEVEL,s.opening.wilds);soundCue(s,p,'passage');log(s,p.name+' entered the wilds through the paid portal.');break;
     case 'return-safe':travelParty(s,p,FOREST_LEVEL,s.opening.merchant);soundCue(s,p,'passage');log(s,p.name+' returned to the merchant clearing.');break;

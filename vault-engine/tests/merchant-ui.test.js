@@ -74,3 +74,70 @@ test('ally ground swap requests a category then a specific item and sends nothin
   click(root,'ally-request-item','weapon');assert.equal(invoked.length,0);click(root,'ally-confirm');assert.deepEqual(invoked,[options[1]]);
  }finally{globalThis.document=old;}
 });
+
+test('identical merchant wares share a single listing with availability and retain distinct prices and qualities',()=>{
+ const stock=[
+  {key:'0:0',item:{kind:'food'},label:'food',price:5,goldPrice:4},
+  {key:'0:1',item:{kind:'food'},label:'food',price:5,goldPrice:4},
+  {key:'0:2',item:{kind:'food',quality:'fine'},label:'fine food',price:6,goldPrice:5},
+  {key:'0:3',item:{kind:'food'},label:'food',price:6,goldPrice:5}
+ ];
+ const offered=[{kind:'market-ask',target:'m',give:'0:1'},{kind:'market-ask-gold',target:'m',give:'0:0'},{kind:'market-ask',target:'m',give:'0:2'}];
+ const root=new Element('root'),invoked=[],old=globalThis.document;globalThis.document={createElement:tag=>new Element(tag)};
+ try{
+  renderStock(root,{shop:{...shop,stock},actions:offered,icons:{},invoke:a=>invoked.push(a)});
+  click(root,'market-category','Food & drink');
+  const rows=all(root).filter(e=>e.dataset.kind==='market-ware');
+  assert.equal(rows.length,3,'three unique offers rather than four physical items');
+  assert.match(rows[0].textContent,/2 in stock/);
+  assert.match(rows[1].textContent,/fine food/);
+  assert.ok(rows[2].disabled);
+  click(root,'market-ware','2 in stock');
+  assert.equal(all(root).filter(e=>e.dataset.kind==='market-ask').length,1);
+  assert.equal(all(root).filter(e=>e.dataset.kind==='market-ask-gold').length,1);
+  click(root,'market-ask','5 mushrooms');assert.deepEqual(invoked,[offered[0]]);
+ }finally{globalThis.document=old;}
+});
+test('ground barter lists only eligible units and never duplicates its offer',()=>{
+ const stock=[{key:'0:0',item:{kind:'food'},label:'food',price:5},{key:'0:1',item:{kind:'food'},label:'food',price:5},{key:'0:2',item:{kind:'food'},label:'food',price:5}];
+ const ground={key:'stash-1',label:'gem'},allowed=[{kind:'market-ground-ask',target:'m',give:'0:1',want:ground.key},{kind:'market-ground-ask',target:'m',give:'0:2',want:ground.key}];
+ const root=new Element('root'),invoked=[],old=globalThis.document;globalThis.document={createElement:tag=>new Element(tag)};
+ try{renderStock(root,{shop:{...shop,stock},actions:allowed,ground,icons:{},invoke:a=>invoked.push(a)});
+  click(root,'market-category','Food & drink');assert.equal(all(root).filter(e=>e.dataset.kind==='market-ware').length,1);
+  click(root,'market-ware','2 in stock');assert.equal(all(root).filter(e=>e.dataset.kind==='market-ground-ask').length,1);
+  click(root,'market-ground-ask');assert.deepEqual(invoked,[allowed[0]]);
+ }finally{globalThis.document=old;}
+});
+
+test('eight fishing bait units show once for 3 mushrooms or 2 gold, with one exact purchase action',()=>{
+ const stock=Array.from({length:8},(_,i)=>({key:'3:'+i,item:{kind:'fishing-bait'},label:'fishing-bait',price:3,goldPrice:2}));
+ const offered=stock.flatMap(row=>[{kind:'market-ask',target:'m',give:row.key},{kind:'market-ask-gold',target:'m',give:row.key}]);
+ const root=new Element('root'),invoked=[],old=globalThis.document;globalThis.document={createElement:tag=>new Element(tag)};
+ try{renderStock(root,{shop:{...shop,stock},actions:offered,icons:{},invoke:a=>invoked.push(a)});
+  click(root,'market-category','Travel supplies');const rows=all(root).filter(e=>e.dataset.kind==='market-ware');
+  assert.equal(rows.length,1);assert.match(rows[0].textContent,/8 in stock.*3 mushrooms \/ 2 gold/);
+  click(root,'market-ware','fishing-bait');click(root,'market-ask-gold','2 gold');
+  assert.deepEqual(invoked,[offered[1]]);
+ }finally{globalThis.document=old;}
+});
+
+test('counter opens inventory, decrements draft quantities, supports undo, exit and original offer without spending inventory',()=>{
+ const food={kind:'food'},gem={kind:'gem'};
+ const quote={target:'m',item:{kind:'weapon',rank:2},side:'buy',currency:'gold',price:5,label:'rank 2 weapon',payable:[{give:'food',item:food,label:'food',quantity:2,units:[food,food]},{give:'gem',item:gem,label:'gem',quantity:1,units:[gem]}]};
+ const basket={kind:'market-barter-basket',target:'m'},accept={kind:'market-commit',target:'m'},deny={kind:'market-cancel',target:'m'};
+ const root=new Element('root'),offered=[],old=globalThis.document;globalThis.document={createElement:tag=>new Element(tag)};
+ try{
+  renderQuoteControls(root,{quote,actions:[basket,accept,deny],icons:{},invoke:a=>offered.push(a),inventory:()=>{}});
+  click(root,'market-counter','Counter');click(root,'market-basket-add','food (2 available)');
+  assert.ok(all(root).some(e=>e.textContent==='food (1 available)'));
+  click(root,'market-basket-add','gem (1 available)');
+  assert.ok(!all(root).some(e=>e.dataset.kind==='market-basket-add'&&e.dataset.give==='gem'));
+  click(root,'market-basket-remove','gem');assert.ok(all(root).some(e=>e.textContent==='gem (1 available)'));
+  assert.equal(offered.length,0);assert.equal(quote.payable[0].quantity,2);
+  click(root,'market-back','Exit counteroffer');assert.equal(offered.length,0);
+  click(root,'market-counter','Counter');assert.ok(all(root).some(e=>e.textContent==='food (2 available)'));
+  click(root,'market-basket-add','food (2 available)');click(root,'market-original-accept');assert.deepEqual(offered,[accept]);
+  click(root,'market-basket-add','food (1 available)');click(root,'market-basket-add','gem (1 available)');
+  click(root,'market-basket-submit');assert.deepEqual(offered,[accept,{...basket,items:['food','food','gem']}]);
+ }finally{globalThis.document=old;}
+});

@@ -1,3 +1,4 @@
+import {renderCounterBasket} from './merchant-counter-basket.js';
 // Stock rows and all actions are supplied by the authoritative private market projection.
 // No browser-side prices, inventory, trade outcomes or hypothetical wares.
 const categories=[
@@ -12,9 +13,31 @@ const categories=[
 const currency=x=>x==='relics'?'gold':x||'gold';
 const categoryFor=kind=>categories.find(c=>c.kinds.includes(kind))||categories.at(-1);
 export function categoryStock(stock=[]){return categories.map(c=>({...c,stock:stock.filter(x=>categoryFor(x.item.kind).id===c.id)})).filter(c=>c.stock.length);}
+/**
+ * Purpose: group indistinguishable stock at the same published prices, preserving its physical stock keys.
+ * Arguments: stock (array of public stock rows).
+ * Return: array of grouped offers with their original rows and available unit counts.
+ */
+export function groupMerchantStock(stock=[]){
+ const groups=new Map();
+ for(const row of stock){
+  const attributes=Object.entries(row.item).sort(([a],[b])=>a.localeCompare(b));
+  const identity=JSON.stringify([row.label,attributes,row.price,row.goldPrice]);
+  if(!groups.has(identity))groups.set(identity,{...row,rows:[],quantity:0});
+  const group=groups.get(identity);
+  if(!group.rows.some(unit=>unit.key===row.key)){group.rows.push(row);group.quantity++;}
+ }
+ return [...groups.values()];
+}
+/**
+ * Purpose: select one current authoritative action per payment method for a physical stock unit.
+ * Arguments: shop (public merchant), row (grouped or individual stock row), actions (legal actions), ground (optional ground item).
+ * Return: array of authorized offers.
+ */
 export function stockOffers(shop,row,actions,ground=null){
- if(ground){const action=actions.find(a=>a.kind==='market-ground-ask'&&a.target===shop.id&&a.give===row.key&&a.want===ground.key);return action?[{kind:action.kind,action}]:[];}
- return [{kind:'market-ask',price:row.price,currency:currency(shop.currency)},{kind:'market-ask-gold',price:row.goldPrice,currency:'gold'}].filter(x=>Number.isFinite(x.price)).map(x=>({...x,action:actions.find(a=>a.kind===x.kind&&a.target===shop.id&&a.give===row.key)})).filter(x=>x.action);
+ const keys=new Set((row.rows||[row]).map(unit=>unit.key));
+ if(ground){const action=actions.find(a=>a.kind==='market-ground-ask'&&a.target===shop.id&&keys.has(a.give)&&a.want===ground.key);return action?[{kind:action.kind,action}]:[];}
+ return [{kind:'market-ask',price:row.price,currency:currency(shop.currency)},{kind:'market-ask-gold',price:row.goldPrice,currency:'gold'}].filter(x=>Number.isFinite(x.price)).map(x=>({...x,action:actions.find(a=>a.kind===x.kind&&a.target===shop.id&&keys.has(a.give))})).filter(x=>x.action);
 }
 export function marketCounterOptions(quote,actions){
  return [
@@ -39,9 +62,9 @@ export function renderQuoteControls(root,{quote,actions,icons,invoke,inventory,d
  controls.append(button('Accept','market-commit',()=>accept&&invoke(accept),!accept));
  if(deny)controls.append(button('Deny','market-cancel',()=>invoke(deny)));
  root.append(controls);
- const offers=marketCounterOptions(quote,actions);
- if(offers.length){
-  const counter=button('Counter','market-counter',()=>{controls.hidden=true;choices.hidden=false;});controls.append(counter);
+ const offers=marketCounterOptions(quote,actions),basket=actions.find(a=>a.kind==='market-barter-basket');
+ if(offers.length||basket){
+  const counter=button('Counter','market-counter',()=>{controls.hidden=true;choices.hidden=false;if(basket)openBasket();});controls.append(counter);
   const choices=node('div','','market-counter-choices');choices.hidden=true;
   const coinOffers=offers.filter(o=>!o.item),itemOffers=offers.filter(o=>o.item);
   const backToQuote=()=>{choices.hidden=true;controls.hidden=false;home();};
@@ -65,22 +88,24 @@ export function renderQuoteControls(root,{quote,actions,icons,invoke,inventory,d
    choices.replaceChildren(node('strong',category.label),button('Back to categories','market-back',items));
    for(const offer of category.stock){const b=button(offer.label,'market-pay-item',()=>confirmOffer(offer,()=>listing(category))),img=portrait(icons,offer.item.kind);if(img)b.prepend(img);choices.append(b);}
   }
-  function home(){choices.replaceChildren(node('strong','How wouldst thou counter?'));if(coinOffers.length)choices.append(button('Offer '+currency(quote.currency),'market-pay-coins',coins));if(itemOffers.length)choices.append(button('Offer an item','market-pay-items',items));choices.append(back());}
+  function openBasket(){renderCounterBasket(choices,{quote,action:basket,button,node,portrait,icons,invoke,back:backToQuote,accept,deny,coins:coinOffers.length?coins:null});}
+  function home(){if(basket){openBasket();return;}choices.replaceChildren(node('strong','How wouldst thou counter?'));if(coinOffers.length)choices.append(button('Offer '+currency(quote.currency),'market-pay-coins',coins));if(itemOffers.length)choices.append(button('Offer an item','market-pay-items',items));choices.append(back());}
   home();root.append(choices);
  }
 }
 export function renderStock(root,{shop,actions,icons,invoke,disabled=false,ground=null}){
+ const stock=groupMerchantStock(ground?shop.stock.filter(row=>stockOffers(shop,row,actions,ground).length):shop.stock);
  const screen=node('div','','market-stock-screen');root.append(screen);
  const button=(label,kind,handler)=>{const b=node('button',label,'market-stock-button');b.type='button';b.dataset.kind=kind;b.disabled=disabled;b.onclick=handler;return b;};
  function home(){
   screen.replaceChildren(node('strong',ground?'Swap '+ground.label+' for merchant wares':'Choose the merchant’s wares'));
   const grid=node('div','','market-category-grid');screen.append(grid);
-  for(const c of categoryStock(ground?shop.stock.filter(row=>stockOffers(shop,row,actions,ground).length):shop.stock)){
+  for(const c of categoryStock(stock)){
    // Category availability is actual merchant stock, not an invented type.
    const b=button(c.label+' ('+c.stock.length+')','market-category',()=>listing(c)),img=portrait(icons,c.icon);if(img)b.prepend(img);grid.append(b);
   }
   if(!grid.children.length)screen.append(node('small','Sold out.'));
-  if(!ground&&shop.bagOffer){const group=categoryStock(shop.stock).find(c=>c.id==='bags'),row=group?.stock.find(r=>r.key===shop.bagOffer.key);if(row){screen.append(node('p',shop.bagOffer.speech,'merchant-words'),button('See larger empty bag','market-bag-offer',()=>detail(group,row)));}}
+  if(!ground&&shop.bagOffer){const group=categoryStock(stock).find(c=>c.id==='bags'),row=group?.stock.find(r=>r.rows.some(unit=>unit.key===shop.bagOffer.key));if(row){screen.append(node('p',shop.bagOffer.speech,'merchant-words'),button('See larger empty bag','market-bag-offer',()=>detail(group,row)));}}
   const sells=ground?[]:actions.filter(a=>a.kind==='market-sell');
   if(sells.length){
    const b=button('Sell an item','market-sell-menu',()=>{screen.replaceChildren(node('strong','Offer an item from thy belongings'),button('Back to categories','market-back',home));for(const a of sells)screen.append(button(a.give.replaceAll('-',' '),'market-sell',()=>invoke(a)));});screen.append(b);
@@ -90,7 +115,7 @@ export function renderStock(root,{shop,actions,icons,invoke,disabled=false,groun
   screen.replaceChildren(node('strong',category.label),button('Back to categories','market-back',home));
   const list=node('div','','market-stock-list');screen.append(list);
   for(const row of category.stock){
-   const offers=stockOffers(shop,row,actions,ground),label=displayLabel(row)+' · '+[row.price+' '+currency(shop.currency),...(Number.isFinite(row.goldPrice)?[row.goldPrice+' gold']:[])].join(' / ');
+   const offers=stockOffers(shop,row,actions,ground),label=displayLabel(row)+(' ('+row.quantity+' in stock)')+' · '+[row.price+' '+currency(shop.currency),...(Number.isFinite(row.goldPrice)?[row.goldPrice+' gold']:[])].join(' / ');
    const b=button(label,'market-ware',()=>detail(category,row));const img=portrait(icons,row.item.kind);if(img)b.prepend(img);list.append(b);
    if(!offers.length)b.disabled=true;
   }
@@ -98,7 +123,7 @@ export function renderStock(root,{shop,actions,icons,invoke,disabled=false,groun
  function detail(category,row){
   screen.replaceChildren(button('Back to '+category.label,'market-back',()=>listing(category)));
   const stage=node('div','','market-item-closeup'),img=portrait(icons,row.item.kind);if(img)stage.append(img);else stage.append(node('small','No model available'));
-  stage.append(node('strong',displayLabel(row)));screen.append(stage);
+  stage.append(node('strong',displayLabel(row)));stage.append(node('small',row.quantity+' in stock. One unit per purchase.'));screen.append(stage);
   for(const offer of stockOffers(shop,row,actions,ground))screen.append(button(ground?'Offer '+ground.label+' from ground':'Ask: '+offer.price+' '+offer.currency,offer.kind,()=>invoke(offer.action)));
  }
  home();

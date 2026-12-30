@@ -4,6 +4,7 @@ import {createGame,legalActions,applyCore,viewFor,discover} from '../rules.js';
 import {marketPrices,marketAccepts,marketPublic,marketFunds} from '../merchant-market.js';
 import {FOREST_LEVEL} from '../forest.js';
 import {receive} from '../inventory.js';
+import {groupMerchantStock} from '../../portal/vault-shift/merchant-ui.js';
 const choose=(forest=false)=>{const s=createGame({seed:14,startInForest:forest,roster:[{id:'Ada',name:'Ada',role:'warrior',race:'Human'},{id:'Bea',name:'Bea',role:'warrior',race:'Human'}]});const p=s.players[0],n=s.merchants.find(x=>forest?x.level===FOREST_LEVEL:x.level===1&&!x.maskSeller);p.level=n.level;p.pos=n.pos;discover(s,p);s.guards=s.guards.filter(x=>x.level!==n.level||x.a!==n.pos&&x.b!==n.pos);s.monsters=s.monsters.filter(x=>x.level!==n.level||x.pos!==n.pos);n.marketGreed=.5;return{s,p,n};};
 function act(s,p,n,kind,give,expectedAP=0){s.turn=s.players.indexOf(p);if(s.ap===0)s.ap=1;const a=legalActions(s,p.id).find(a=>a.kind===kind&&a.target===n.id&&(give===undefined||a.give===give));assert.ok(a,kind+' missing');applyCore(s,p.id,a);assert.equal(s.ap,expectedAP);}
 test('personality, trust, need and stock alter price; public stock protects unknown contents',()=>{
@@ -125,4 +126,58 @@ test('full-bag merchant offer is proactive, accurately priced, and only real ava
  let shop=viewFor(s,p.id).merchantMarket.merchants[0];assert.equal(shop.bagOffer.key,'0:1');assert.match(shop.bagOffer.speech,new RegExp(shop.stock[1].price+' gold pieces'));
  act(s,p,n,'market-ask','0:0',1);let speech=viewFor(s,p.id).merchantMarket.quote.speech;assert.match(speech,/Thou must gather/);assert.match(speech,/Thy bags are full/);assert.match(speech,/Large bag/);
  n.inventory.bags[0].contents.pop();shop=viewFor(s,p.id).merchantMarket.merchants[0];assert.equal(shop.bagOffer,undefined);
+});
+
+test('actual completed purchases and sales change stock quantity without adding a duplicate catalog row',()=>{
+ const {s,p,n}=choose();p.gold=30;p.food=0;p.foodQuality=[];
+ n.inventory={wallet:30,bags:[{capacity:16,contents:Array.from({length:8},()=>({kind:'food'}))}]};
+ const stock=()=>groupMerchantStock(viewFor(s,p.id).merchantMarket.merchants.find(m=>m.id===n.id).stock);
+ assert.equal(stock().length,1);assert.equal(stock()[0].quantity,8);
+ act(s,p,n,'market-ask','0:0',1);assert.equal(stock()[0].quantity,8);
+ const price=p.marketQuote.price;act(s,p,n,'market-commit');
+ assert.equal(p.food,1);assert.equal(p.gold,30-price);assert.equal(stock().length,1);assert.equal(stock()[0].quantity,7);
+ act(s,p,n,'market-sell','food',1);assert.equal(stock()[0].quantity,7);
+ act(s,p,n,'market-commit');assert.equal(p.food,0);assert.equal(stock().length,1);assert.equal(stock()[0].quantity,8);
+});
+test('buying one bait from eight real units decreases the catalog count to seven and charges the exact gold price',()=>{
+ const {s,p,n}=choose(true);p.gold=30;
+ n.inventory={wallet:30,bags:[{capacity:16,contents:Array.from({length:8},()=>({kind:'fishing-bait'}))}]};
+ const stock=()=>groupMerchantStock(viewFor(s,p.id).merchantMarket.merchants.find(m=>m.id===n.id).stock);
+ assert.equal(stock().length,1);assert.equal(stock()[0].quantity,8);
+ const before=p.fishingBait,price=stock()[0].goldPrice;
+ act(s,p,n,'market-ask-gold','0:0',1);assert.equal(stock()[0].quantity,8);
+ act(s,p,n,'market-commit');assert.equal(p.fishingBait,before+1);
+ assert.equal(p.gold,30-price);assert.equal(stock().length,1);assert.equal(stock()[0].quantity,7);
+});
+
+test('multi-item counteroffer reserves nothing until submission and transfers every offered unit atomically',()=>{
+ const {s,p,n}=choose();p.gold=0;p.food=2;p.foodQuality=[];p.gems=1;p.maxStrength=p.strength=30;
+ n.inventory={wallet:10,bags:[{capacity:12,contents:[{kind:'weapon',rank:2}]}]};
+ act(s,p,n,'market-ask','0:0',1);
+ const q=viewFor(s,p.id).merchantMarket.quote;
+ assert.equal(q.payable.find(x=>x.give==='food').quantity,2);
+ assert.equal(q.payable.find(x=>x.give==='gem').quantity,1);
+ assert.equal(p.food,2);assert.equal(p.gems,1);assert.equal(n.inventory.bags[0].contents.length,1);
+ const a=legalActions(s,p.id).find(x=>x.kind==='market-barter-basket');assert.ok(a);
+ applyCore(s,p.id,{...a,items:['food','food','gem']});
+ assert.equal(p.marketQuote,undefined);assert.equal(s.ap,0);
+ assert.equal(p.food,0);assert.equal(p.gems,0);assert.equal(p.gold,0);
+ assert.deepEqual(p.spareWeapons,[2]);
+ assert.equal(n.inventory.bags.flatMap(b=>b.contents).filter(x=>x.kind==='food').length,2);
+ assert.equal(n.inventory.bags.flatMap(b=>b.contents).filter(x=>x.kind==='gem').length,1);
+});
+test('invalid or low-value basket never removes items; declined counter leaves original terms available',()=>{
+ const {s,p,n}=choose();p.gold=30;p.food=1;p.foodQuality=[];p.gems=1;p.maxStrength=p.strength=30;
+ n.inventory={wallet:10,bags:[{capacity:12,contents:[{kind:'weapon',rank:5}]}]};
+ act(s,p,n,'market-ask','0:0',1);const price=p.marketQuote.price;
+ const a=legalActions(s,p.id).find(x=>x.kind==='market-barter-basket');
+ assert.throws(()=>applyCore(s,p.id,{...a,items:['food','food']}),/available/);
+ assert.throws(()=>applyCore(s,p.id,{...a,items:['unknown','food']}),/available/);
+ assert.equal(p.food,1);assert.equal(p.gems,1);assert.equal(p.marketQuote.countered,false);
+ applyCore(s,p.id,{...a,items:['food']});assert.equal(s.ap,1);
+ assert.equal(p.food,1);assert.equal(p.gems,1);assert.equal(p.gold,30);
+ assert.equal(p.marketQuote.price,price);assert.equal(p.marketQuote.countered,true);
+ assert.ok(!legalActions(s,p.id).some(x=>x.kind==='market-barter-basket'));
+ assert.equal(n.inventory.bags[0].contents.length,1);
+ act(s,p,n,'market-commit');assert.equal(p.gold,30-price);assert.equal(p.food,1);assert.equal(p.gems,1);
 });

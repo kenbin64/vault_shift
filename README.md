@@ -1,4 +1,4 @@
-# Vault Shift v127
+# Vault Shift v128
 
 A 3D turn-based fantasy adventure for one to four adventurers, with rotating hexes, autonomous characters, seeded puzzles, voluntary alliances, and shared multiplayer quests.
 
@@ -6,7 +6,7 @@ A 3D turn-based fantasy adventure for one to four adventurers, with rotating hex
 
 [Play the published version on ButterflyFX Games](https://playbutterflyfx.com/vault-shift/play).
 
-The current web and local socket source is v127. Earlier standalone HTML releases (including v122) are kept as archives.
+The current web and local socket source is v128. Earlier standalone HTML releases (including v122) are kept as archives.
 
 For local socket multiplayer, install Node.js 24 or later, then run:
 
