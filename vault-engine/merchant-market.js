@@ -37,14 +37,17 @@ export function marketAccepts(n,trust,quote,price){
  return quote.side==='buy'?price>=limits.limit:price<=limits.limit;
 }
 export function marketPublicItem(item){const {contents,source,rewardOwners,...visible}=item;return {...visible,...(item.known===true&&contents?{contents}:{})};}
-export function marketLabel(item){return item.contents&&item.known?item.contents.replaceAll('-',' '):item.symbol?item.symbol+' sigil':item.rank?'rank '+item.rank+' '+item.kind:item.quality?item.quality+' '+item.kind:item.kind;}
+export function marketLabel(item){if(item.kind==='bag')return (item.capacity>=12?'Large bag (12 slots)':'Small bag (6 slots)');return item.contents&&item.known?item.contents.replaceAll('-',' '):item.symbol?item.symbol+' sigil':item.rank?'rank '+item.rank+' '+item.kind:item.quality?item.quality+' '+item.kind:item.kind;}
 export function marketPublic(n,forest,trust){return {id:n.id,name:n.name,currency:forest?'mushrooms':'relics',funds:marketFunds(n,forest),stock:marketGoods(n,forest).map(row=>({key:row.key,item:marketPublicItem(row.item),price:marketPrices(n,row.item,trust,'buy').price,...(forest?{goldPrice:Math.max(1,marketPrices(n,row.item,trust,'buy').price-1)}:{}),label:marketLabel(row.item)}))};}
 export function marketSeed(seed,n,forest){
  // Merchant's individual sale reserve, not buyer money. Forest currency is held as physical mushrooms.
  n.marketGreed=(hash(seed,n.id+'-market')%1000)/999;
  if(n.maskSeller)return;
+ // A finite larger empty bag is a real piece of stock, not a fabricated offer on inspection.
+ if(n.id!=='forest-merchant'&&!n.tackleMerchant&&!n.introMerchant&&!marketGoods(n,false).some(x=>x.item.kind==='bag'&&x.item.capacity>=12))
+  n.inventory.bags.push({capacity:1,contents:[{kind:'bag',capacity:12}]});
  if(forest){n.inventory.wallet=2+hash(seed,n.id)%3;n.inventory.bags.push({capacity:10,contents:Array.from({length:5+hash(seed,n.id)%3},()=>({kind:'mushroom',contents:'common',known:true}))});}
  else n.inventory.wallet=4+hash(seed,n.id)%5;
 }
-export function quotePublic(q){return q?{target:q.target,side:q.side,key:q.key,give:q.give,price:q.price,currency:q.currency,countered:q.countered,status:q.status,item:marketPublicItem(q.item),label:marketLabel(q.item)}:null;}
+export function quotePublic(q){return q?{target:q.target,side:q.side,key:q.key,give:q.give,price:q.price,currency:q.currency,countered:q.countered,status:q.status,item:marketPublicItem(q.item),label:marketLabel(q.item),...(q.side==='ground-swap'?{groundKey:q.groundKey,groundItem:marketPublicItem(q.groundItem),groundLabel:marketLabel(marketPublicItem(q.groundItem))}:{})}:null;}
 export function marketCounters(q){if(q.countered)return [];const out=[];if(q.side==='buy')for(let i=1;i<q.price;i++)out.push(i);else for(let i=q.price+1;i<=Math.min(20,q.price+4);i++)out.push(i);return out;}

@@ -20,11 +20,13 @@ import {attackCaption,isRedDragon,dragonSummary} from './dragon-ui.js';
 import {showSideChallenge,openSideChallenge} from './side-challenge-ui.js';
 import {showArmorer,showDice,companyMenu,courtActions,showRing,showStone,showKit,gateChoices} from './ring-ui.js';
 import {GameEffects} from './sound.js';
+import {renderActionDrilldown} from './action-drilldown.js';
+import {renderStock,renderQuoteControls,renderAllyRequest} from './merchant-ui.js';
 import {Inspection} from './inspection.js';
 import {AcquisitionScene} from './acquisition.js';
 import {contextActions,contextualPersonActions,dialogueAction,canConverse} from './context-actions.js';
 import {interactionCategory} from './interaction.js';
-import {setupLocker,locker,details,lootNotice,showRevealedItems,counts} from './locker.js';
+import {setupLocker,locker,refreshLocker,details,lootNotice,showRevealedItems,counts} from './locker.js';
 import {DungeonView} from './view.js';
 import {canFocusPlayer,canUseCharacterView,resolveFocusPlayer,resolveTurnFocus} from './player-focus.js';
 import {DIRECTIONS,coordinates,edge,heading,chamberNeighbor} from './hex.js';
@@ -176,7 +178,7 @@ function renderGuardChoices(){
  const p=game?.players.find(x=>x.id===you);
  const showing=!!(quote&&p&&game.phase==='playing'&&(!activeSpeech||activeSpeech.canDismiss&&activeSpeech.speaker===quote.target));
  panel.hidden=!showing;$('dialogue-resolve').hidden=!activeSpeech&&!showing;
- $('dialogue-done').textContent=showing?'Dismiss dialogue · decide next turn':'Dismiss dialogue · end turn';
+ $('dialogue-done').textContent=showing?'I hear thee · decide next turn':'So be it · conclude conversation';
  if(!showing)return;
  const fight=legal.find(a=>a.kind==='guard-attack'&&a.target===quote.target), offers=legal.filter(a=>a.kind==='guard-offer'&&a.target===quote.target);
  const check=label=>{const b=el('button',label);b.type='button';panel.append(b);return b;};
@@ -374,25 +376,11 @@ function compactMarketChoices(root,actions,subject){
  const shop=game?.merchantMarket?.merchants.find(n=>n.id===subject);if(!shop)return false;
  const market=actions.filter(a=>a.target===subject&&a.kind.startsWith('market-')),quote=game.merchantMarket.quote?.target===subject?game.merchantMarket.quote:null;
  const box=el('section','','compact-market');box.setAttribute('aria-label','Merchant wares and offers');box.append(el('strong','Merchant stock · '+shop.currency));
- const authorized=a=>legal.find(x=>JSON.stringify(x)===JSON.stringify(a));
- const invoke=a=>{const valid=authorized(a);if(valid&&!pending&&!activeSpeech)act(valid);};
- const button=(label,kind,handler,disabled=false)=>{const b=el('button',label,'scene-context-choice');b.type='button';b.dataset.kind=kind;b.disabled=disabled||pending;b.onclick=handler;return b;};
- function choose(title,options,label,kind){
-   if(!options.length)return;const row=el('div','','market-choice');const text=el('label',title),select=el('select','');select.setAttribute('aria-label',title);
-   for(const opt of options){const o=el('option',opt.label);o.value=opt.value;select.append(o);}
-   text.append(select);row.append(text);const send=button(label,kind,()=>{const a=market.find(x=>x.kind===kind&&String(x.give)===select.value);if(a)invoke(a);},!market.some(x=>x.kind===kind));row.append(send);box.append(row);
- }
- if(quote){
-   box.append(button('Inventory','market-inspect',()=>ownLocker({returnLabel:'Back to offer'})));
-   box.append(el('p',(quote.side==='buy'?'Buying ':'Selling ')+quote.label+' for '+quote.price+' '+(quote.currency||shop.currency).replace('relics','gold')+(quote.status?' · '+quote.status:'')));
-   const counter=market.filter(a=>a.kind==='market-counter');choose('Counteroffer price',counter.map(a=>({value:String(a.give),label:String(a.give)+' '+(quote.currency||shop.currency).replace('relics','gold')})),'Counter','market-counter');
-   const commit=market.find(a=>a.kind==='market-commit'),cancel=market.find(a=>a.kind==='market-cancel');if(commit)box.append(button('Accept agreed price','market-commit',()=>invoke(commit)));if(cancel)box.append(button('Decline','market-cancel',()=>invoke(cancel)));
- }else{
-   if(shop.currency==='mushrooms')choose('Pay directly in gold',shop.stock.filter(x=>x.goldPrice).map(x=>({value:x.key,label:x.label+' / '+x.goldPrice+' gold'})),'Ask in gold','market-ask-gold');
-   choose('Wares available',shop.stock.map(x=>({value:x.key,label:x.label+' · '+x.price+' '+shop.currency.replace('relics','gold')})),'Ask','market-ask');
-   const sells=market.filter(a=>a.kind==='market-sell');choose('Offer your item',sells.map(a=>({value:String(a.give),label:String(a.give).replaceAll('-',' ')})),'Offer','market-sell');
-   if(!shop.stock.length)box.append(el('small','Sold out.'));
- }
+ let icons={};try{icons=view.portraits();}catch{}
+ const invoke=a=>{const valid=legal.find(x=>JSON.stringify(x)===JSON.stringify(a));if(valid&&!pending&&!activeSpeech)act(valid);};
+ if(quote){renderQuoteControls(box,{quote,actions:market,icons,invoke,inventory:()=>ownLocker({returnLabel:'Back to offer'}),disabled:pending||!!activeSpeech});const notes=el('button','Read notes');notes.type='button';notes.onclick=()=>openModal($('notes-modal'),{inspectChild:true});box.append(notes);}
+ else renderStock(box,{shop,actions:market,icons,invoke,disabled:pending||!!activeSpeech});
+
  root.append(box);return true;
 }
 function openContext(target,anchor,trigger){
@@ -429,6 +417,32 @@ function openContext(target,anchor,trigger){
     const label=transfer.kind==='use-room-item'?(choice.kind==='food'?'Eat':choice.kind==='flask'?'Drink':'Use now'):transfer.kind==='swap-room-item'?'Swap for '+transfer.give.replaceAll('-',' '):transfer.kind==='cargo-room-item'?'Courier: '+(recipient?.name||'Send'):'Give to '+(recipient?.name||'ally');
     const b=el('button',label,'scene-context-choice');b.dataset.kind=transfer.kind;b.type='button';b.onclick=()=>{if(legal.some(a=>a.kind===transfer.kind&&a.target===transfer.target&&a.give===transfer.give))act(transfer);};menu.append(b);
    }
+   const groundOffers=legal.filter(a=>a.kind==='market-ground-ask'&&a.want===choice.key);
+   if(groundOffers.length&&!pending&&!activeSpeech){
+    const merchants=game.merchantMarket?.merchants.filter(shop=>groundOffers.some(a=>a.target===shop.id))||[];
+    for(const shop of merchants){
+     const swap=el('button','Swap '+choice.label+' with '+shop.name,'scene-context-choice');swap.type='button';swap.dataset.kind='market-ground-browse';
+     const wares=el('section','','compact-market');wares.hidden=true;
+     swap.onclick=()=>{
+      const current=legal.filter(a=>a.kind==='market-ground-ask'&&a.want===choice.key&&a.target===shop.id);
+      if(!current.length||pending||activeSpeech)return;
+      let icons={};try{icons=view.portraits();}catch{}
+      wares.replaceChildren();wares.hidden=false;swap.hidden=true;
+      const back=el('button','Back to ground item');back.type='button';back.onclick=()=>{wares.hidden=true;swap.hidden=false;};wares.append(back);
+      renderStock(wares,{shop,actions:current,icons,ground:choice,disabled:pending||!!activeSpeech,invoke:a=>{const confirmed=legal.find(x=>JSON.stringify(x)===JSON.stringify(a));if(confirmed&&!pending&&!activeSpeech)act(confirmed);}});
+     };
+     menu.append(swap,wares);
+    }
+   }
+   const allyTrades=legal.filter(a=>a.kind==='player-trade-ground-offer'&&a.target===choice.key);
+   for(const id of [...new Set(allyTrades.map(a=>a.give))]){
+    const ally=game.players.find(p=>p.id===id);if(!ally)continue;
+    const offers=allyTrades.filter(a=>a.give===id),wrap=el('div','','ground-ally-trade');
+    const open=el('button','Trade with '+ally.name,'scene-context-choice');open.type='button';
+    open.onclick=()=>{let icons={};try{icons=view.portraits();}catch{}
+     renderAllyRequest(wrap,{ally:ally.name,ground:choice.label,actions:offers,icons,disabled:pending||!!activeSpeech,back:()=>wrap.replaceChildren(open),invoke:a=>{const current=legal.find(x=>JSON.stringify(x)===JSON.stringify(a));if(current&&!pending&&!activeSpeech)act(current);}});
+    };wrap.append(open);menu.append(wrap);
+   }
    if(choice.blocked){
     const reasons={'bag-full':player.load?.bags?'Bag full.':'Both hands are full. Find a bag in the foraging clearing.',
       'bag-limit':'Personal bag limit reached (4 small-equivalents). Set aside a bag safely or use a courier for extra items.',
@@ -441,7 +455,9 @@ function openContext(target,anchor,trigger){
   if(person&&player.monsterThreats?.includes(person.id)&&actions.some(a=>a.kind==='attack'))menu.append(el('small','This defender is attacking. Fight or try an available peace offering.'));
   compactTradeChoices(menu,actions.filter(x=>x.kind==='player-trade-offer'),target,player);
   const compactMarket=target.mode!=='dialogue'&&compactMarketChoices(menu,actions,subject);
-  for(const a of actions.filter(x=>x.kind!=='player-trade-offer'&&(!compactMarket||!x.kind.startsWith('market-')&&!['buy-spell','fish-buy-rod','fish-buy-bait'].includes(x.kind))&&(!roomOptions.length||!['eat-here','drink-here','eat-mushroom-here'].includes(x.kind)))){
+  const otherBargains=compactMarket?el('details','','market-other-bargains'):null;
+  if(otherBargains)otherBargains.append(el('summary','Other merchant actions'));
+  for(const a of actions.filter(x=>x.kind!=='player-trade-offer'&&x.kind!=='market-ground-ask'&&(!compactMarket||!x.kind.startsWith('market-')&&!['buy-spell','fish-buy-rod','fish-buy-bait'].includes(x.kind))&&(!roomOptions.length||!['eat-here','drink-here','eat-mushroom-here'].includes(x.kind)))){
    const label=a.kind==='rotate'?(target.tile===player.pos?'Rotate hex':'Rotate your path'):a.kind==='move'?'Enter hex'+rollBadge(a):target.owned&&ownedSelection(a)?'Set aside '+a.kind.replace(/^drop-(equipped-)?/,'').replaceAll('-',' ')+' in this hex':describe(a);
    const button=el('button',label,'scene-context-choice');button.dataset.kind=a.kind;
    button.onclick=()=>{
@@ -450,8 +466,9 @@ function openContext(target,anchor,trigger){
       .find(candidate=>JSON.stringify(candidate)===JSON.stringify(a));
     if(accepted)act(accepted.kind==='guard-bribe'&&guardQuote?.target===accepted.target&&guardQuote.price!=null?{...accepted,quotedPrice:guardQuote.price}:accepted);else closeContext(true);
    };
-   menu.append(button);
+   (otherBargains||menu).append(button);
   }
+  if(otherBargains&&otherBargains.children.length>1)menu.append(otherBargains);
   if(subject&&subject===guardQuote?.target)menu.append(el('small','Use the guard conversation choices to offer a bribe or fight.'));
   if(target.item==='chest'&&local&&game.boards[player.level][player.pos]?.dragonHoard)menu.append(el('small','Optional Dragon hoard. Carry only what fits or entrust a paid courier; the castle route is already open.'));
   if (target.item==='chest'&&local&&game.boards[player.level][player.pos]?.lootLocked)menu.append(el('small','This chest is locked until the hostile obstacle is resolved.'));
@@ -657,9 +674,11 @@ function describeAction(a){
     case 'npc-keep':return 'Agree to let companion stay';
     case 'npc-plead':return 'Ask companion to stay';
     case 'npc-fight':return 'Fight former companion';
+    case 'market-ground-ask':return 'Offer the selected ground item for merchant wares';
     case 'market-ask-gold':{const shop=game.merchantMarket?.merchants.find(n=>n.id===a.target),ware=shop?.stock.find(x=>x.key===a.give);return 'Ask for '+(ware?.label||'ware')+' ('+(ware?.goldPrice??'?')+' gold)';}
     case 'market-ask':{const shop=game.merchantMarket?.merchants.find(n=>n.id===a.target),ware=shop?.stock.find(x=>x.key===a.give);return 'Ask for '+(ware?.label||'ware')+' ('+(ware?.price??'?')+' '+(shop?.currency||'coins')+')';}
     case 'market-sell':return 'Offer to sell your '+a.give;
+    case 'market-barter-counter':return 'Counteroffer with '+a.give.replaceAll('-',' ');
     case 'market-counter':return 'Counteroffer: '+a.give+' '+(game.merchantMarket?.quote?.currency||game.merchantMarket?.merchants.find(n=>n.id===a.target)?.currency||'coins');
     case 'market-commit':return 'Accept agreed price: '+(game.merchantMarket?.quote?.price??'?');
     case 'market-cancel':return 'Decline and return to stock';
@@ -712,14 +731,14 @@ function renderHeldTrade(panel){
  if(!tradePrompt)return;
  panel.hidden=false;const row=el('div','','proposal-entry');
  if(tradePrompt.waiting){row.append(el('strong','Waiting for an adventurer to answer a trade.'));panel.append(row);return;}
- const x=tradePrompt;row.append(el('strong',x.recipient?'Trade from '+x.giverName:'Waiting for '+x.recipientName),el('span','Offer '+x.give+' for '+x.want+'. No turn is spent by the responding player.'));
+ const x=tradePrompt;row.append(el('strong',x.recipient?'Trade from '+x.giverName:'Waiting for '+x.recipientName),el('span','Offer '+(x.groundOfferLabel||x.give)+' for '+x.want.replaceAll('-',' ')+'. No turn is spent by the responding player.'));
  if(x.recipient){
   const controls=el('div','','proposal-buttons');
   const reply=(response,extra={})=>{if(pending)return;pending=true;send({type:'trade-response',id:x.id,response,...extra});renderProposals();};
   for(const [kind,label] of [['accept','Accept'],['reject','Deny']]){const b=el('button',label);b.disabled=pending||kind==='accept'&&!x.canAccept;b.dataset.tradeResponse=kind;b.onclick=()=>reply(kind);controls.append(b);}
-  const give=el('select',''),want=el('select','');give.setAttribute('aria-label','Counter: your offered item');want.setAttribute('aria-label','Counter: requested item');
+  if(!x.ground){const give=el('select',''),want=el('select','');give.setAttribute('aria-label','Counter: your offered item');want.setAttribute('aria-label','Counter: requested item');
   for(const [select,values] of [[give,x.counterGive],[want,x.counterWant]])for(const value of values){const option=el('option',value);option.value=value;select.append(option);}
-  const counter=el('button','Counter');counter.dataset.tradeResponse='counter';counter.disabled=pending||!x.counterGive.length;counter.onclick=()=>reply('counter',{give:give.value,want:want.value});controls.append(give,want,counter);row.append(controls);
+  const counter=el('button','Counter');counter.dataset.tradeResponse='counter';counter.disabled=pending||!x.counterGive.length;counter.onclick=()=>reply('counter',{give:give.value,want:want.value});controls.append(give,want,counter);}row.append(controls);
  }
  panel.append(row);
 }
@@ -779,23 +798,12 @@ function renderProposals(){
  if(me?.npcOffer){const x=me.npcOffer;add('Barter with '+name(x.target),'They give '+term(x.item,x.item.kind)+' · You give '+term(null,x.give),x.target,'npc-trade-accept','npc-trade-decline');}
  const quote=game.merchantMarket?.quote;
  if(quote){
-  const choices=legal.filter(a=>a.target===quote.target&&['market-commit','market-cancel','market-counter'].includes(a.kind));
+  const choices=legal.filter(a=>a.target===quote.target&&['market-commit','market-cancel','market-counter','market-barter-counter'].includes(a.kind));
   if(choices.length){
-   panel.hidden=false;
-   const row=el('div','','proposal-entry'),controls=el('div','','proposal-buttons');
-   row.append(el('strong',name(quote.target)+' offers'),el('span',(quote.side==='buy'?'Buy ':'Sell ')+quote.label+' for '+quote.price+' '+(quote.currency||'gold')));
-   if(quote.status&&quote.status!=='Initial offer')row.append(el('small',quote.status));
-   const inventory=el('button','Inventory');inventory.type='button';inventory.dataset.marketInventory='true';inventory.title='Inspect your belongings without spending a turn';inventory.onclick=()=>ownLocker({returnLabel:'Back to offer'});controls.append(inventory);
-   const commit=choices.find(a=>a.kind==='market-commit'),cancel=choices.find(a=>a.kind==='market-cancel'),counters=choices.filter(a=>a.kind==='market-counter');
-   for(const [action,label] of [[commit,'Accept'],[cancel,'Deny']]){
-    if(!action)continue;const b=el('button',label);b.type='button';b.dataset.proposalKind=action.kind;b.disabled=pending||!!activeSpeech;b.onclick=()=>act(action);controls.append(b);
-   }
-   if(counters.length){
-    const select=el('select','');select.setAttribute('aria-label','Counter price');
-    for(const a of counters){const option=el('option',String(a.give));option.value=String(a.give);select.append(option);}
-    const counter=el('button','Counter');counter.type='button';counter.dataset.proposalKind='market-counter';counter.disabled=pending||!!activeSpeech;counter.onclick=()=>{const action=counters.find(a=>String(a.give)===select.value);if(action)act(action);};controls.append(select,counter);
-   }
-   row.append(controls);panel.append(row);
+   panel.hidden=false;const row=el('div','','proposal-entry');
+   row.append(el('strong',name(quote.target)+' offers'));let icons={};try{icons=view.portraits();}catch{}
+   const invoke=a=>{const valid=legal.find(x=>JSON.stringify(x)===JSON.stringify(a));if(valid&&!pending&&!activeSpeech)act(valid);};
+   renderQuoteControls(row,{quote,actions:choices,icons,invoke,inventory:()=>ownLocker({returnLabel:'Back to offer'}),disabled:pending||!!activeSpeech});panel.append(row);
   }
  }else{
   const cancelled=legal.find(a=>a.kind==='market-cancel');
@@ -899,35 +907,31 @@ function renderInteractionDeck(){
  const bar=el('div','','entity-context-bar');bar.append(el('strong',(interaction.mode==='dialogue'?'Speak to ':'')+(person?.name||interaction.item||'Interaction')));const clear=el('button','Back','entity-back');clear.onclick=()=>{interaction=null;renderTrades();renderInteractionDeck();};bar.append(clear);context.append(bar);
  const compactMarket=interaction.mode!=='dialogue'&&compactMarketChoices(context,actions,person?.id);
  const quick=el('div','','entity-actions');
- for(const action of actions.filter(a=>!['guard-bribe','guard-offer','guard-withdraw','player-trade-offer'].includes(a.kind)&&(!compactMarket||!a.kind.startsWith('market-')&&!['buy-spell','fish-buy-rod','fish-buy-bait'].includes(a.kind)))){const b=el('button',describe(action));b.dataset.actionKind=action.kind;b.disabled=pending;b.onclick=()=>act(action);quick.append(b);}
+ const otherBargains=compactMarket?el('details','','market-other-bargains'):null;
+ if(otherBargains)otherBargains.append(el('summary','Other merchant actions'));
+ for(const action of actions.filter(a=>!['guard-bribe','guard-offer','guard-withdraw','player-trade-offer'].includes(a.kind)&&(!compactMarket||!a.kind.startsWith('market-')&&!['buy-spell','fish-buy-rod','fish-buy-bait'].includes(a.kind)))){const b=el('button',describe(action));b.dataset.actionKind=action.kind;b.disabled=pending;b.onclick=()=>act(action);(otherBargains||quick).append(b);}
+ if(otherBargains&&otherBargains.children.length>1)quick.append(otherBargains);
  if(person?.id===you){const b=el('button','Wallet & items');b.onclick=()=>locker(p,icons,game,you);quick.append(b);const c=el('button','Character');c.onclick=()=>details(p,icons);quick.append(c);}
- if(interaction.mode!=='dialogue'&&person&&person.id!==you&&game.players.some(n=>n.id===person.id)){const b=el('button','Trade / gear');b.onclick=()=>{drawerUI?.open('footer','controls');$('trade-menu').open=true;$('trade-actions').focus();$('trade-actions').scrollIntoView({block:'nearest'});};quick.append(b);}
+ if(interaction.mode!=='dialogue'&&person&&person.id!==you&&game.players.some(n=>n.id===person.id)){const b=el('button','Trade / gear');b.onclick=()=>{drawerUI?.open('footer','controls');$('trade-menu').open=true;$('trade-actions')?.focus();$('trade-actions')?.scrollIntoView({block:'nearest'});};quick.append(b);}
  if(person?.sub==='captive'&&!p.keys)quick.append(el('small','A jail key is required to unlock this cell.'));
  if(!quick.children.length)quick.append(el('small','No available transaction this turn.'));
  context.append(quick);
 }
 
+const actionPickerStates=new Map();
 function renderActionPicker(actions,p){
  $('item-actions').replaceChildren();
  const target=interaction?.id||selected?.actor||selected?.guard,mode=interaction?.mode;
  const groups=mode==='dialogue'?[['dialogue','Dialogue']]:target?[['trade','Trades'],['fight','Fighting'],['items','Direct actions']]:[['items','Room & other actions']];
+ // Market quotes have their own category and payment screens. Ground and bag actions
+ // remain accessible through their relevant object, not duplicated as a long market list.
  for(const [group,title] of groups){
-  const type=el('label','','action-group');type.append(el('strong',title));
-  const select=el('select','');select.id=group+'-actions';select.setAttribute('aria-label',title);
-  const offered=actions.filter(a=>!['grab-item','guard-bribe','guard-offer','guard-withdraw','player-trade-offer'].includes(a.kind)&&(group==='dialogue'?dialogueAction(a.kind):!dialogueAction(a.kind)&&interactionCategory(a.kind)===group)&&(!target?!a.target:a.target===target));
-  const placeholder=el('option',offered.length?'Choose '+title.toLowerCase():'No options this turn');placeholder.value='';select.append(placeholder);
-  const labels=new Map();
-  for(const action of offered){
-   let base=describe(action);
-   if(action.kind==='player-trade-offer')base='Offer '+action.give+' for '+action.want;
-   const count=(labels.get(base)||0)+1;labels.set(base,count);
-   const option=el('option',base+(count>1?' ('+count+')':''));option.value=JSON.stringify(action);option.dataset.kind=action.kind;select.append(option);
-  }
-  select.disabled=pending||level!==p.level||!offered.length;
-  const confirm=el('button','Use');confirm.type='button';confirm.setAttribute('aria-label','Confirm '+title);confirm.disabled=true;
-  select.onchange=()=>{confirm.disabled=select.disabled||!select.value;};
-  confirm.onclick=()=>{if(select.disabled||!select.value)return;const choice=legal.find(a=>JSON.stringify(a)===select.value);if(choice)act(choice);};
-  type.append(select,confirm);$(group==='items'?'item-actions':'actions').append(type);
+  const offered=actions.filter(a=>!a.kind.startsWith('market-')&&!['grab-item','guard-bribe','guard-offer','guard-withdraw','player-trade-offer'].includes(a.kind)&&(group==='dialogue'?dialogueAction(a.kind):!dialogueAction(a.kind)&&interactionCategory(a.kind)===group)&&(!target?!a.target:a.target===target));
+  if(!offered.length)continue;
+  const box=el('section','','action-drilldown');const key=JSON.stringify([target||null,mode||null,group,game?.round,game?.turn]);
+  if(!actionPickerStates.has(key)){if(actionPickerStates.size>30)actionPickerStates.clear();actionPickerStates.set(key,{});}
+  renderActionDrilldown(box,{title,id:group+'-actions',actions:offered,blocked:pending||level!==p.level,describe,invoke:a=>{const choice=legal.find(x=>JSON.stringify(x)===JSON.stringify(a));if(choice&&!pending&&level===p.level)act(choice);},state:actionPickerStates.get(key)});
+  $(group==='items'?'item-actions':'actions').append(box);
  }
 }
 $('waystone-open').onclick=()=>{if(!$('waystone').open)openModal($('waystone'));};
@@ -979,6 +983,7 @@ function renderEntourage(){
  if(!cargo.length&&!crew.length&&!game.company?.length)list.append(el('p','No followers or couriers.'));
 }
 function renderActions(){
+  if($('item-dialog').open)refreshLocker(game?.players.find(p=>p.id===you),view.portraits(),game,you);
  showActivity(game?.phase==='playing'&&(game.remoteQuest||game.players.find(p=>p.id===you)?.level===level)?game.activity:null,legal,act,pending||!!activeSpeech,sendQuestParty);
  showRiverFishing(game?.phase==='playing'&&(game.remoteQuest||game.players.find(p=>p.id===you)?.level===level)?game.riverFishing:null,legal,act,pending||!!activeSpeech,sendQuestParty);
  showForestTrial(game?.forest,legal,act,pending||!!activeSpeech,game?.players.find(p=>p.id===you)?.level===game?.forest?.level&&level===game?.forest?.level);
@@ -1036,7 +1041,8 @@ function renderActions(){
   else if(legal.some(a=>a.kind==='collect'))$('encounter').append(' Loot available: choose Open chest / collect remaining loot.');
   if(view.models.size)showRevealedItems($('selection'),tile,view.portraits());
   $('encounter').classList.toggle('danger',!!p.castleAlert||!!p.arrestGuard||here.some(m=>m.hp>0)||chestLocked);
-  $('clues').replaceChildren(...p.hints.slice().reverse().map(h=>el('div',h.source+': '+h.text,'clue')));
+  const notes=p.hints??[];
+  $('clues').replaceChildren(...(notes.length?notes.slice().reverse().map(h=>el('div',h.source+': '+h.text,'clue')):[el('p','No unfinished notes. Ask someone for information.')]));
   for(const button of document.querySelectorAll('[data-walk]')){
     const action=directionAction(button.dataset.walk,p);
     button.disabled=pending||level!==p.level||!action;
@@ -1063,7 +1069,8 @@ function renderActions(){
   $('eat').hidden=!legal.some(x=>x.kind==='eat');$('drink').hidden=!legal.some(x=>x.kind==='drink');
   $('supplies').hidden=$('eat').hidden&&$('drink').hidden;
   $('context-actions').hidden=false;
-  if(p.hints.length!==lastClueCount){if(p.hints.length>lastClueCount)$('clue-menu').open=true;lastClueCount=p.hints.length;}
+  if(notes.length!==lastClueCount){if(notes.length>lastClueCount)$('clue-menu').open=true;lastClueCount=notes.length;}
+  const journalButton=$('modal-notes-trigger');if(journalButton)journalButton.textContent=notes.length?'Notes ('+notes.length+')':'Notes';
   $('rotate-mode').textContent=rotateMode?'Rotate • On':'Rotate mode';
   $('rotate-mode').setAttribute('aria-pressed',String(rotateMode));
   const canRotate=legal.some(a=>a.kind==='rotate'&&a.to===p.pos&&a.dir===1);
@@ -1140,7 +1147,7 @@ view.load().then(()=>{ready=true;previewCharacter();finishStartup();$('lobby-sta
 
 
 
-setupLocker();
+setupLocker({getActions:()=>mayAct()&&game?.players[game.turn]?.id===you&&!dicePrompt.open?legal:[],perform:act,describe});
 
 const glossaryEntries=[
  ['orc','Orc','A speaking adversary who avoids sunlight but needs indoor light to see at a distance; may agree to parley.'],
@@ -1231,7 +1238,7 @@ function organizeFooter(){
  near.append(el('summary','Accessible controls & room details'));
  const options=el('div','','board-fallback-body');
  append(options,$('movement').parentElement,$('end-turn'),$('context-actions'),$('item-actions'),$('room-item-fallback'),
-  $('interaction-context'),$('selection').parentElement,$('supplies'),$('trade-menu'),$('alliance-menu'),$('clue-menu'),old.querySelector('.game-quest'),old.querySelector('.help'));
+  $('interaction-context'),$('selection').parentElement,$('supplies'),$('trade-menu'),$('alliance-menu'),old.querySelector('.game-quest'),old.querySelector('.help'));
  near.append(options);
  // Modal panels reuse the real inputs and buttons, never a second copy.
  const mobile=$('mobile-game-panel'),toggle=$('mobile-game-toggle'),pop=$('mobile-game-menu');
@@ -1250,6 +1257,7 @@ function organizeFooter(){
  const inventoryDialog=modal('inventory-modal','Inventory & nearby loot',right,$('room-item-fallback'));
  const entourageDialog=modal('entourage-modal','Entourage',entourage);
  const logDialog=modal('log-modal','Match log',logPanel);
+ const notesDialog=modal('notes-modal','Private journal',el('p','Read your own saved notes at any time. Notes are not belongings and use no bag space. Fulfilled notes disappear automatically.'),$('clue-menu'));$('clue-menu').open=true;
  const controlDialog=modal('actions-modal','Game actions',mobile,near);
  const settingsDialog=modal('settings-modal','Settings & map',header.querySelector('.top-tools'),$('network'),$('open-rules'),$('open-glossary'));
  const activityNodes=['waystone-open','stairs-controls','jail-escape','activity-open','river-fishing-open','side-challenge-open','six-lock-launcher','six-lock','forest-trial-panel','seer-stone','quest-kit','court-actions','combat-rubric','armorer'].map(id=>$(id));
@@ -1270,8 +1278,10 @@ dialogueDialog.addEventListener('cancel', event => {
   closeConversation();
 });
  const dialogueInventory=el('button','Inventory');dialogueInventory.type='button';dialogueInventory.id='dialogue-inventory';dialogueInventory.title='Inspect your belongings without ending this conversation';dialogueInventory.onclick=()=>ownLocker({returnLabel:'Back to conversation',inspectChild:true});dialogueDialog.querySelector('.game-modal-bar').append(dialogueInventory);
+ const dialogueNotes=el('button','Read notes');dialogueNotes.type='button';dialogueNotes.onclick=()=>openModal(notesDialog,{inspectChild:true});dialogueDialog.querySelector('.game-modal-bar').append(dialogueNotes);
  const openConversation=()=>openModal(dialogueDialog,{priority:!!activeSpeech?.canDismiss});
  const offersDialog=modal('offers-modal','Offers & decisions',$('incoming-proposals'));
+ const offerNotes=el('button','Read notes');offerNotes.type='button';offerNotes.onclick=()=>openModal(notesDialog,{inspectChild:true});offersDialog.querySelector('.game-modal-bar').append(offerNotes);
  contextDialog=modal('context-modal','Chamber interaction',$('scene-context'));
  contextDialog.addEventListener('close',()=>{if(!$('scene-context').hidden)closeContext(true);});
  contextDialog.addEventListener('cancel',e=>{e.preventDefault();closeContext(true);});
@@ -1280,8 +1290,8 @@ dialogueDialog.addEventListener('cancel', event => {
  $('rules-guide').classList.add('game-modal-native');$('anpc-glossary').classList.add('game-modal-native');
  const menuDialog=modal('game-menu-dialog','Game menu',pop);
  old.hidden=true;deck.hidden=true;grid.hidden=true;
- const pickDialogs={player:playerDialog,group:groupDialog,items:inventoryDialog,controls:controlDialog,entourage:entourageDialog,log:logDialog,settings:settingsDialog,activities:activitiesDialog,dialogue:dialogueDialog,offers:offersDialog};
- for(const [label,pick] of [['Entourage','entourage'],['Match log','log'],['Settings & map','settings'],['Nearby activities','activities'],['Conversation','dialogue'],['Offers & decisions','offers']]){
+ const pickDialogs={player:playerDialog,group:groupDialog,items:inventoryDialog,controls:controlDialog,entourage:entourageDialog,log:logDialog,notes:notesDialog,settings:settingsDialog,activities:activitiesDialog,dialogue:dialogueDialog,offers:offersDialog};
+ for(const [label,pick] of [['Entourage','entourage'],['Match log','log'],['Private notes','notes'],['Settings & map','settings'],['Nearby activities','activities'],['Conversation','dialogue'],['Offers & decisions','offers']]){
   const b=el('button',label);b.type='button';b.dataset.mobilePick=pick;pop.append(b);
  }
  for(const b of pop.querySelectorAll('button[data-mobile-pick]'))b.onclick=()=>{menuDialog.close();if(b.dataset.mobilePick==='dialogue')openConversation();else openModal(pickDialogs[b.dataset.mobilePick]);};
@@ -1292,11 +1302,12 @@ dialogueDialog.addEventListener('cancel', event => {
  const actionsTrigger=makeTrigger('Actions','Open game actions',controlDialog,'footer-drawer-handle');
  const inventoryTrigger=makeTrigger('Inventory','Inspect my belongings',$('item-dialog'),'modal-own-inventory-trigger');inventoryTrigger.onclick=()=>ownLocker();
  const activitiesTrigger=makeTrigger('Activities','Open nearby activities',activitiesDialog,'modal-activities-trigger');
+ const notesTrigger=makeTrigger('Notes','Read my private journal',notesDialog,'modal-notes-trigger');
  const dialogueTrigger=makeTrigger('Dialogue','Open pending conversation',dialogueDialog,'modal-dialogue-trigger');
  dialogueTrigger.onclick=openConversation;
  const offersTrigger=makeTrigger('Offers','Open pending decisions',offersDialog,'modal-offers-trigger');
  header.append(headerTrigger,$('world-label'),$('turn-banner'),$('match-clock'));
- footer.append(actionsTrigger,inventoryTrigger,activitiesTrigger,dialogueTrigger,offersTrigger);
+ footer.append(actionsTrigger,inventoryTrigger,activitiesTrigger,notesTrigger,dialogueTrigger,offersTrigger);
  const reset=()=>{for(const d of [...Object.values(pickDialogs),menuDialog,contextDialog])if(d.open)d.close();dialogueTrigger.hidden=true;offersTrigger.hidden=true;pop.querySelector('[data-mobile-pick=dialogue]').hidden=true;pop.querySelector('[data-mobile-pick=offers]').hidden=true;};
  let previousDialogue='';
  function syncDialogue(){

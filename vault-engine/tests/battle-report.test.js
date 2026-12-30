@@ -49,18 +49,32 @@ test('battle evidence is private to event-time and current permitted viewers',()
  assert.equal(viewFor(next,c.id).battleReport,null);
  assert.ok(!('battleEvents' in viewFor(next,p.id)));
 });
-test('bonus turn does not display an invented counterattack; the next actual turn resolves it',()=>{
+test('an armed bonus action still reports the actual surviving guard counterattack in that same turn',()=>{
  const {s,p,g,action}=fixture();p.turnTokens=1;
  const first=executeTurn(s,p.id,{...action,useTurnToken:true});
- assert.equal(first.players[0].hp,30);assert.equal(first.players[0].pendingGuardCounter,g.id);
- assert.equal(viewFor(first,p.id).battleReport.strikes.length,1);
+ assert.equal(first.players[0].pendingGuardCounter,undefined);
+ const firstStrikes=viewFor(first,p.id).battleReport.strikes;
+ assert.equal(firstStrikes.length,2);assert.equal(firstStrikes[1].source.id,g.id);
+ assert.equal(firstStrikes[1].after,first.players[0].hp);assert.equal(first.committedActions,1);assert.equal(first.turn,0);
  const a=legalActions(first,p.id).find(a=>a.kind==='guard-attack'&&a.target===g.id);assert.ok(a);
  const second=executeTurn(first,p.id,a);const strikes=viewFor(second,p.id).battleReport.strikes;
  assert.equal(strikes.length,2);assert.equal(strikes[1].source.id,g.id);assert.equal(second.committedActions,2);
+ assert.equal(strikes[1].before,first.players[0].hp);assert.equal(strikes[1].after,second.players[0].hp);
 });
 test('follow-up menu offers only legal actions for the real opponent and never spectator controls',()=>{
  const {s,p,g,action}=fixture(),next=executeTurn(s,p.id,action),report=viewFor(next,p.id).battleReport;
  const choices=[action,{kind:'guard-attack',target:'unrelated'},{kind:'spare-guard',target:g.id},{kind:'eat'},{kind:'heal',target:p.id},{kind:'heal',target:'B'},{kind:'move',to:1}];
  assert.deepEqual(battleChoices(choices,report,p.id),[choices[0],choices[2],choices[3],choices[4]]);
  assert.deepEqual(battleChoices(choices,report,'B'),[]);
+});
+
+test('hostile monster responds to the current player before the next multiplayer turn',()=>{
+ const s=createGame({startInForest:false,seed:88,roster:[{id:'A',name:'Ada',role:'warrior'},{id:'B',name:'Bea',role:'warrior'}]}),p=s.players[0];
+ const m=s.monsters.find(n=>n.level===1&&n.type!=='boss'&&n.hp>0);assert.ok(m);
+ p.level=m.level;p.pos=m.pos;p.hp=p.maxHp=40;p.strength=p.maxStrength=16;p.weapon=2;p.weaponIntegrity=80;
+ m.hp=m.maxHp=50;m.awake=true;m.disposition='active';m.aggression=1;m.courage=1;
+ discover(s,p);s.guards=s.guards.filter(n=>n.level!==p.level);
+ const a=legalActions(s,p.id).find(x=>x.kind==='attack'&&x.target===m.id);assert.ok(a);
+ const next=executeTurn(s,p.id,a);const reply=viewFor(next,p.id).battleReport;
+ assert.equal(next.committedActions,1);assert.equal(next.turn,1);assert.ok(reply.strikes.some(x=>x.source.id===m.id&&x.target.id===p.id));assert.equal(next.monsters.find(x=>x.id===m.id).lastResponseRound,s.round);
 });

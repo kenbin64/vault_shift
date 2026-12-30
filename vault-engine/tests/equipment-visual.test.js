@@ -8,3 +8,21 @@ test('actual authoritative dragon strike snapshot carries selected visible lance
 test('equipping a pending quest shield is not a new acquisition or extra loot fanfare',async()=>{const {gains}=await import('../../portal/vault-shift/locker.js');assert.deepEqual(gains({questShieldPending:2,shield:0},{questShieldPending:0,shield:2}),[]);assert.deepEqual(gains({shield:0},{shield:2}),[['shield',1]]);});
 test('actual selected quest weapon protects carried ordinary weapon durability against a guard; ordinary weapon wears normally',()=>{function fixture(questWeapon){const s=createGame({seed:88,startInForest:false,roster:[{id:'A',name:'Ada',role:'warrior',race:'Human'}]}),p=s.players[0],g=s.guards.find(g=>g.level===1);p.level=g.level;p.pos=g.a;p.blade=true;p.lance=true;p.questWeapon=questWeapon;p.weapon=1;p.weaponIntegrity=20;p.maxStrength=p.strength=14;p.hex.returned=true;s.monsters=s.monsters.filter(n=>n.level!==1||n.pos!==p.pos);discover(s,p);s.preview=true;const a=legalActions(s,p.id).find(a=>a.kind==='guard-attack'&&a.target===g.id);assert.ok(a);applyCore(s,p.id,a);return p.weaponIntegrity;}assert.equal(fixture('blade'),20);assert.equal(fixture('lance'),20);assert.equal(fixture(null),19);});
 test('equipped summary shows active quest weapon, armor and shield, not the carried ordinary weapon',async()=>{const {equippedLabels}=await import('../../portal/vault-shift/locker.js');const p={blade:true,lance:true,questWeapon:'lance',weapon:3,shield:2,helmet:1,armor:1,fireMail:true,fireMailEquipped:true};assert.deepEqual(equippedLabels(p),['Dragon Lance','armor 1','helmet 1','shield 2','Fire armor']);assert.deepEqual(equippedLabels({...p,questWeapon:'blade'}),['Longsword','armor 1','helmet 1','shield 2','Fire armor']);assert.deepEqual(equippedLabels({...p,questWeapon:null}),['weapon 3','armor 1','helmet 1','shield 2','Fire armor']);});
+test('actual acquisition presentation places the known prop near the real carved hand, gives actual health text and never replays first received awards',async()=>{
+ const {AcquisitionScene}=await import('../../portal/vault-shift/acquisition.js');
+ const oldDocument=globalThis.document,oldMatchMedia=globalThis.matchMedia;
+ const text={textContent:''},button={},container={hidden:true,dataset:{},querySelector(sel){return sel==='strong'?text:button;},contains(){return false;}};
+ globalThis.document={addEventListener(){},activeElement:null,createElement(){return {width:0,height:0,getContext(){return {fillRect(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},fill(){},stroke(){}};}};}};globalThis.matchMedia=()=>({matches:false});
+ try{
+  const sounds=[],view={models:new Map([['warrior',{}]]),actorModel:row=>woodenFigure(row),canvas:{getBoundingClientRect:()=>({width:800,height:500}),focus(){}}};
+  const ui=new AcquisitionScene(view,container,{play:x=>sounds.push(x),stop(){}});
+  const e={id:'1:0',name:'Ada',role:'warrior',figure:{name:'Ada',role:'warrior',race:'Human'},kind:'food',scene:'use',verb:'eats',label:'food',healthDelta:2};
+  ui.update([e],'ROOM',false);assert.equal(ui.queue.length,0);
+  ui.update([{...e,id:'2:0'}],'ROOM',false);let rendered=false;
+  const renderer={render(scene,camera){rendered=scene.isScene&&camera.isPerspectiveCamera;}};
+  assert.ok(ui.render(0,renderer));const initialGripY=ui.current.grip.getWorldPosition(new T.Vector3()).y;assert.ok(ui.render(760,renderer));assert.ok(ui.current.grip.getWorldPosition(new T.Vector3()).y>initialGripY+.2);assert.ok(rendered);assert.equal(container.dataset.itemModel,'food');
+  assert.match(text.textContent,/Ada eats food for 2 health/);assert.deepEqual(sounds,['loot']);
+  const c=ui.current;assert.ok(c.grip.name==='carved-hand');assert.ok(c.held.visible);assert.ok(c.held.position.distanceTo(c.grip.getWorldPosition(new T.Vector3()))<.12);
+  ui.update([{...e,id:'2:0'}],'ROOM',false);assert.equal(ui.queue.length,0);assert.equal(ui.render(3000,renderer),false);assert.equal(container.hidden,true);
+ }finally{globalThis.document=oldDocument;globalThis.matchMedia=oldMatchMedia;}
+});

@@ -1,4 +1,5 @@
-import {roomLootClaim,awardClaimLoot} from './vault-engine/rules.js';
+import {battleLook} from './vault-engine/battle-report.js';
+import {roomLootClaim,awardClaimLoot,noteItemUse} from './vault-engine/rules.js';
 import {newClaim,respond,allAnswered,planClaim,beginRolls,rollClaim,settleRolls,claimView,CLAIM_TTL_MS,ROLL_TTL_MS} from './vault-engine/loot-claims.js';
 import {hasFairyWater,consumeFairyWater} from './vault-engine/magic-items.js';
 import {botDecision} from './vault-engine/ai.js';
@@ -20,7 +21,7 @@ const COUNT=4, LOBBY_MS=300000, GAME_MS=3600000, ROOM=/^[0-9A-F]{10}$/;
 const timers={bot:450, finished:60000};
 // Rejection sampling creates one uniform server D20, never a client-supplied score.
 function authoritativeLootDie(){let n;do{n=crypto.getRandomValues(new Uint32Array(1))[0];}while(n>=4294967280);return 1+n%20;}
-const NPC_RESPONSE_ACTIONS=new Set(['entourage-consult','ask-magic-reward','magic-gift','offer-flask','guard-bribe','guard-offer','guard-supply','guard-attack','guard-cast-relic','request-loyalty','request-guard-loyalty','mercy-clue','npc-trade-request','npc-trade-accept','npc-trade-decline','hire-guide','hire-courier','hire-courier-food','buy-information','guide-passage','buy-spell','trade-spell']);
+const NPC_RESPONSE_ACTIONS=new Set(['entourage-consult','ask-magic-reward','magic-gift','offer-flask','guard-bribe','guard-offer','guard-supply','guard-attack','guard-cast-relic','request-loyalty','request-guard-loyalty','mercy-clue','npc-trade-request','npc-trade-accept','npc-trade-decline','hire-guide','hire-courier','hire-courier-food','buy-information','barter-information','loyal-noble-information','enlist-noble','buy-knave-loyalty','buy-prisoner-loyalty','guide-passage','buy-spell','trade-spell']);
 function record(room,text,round=room.game?.round){
  if(typeof text!=='string'||!text.trim())return;
  const events=room.events??=[];
@@ -88,11 +89,10 @@ export class VaultRoom extends DurableObject {
    const viewer=game?.players.find(p=>p.id===id);
    const acquired=(room.game?.awards||[]).map((award,n)=>({award,n})).filter(({award})=>
      award.actor===id)
-     .map(({award,n})=>({id:(award.at??room.game.revision)+':'+n,actor:award.actor,name:award.name,role:award.role,kind:award.kind,scene:award.scene,label:award.label,fromChest:award.fromChest}));
+     .map(({award,n})=>({id:(award.at??room.game.revision)+':'+n,actor:award.actor,name:award.name,role:award.role,kind:award.kind,scene:award.scene,label:award.label,verb:award.verb,healthDelta:award.healthDelta,fromChest:award.fromChest,figure:battleLook(room.game,room.game.players.find(p=>p.id===award.actor))}));
    const sounds=(room.game?.sounds||[]).map((e,i)=>({...e,i})).filter(e=>e.actor===id||!e.privateCue&&viewer?.level===e.level&&viewer?.pos===e.pos).map(e=>({id:(e.at??room.game.revision)+':'+e.i,cue:e.cue}));
    const response=room.speech;const tradePrompt=heldTradeView(room.game,room.tradeHold,id);
-   const visible=id===room.game?.dialogueTurn&&game&&response&&[...game.players,...game.guards,...game.monsters,...game.prisoners,...game.merchants].some(x=>x.id===response.speaker)
-      && game.log.includes(response.text);
+   const visible=id===room.game?.dialogueTurn&&game&&response&&game.log.includes(response.text);
    const focused=room.game&&focusedDoorwayGuard(room.game,id);
    const priorQuote=room.guardQuotes?.[id];
    const guardQuote=(focused||priorQuote)&&guardPassageQuote(room.game,id,focused||priorQuote.target);
@@ -289,7 +289,7 @@ export class VaultRoom extends DurableObject {
     if(!room.game||room.game.phase!=='playing')throw new Error('Game is not in progress.');
     if(Date.now()>=room.deadline){this.expire(room);await this.publish(room);return;}
     if(!Number.isInteger(m.revision)||m.revision!==room.game.revision)throw new Error('The dialogue already changed.');
-    room.game=dismissDialogueTurn(room.game,a.id);
+    room.game=dismissDialogueTurn(room.game,a.id,{acknowledge:true});
     room.speech=null;room.botBlocked=false;room.botBurst=0;
     if(room.game.phase!=='playing')room.finished=Date.now();
     await this.publish(room);return;
@@ -304,8 +304,8 @@ export class VaultRoom extends DurableObject {
     if(m.action.kind==='grab-item'&&this.beginLootClaim(room,a.id,m.action)){
      await this.publish(room);return;
     }
-    if(m.action.kind==='player-trade-offer'){
-     const target=room.game.players.find(p=>p.id===m.action.target);
+    if(['player-trade-offer','player-trade-ground-offer'].includes(m.action.kind)){
+     const target=room.game.players.find(p=>p.id===(m.action.kind==='player-trade-ground-offer'?m.action.give:m.action.target));
      room.game.clock=Date.now();room.game=executeTurn(room.game,a.id,m.action,{holdTurn:true});
      const hold={id:Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join(''),from:a.id,to:target.id,deadline:Math.min(room.deadline,Date.now()+30000)};
      room.tradeHold=hold;room.speech=null;record(room,room.game.lastMove,room.game.round);
@@ -327,7 +327,8 @@ export class VaultRoom extends DurableObject {
      const locked=quotes[a.id],now=guardPassageQuote(room.game,a.id,m.action.target);
      if(!locked||locked.target!==m.action.target||now?.price==null||now.price!==locked.price||now.price!==m.action.quotedPrice)throw new Error('The guard no longer offers that price. Ask for a new quote.');
     }
-    const dialogue=!!m.action.target&&interactionCategory(m.action.kind)==='dialogue'&&!m.action.kind.startsWith('alliance-')&&m.action.kind!=='submit-jail';
+    const courtDialogue=['question-dancer','court-pay','court-refuse','ask-dance','finish-dance'].includes(m.action.kind);
+    const dialogue=courtDialogue||m.action.kind==='talk-queen'||!!m.action.target&&interactionCategory(m.action.kind)==='dialogue'&&!m.action.kind.startsWith('alliance-')&&m.action.kind!=='submit-jail';
     const responsePossible=!!m.action.target&&NPC_RESPONSE_ACTIONS.has(m.action.kind);
     room.game.clock=Date.now();room.game=executeTurn(room.game,a.id,m.action,{holdTurn:dialogue||responsePossible});
     if(['talk-guard','guard-offer','guard-supply','guard-attack','guard-cast-relic','guard-bribe'].includes(m.action.kind))quotes[a.id]=guardPassageQuote(room.game,a.id,m.action.target);
@@ -343,11 +344,12 @@ export class VaultRoom extends DurableObject {
      const directlySpoken=name&&lines.find(line=>line.startsWith(name+': ')
        ||m.action.kind==='read-creature'&&line.startsWith(name+' ')
        ||m.action.kind==='talk-prisoner'&&line==='The prisoner refuses to talk.');
-     const responseText=m.action.kind==='entourage-consult'?lines.find(line=>/I advise against|I am willing to fight|I prefer to watch/.test(line)):m.action.kind==='talk-queen'?lines.find(line=>line.startsWith('Fairy Queen:')):directlySpoken||(responsePossible&&name&&lines.find(line=>
+     const responseText=courtDialogue?lines.find(line=>line===room.game.players.find(p=>p.id===a.id)?.ballMessage):m.action.kind==='entourage-consult'?lines.find(line=>/I advise against|I am willing to fight|I prefer to watch/.test(line)):m.action.kind==='talk-queen'?lines.find(line=>line.startsWith('Fairy Queen:')):directlySpoken||(responsePossible&&name&&lines.find(line=>
        (line.startsWith(name+' ')||isGuard&&line.startsWith('A guard '))
        &&/\b(?:ask|ask[s]|agree[sd]?|refus\w*|offer\w*|demand\w*|accept\w*|warn\w*)\b/i.test(line)));
      const summary=gameView.lastMove;
-     if(dialogue||responseText)room.speech={speaker:responseText?m.action.target:a.id,text:responseText||summary,summary,revision:room.game.revision};
+     const noteReply=lines.find(line=>line.endsWith('received a private clue.'));
+     if(dialogue||responseText||responsePossible&&!['guard-attack','guard-cast-relic'].includes(m.action.kind))room.speech={speaker:responseText&&m.action.target?m.action.target:a.id,text:responseText||noteReply||summary,summary,revision:room.game.revision};
      else{room.game=dismissDialogueTurn(room.game,a.id,{unspoken:true});room.speech=null;}
     }
     record(room,room.game.lastMove,round);
@@ -392,7 +394,7 @@ export class VaultRoom extends DurableObject {
   if(outcome.winner){
    // Both grant and token consumption operate on a clone, so a failed validation cannot lose water.
    const next=structuredClone(g),winner=next.players.find(p=>p.id===outcome.winner);
-   if(outcome.fairy&&!consumeFairyWater(winner))throw Error('Fairy fountain water is no longer available.');
+   if(outcome.fairy){if(!consumeFairyWater(winner))throw Error('Fairy fountain water is no longer available.');noteItemUse(next,winner,{kind:'flask',known:true,contents:'fairy-water'});}
    awardClaimLoot(next,winner.id,q.key);
    room.game=next;
    const rolls=outcome.rolls.map(x=>player(x.id).name+' '+x.value).join(', ');

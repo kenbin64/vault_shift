@@ -1,0 +1,20 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {registerHooks} from 'node:module';
+import {createGame} from '../rules.js';
+registerHooks({resolve(id,ctx,next){if(id==='cloudflare:workers')return {shortCircuit:true,url:'data:text/javascript,export class DurableObject {constructor(ctx,env){this.ctx=ctx;this.env=env}}'};return next(id,ctx);}});
+const {VaultRoom}=await import('../../vault-room.js');
+test('actual room protocol sends a paid note only to the owner and acknowledges a turn only once',async()=>{
+ const createPeer=id=>({attachment:{id},messages:[],deserializeAttachment(){return this.attachment},serializeAttachment(a){this.attachment=a;},send(x){this.messages.push(JSON.parse(x));},get state(){return this.messages.findLast(m=>m.type==='state')},get error(){return this.messages.findLast(m=>m.type==='error')}});
+ const a=createPeer('A'),b=createPeer('B'),roster=[{id:'A',name:'Ada',role:'warrior'},{id:'B',name:'Bea',role:'warrior'}];
+ const state={code:'1234567890',host:'A',mode:'competitive',max:2,roster,created:Date.now(),deadline:Date.now()+600000,game:createGame({seed:88,startInForest:false,roster})};
+ let stored=state;const room=new VaultRoom({getWebSockets:()=>[a,b],storage:{get(){return structuredClone(stored)},put(k,x){stored=structuredClone(x)},setAlarm(){},deleteAlarm(){}}},{});
+ const send=async(peer,msg)=>{peer.attachment.last=0;await room.webSocketMessage(peer,JSON.stringify(msg));};
+ room.broadcast(state);const action=a.state.legal.find(x=>x.kind==='buy-information');assert.ok(action);
+ await send(a,{type:'action',revision:a.state.game.revision,action});
+ assert.equal(stored.game.committedActions,1);assert.equal(a.state.speech.canDismiss,true);assert.match(a.state.speech.text,/private note/);assert.equal(b.state.speech.canDismiss,false);assert.doesNotMatch(b.state.speech.text,/private note/);
+ assert.equal(a.state.game.players[0].hints.length,1);assert.equal(b.state.game.players[0].hints,undefined);assert.ok(!('fulfill' in a.state.game.players[0].hints[0]));
+ await send(b,{type:'dismiss-dialogue',revision:b.state.game.revision});assert.match(b.error.message,/adventurer/);
+ const revision=a.state.game.revision;await send(a,{type:'dismiss-dialogue',revision});
+ assert.equal(stored.game.committedActions,1);assert.equal(stored.game.turn,1);assert.equal(a.state.game.players[0].hints.length,1);assert.equal(a.state.speech,null);
+ await send(a,{type:'dismiss-dialogue',revision});assert.match(a.error.message,/changed/);assert.equal(stored.game.committedActions,1);
+});

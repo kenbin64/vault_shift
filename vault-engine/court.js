@@ -1,3 +1,4 @@
+import {saveNote} from './journal.js';
 /** Court state lives only on the server's guest records. Public responses may describe observable manners and spoken clues, never the holder index. */
 import {readiness,guests} from './character.js';
 export const dancers=['Violet','Orion','Celeste','Florian','Iris','Leander','Aurora','Edmund'];
@@ -94,12 +95,14 @@ export function finishCourtDance(s,p,now){
  if(g.jewelHolder&&!g.jewelGiven&&!p.courtTokenClaimed&&!p.jewel&&!p.danced){
    g.jewelGiven=true;g.jewelClaimedBy=p.id;p.jewel=true;p.danced=true;p.courtTokenClaimed=true;
    p.ballMessage=g.name+' whispers: I serve the realm, not the King. I want him deposed. Your deeds convinced me to entrust you with a royal jewel. Fit it into the exposed gauntlet gears.';
+   saveNote(p,g.name,'Fit the royal jewel into the exposed gauntlet gears.',{kind:'gears'});
  }else if(!availableHolder(s)){
    p.ballMessage=g.name+' thanks you. The royal jewels have already been entrusted to other adventurers.';
  }else{
    const holder=s.guests.find(x=>x.jewelHolder&&!x.jewelGiven);
    const clue=g.recognition>.62?' The one wearing '+holder.ornament+' is rumored to hold a royal trust.':' A guest with a distinctive ornament may know more.';
    p.ballMessage=g.name+' thanks you for the dance, but has no jewel to offer.'+clue+(courtNeedsMask(p)?' Return to the seller for a finer mask.':'');
+   saveNote(p,g.name,clue.trim(),{kind:'court-jewel'});
  }
  return true;
 }
@@ -139,7 +142,7 @@ export function resolveCourtQuestion(s,p,pay){
  const g=s.guests[q.to];delete p.courtQuestion;
  if(q.kind==='clue'){
   const holder=s.guests.find(x=>x.jewelHolder&&!x.jewelGiven);
-  if(pay&&holder){p.gold-=q.price;p.ballMessage=g.name+' whispers: The one wearing '+holder.ornament+' is rumored to hold a royal trust.';}
+  if(pay&&holder){p.gold-=q.price;p.ballMessage=g.name+' whispers: The one wearing '+holder.ornament+' is rumored to hold a royal trust.';saveNote(p,g.name,'The one wearing '+holder.ornament+' is rumored to hold a royal trust.',{kind:'court-jewel'});}
   else p.ballMessage=g.name+' bids you a pleasant evening.';
   return {capture:false};
  }

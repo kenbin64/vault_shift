@@ -1,3 +1,4 @@
+import {matchingBagActions,itemKey} from './bag-actions.js';
 import {openModal} from './modal-stack.js';
 import {characterPortrait,visibleQuestWeapon,visibleFireMail} from './wooden-adventurer.js';
 const $=id=>document.getElementById(id);
@@ -17,24 +18,67 @@ function el(tag,cls,txt){const x=document.createElement(tag);x.className=cls||''
 function icon(k,images){const img=el('img','item-icon');img.alt=labels[k]||k;if(['quest-blade','quest-lance','fire-mail','quest-shield'].includes(k)){img.src=images[k==='quest-shield'?'shield':k==='fire-mail'?'armor':'weapon'];return img;}if(images[k]||['pixie-dust','fairy-water','mana-crystal','scry-relic','helmet','tackle-bag','stored-fish'].includes(k))img.src=images[k]||images[k==='pixie-dust'?'gem':k==='fairy-water'?'flask':k==='mana-crystal'?'gem':k==='helmet'?'armor':k==='tackle-bag'?'bag':k==='stored-fish'?'food':'spell'];return img;}
 function show(title,{returnLabel='Back',inspectChild=false}={}){$('item-dialog-title').textContent=title;$('back-game').textContent=returnLabel;const d=$('item-dialog');if(!d.open)openModal(d,{inspectChild});}
 function tile(k,count,images){const x=el('div','item-tile');x.title=tip[k];x.append(icon(k,images),el('strong','',String(count)),el('small','',labels[k]));return x;}
-export function setupLocker(){for(const id of ['close-locker','back-game'])$(id).onclick=()=>$('item-dialog').close();}
-export function locker(p,images,game,me,options={}){
- const c=$('locker-content');c.replaceChildren();$('open-locker').hidden=true;
- const entrusted=(game.ownedCargo||[]).flatMap(c=>c.cargoItems||[]).filter(item=>(item.qty??1)>=1);const owned=counts(p);for(const item of entrusted)owned[item.kind]=(owned[item.kind]||0)+(item.qty??1);
+let lockerSession=null,actionControls={};
+export function setupLocker(controls={}){actionControls=controls;for(const id of ['close-locker','back-game'])$(id).onclick=()=>{lockerSession=null;$('item-dialog').close();};$('item-dialog').addEventListener('close',()=>{lockerSession=null;});}
+
+function packedGroups(p){
+ const b=p.belongings;if(!b)return [];
+ const out=b.bags.map(x=>({...x,label:x.starter?'Starter bag':(x.capacity===12?'Large bag':'Small bag')+' '+x.id.slice(4),icon:'bag'}));
+ if(b.hands)out.push({...b.hands,id:'hands',label:'Carried in hands',icon:'food',slots:b.hands.items.length});
+ if(b.tackle)out.push({...b.tackle,id:'tackle',label:'Tackle bag',icon:'tackle-bag',slots:b.tackle.items.length});
+ if(b.overflow.length)out.push({id:'overflow',label:'Over capacity',icon:'bag',capacity:null,slots:b.overflow.length,items:b.overflow});
+ return out;
+}
+function itemCaption(item){
+ if(item.kind==='flask'&&item.contents)return item.contents.replaceAll('-',' ');
+ if(item.kind==='mushroom'&&item.contents)return item.contents.replaceAll('-',' ')+' mushroom';
+ if(item.symbol)return item.symbol+' sigil';
+ return (labels[item.kind]||item.kind)+(item.rank?' · rank '+item.rank:'')+(item.quality==='fine'?' · fine ration':'')+(item.fuel!=null?' · '+item.fuel+' fuel':'');
+}
+function questItems(p){
+ return [{kind:'equip-carried-weapon',label:'Carried weapon · rank '+p.weapon,icon:'weapon',present:p.weapon&&visibleQuestWeapon(p)}, {kind:'equip-quest-blade',label:'Longsword',icon:'quest-blade',present:p.blade&&! (visibleQuestWeapon(p)==='blade')},{kind:'equip-quest-lance',label:'Dragon Lance',icon:'quest-lance',present:p.lance&&!(visibleQuestWeapon(p)==='lance')},{kind:'equip-fire-mail',label:'Fire armor',icon:'fire-mail',present:p.fireMail&&!visibleFireMail(p)},{kind:'equip-quest-shield',label:'Quest shield',icon:'quest-shield',present:p.questShieldPending>0},{kind:'ankh',label:'Ankh',icon:'sigil',present:p.ankh},{kind:'jewel',label:'Royal jewel',icon:'gem',present:p.jewel}].filter(x=>x.present);
+}
+function drawLocker(){
+ const session=lockerSession;if(!session)return;
+ const {p,images,game,me,options}=session,groups=packedGroups(p),c=$('locker-content');
+ const group=groups.find(x=>x.id===session.group);if(session.group&&!group){session.group=null;session.item=null;}
+ c.replaceChildren();$('open-locker').hidden=true;
+ const actions=actionControls.getActions?.()||[],items=groups.flatMap(x=>x.items);
+ const chooseAction=(a,target)=>{const b=el('button','locker-action',actionControls.describe?.(a)||a.kind);b.type='button';b.onclick=()=>{const fresh=(actionControls.getActions?.()||[]).find(x=>JSON.stringify(x)===JSON.stringify(a));if(!fresh)return;$('item-dialog').close();actionControls.perform?.(fresh);};target.append(b);};
+ const selectTile=(item,parent)=>{const k=item.kind==='flask'&&item.contents==='fairy-water'?'fairy-water':item.kind;const button=el('button','item-tile bag-item');button.type='button';button.title=itemCaption(item);button.append(icon(k,images),el('strong','',String(item.qty??1)),el('small','',itemCaption(item)));button.setAttribute('aria-pressed',String(session.item===itemKey(item)));button.onclick=()=>{session.item=itemKey(item);drawLocker();};parent.append(button);};
+ if(group){
+  const back=el('button','bag-back','All belongings');back.type='button';back.onclick=()=>{session.group=null;session.item=null;drawLocker();};c.append(back,el('h3','',group.label),el('p','capacity',group.slots+(group.capacity==null?' unassigned slots':(' / '+group.capacity+' slots'))));
+  if(group.items.length){const grid=el('div','item-grid');for(const item of group.items)selectTile(item,grid);c.append(grid);}
+  else c.append(el('p','capacity','This '+(group.id==='hands'?'space':'bag')+' is empty.'));
+  const selected=group.items.find(item=>itemKey(item)===session.item);
+  if(selected){const panel=el('section','bag-item-actions');panel.append(el('h3','',itemCaption(selected)));const choices=matchingBagActions(selected,items,actions);for(const action of choices)chooseAction(action,panel);if(!choices.length)panel.append(el('p','capacity','No action for this item right now. You may inspect it at any time.'));c.append(panel);}
+  $('item-dialog-title').textContent=group.label;return;
+ }
  if(p.gold>=1){const wallet=el('div','wallet');wallet.append(icon('relic',images),el('strong','',p.gold+' gold'));c.append(wallet);}
  if(p.level===game.forest?.level&&p.currencyMushrooms>=1){const wallet=el('div','wallet');wallet.append(icon('mushroom',images),el('strong','',p.currencyMushrooms+' currency mushrooms'));c.append(wallet);}
- const grid=el('div','item-grid');for(const [k,num] of positiveBelongings(p))if(k!=='relic')grid.append(tile(k,num,images));if(grid.childElementCount)c.append(grid);else if(!(p.gold>=1))c.append(el('p','capacity','No carried belongings yet.'));if(p.sigils?.length)c.append(el('p','capacity','Inscribed tokens: '+p.sigils.join(', ')));if(p.tackleBag)c.append(el('p','capacity','Tackle bag: '+(p.fishingCatch||0)+'/6 fish (separate slots).'));if(p.fishPassageEarned)c.append(el('p','capacity','Lakekeeper Token: earned.'));
- if(p.id===me&&entrusted.length)c.append(el('p','capacity','Total booty (including courier cargo): '+Object.entries(owned).filter(([,v])=>v).map(([k,v])=>v+' '+labels[k]).join(' | ')));
- c.append(el('p','capacity','Weight '+p.load.weight.toFixed(1)+' / '+p.load.weightLimit+' · Slots '+p.load.slots+'/'+p.load.slotLimit+' · '+p.load.smallBags+' small × 6 and '+p.load.largeBags+' large × 12 · Bag units '+p.load.bagUnits+'/'+p.load.maxBagUnits));
- const equipped=equippedLabels(p);if(equipped.length)c.append(el('p','capacity','Equipped: '+equipped.join(' | ')));
+ c.append(el('h3','','Your bags'));
+ if(groups.length){const grid=el('div','item-grid');for(const bag of groups){const b=el('button','item-tile bag-container');b.type='button';b.append(icon(bag.icon,images),el('strong','',bag.label),el('small','',bag.capacity==null?bag.slots+' unassigned slots':bag.slots+' / '+bag.capacity+' slots'+(bag.slots===0?' · Empty':'')));b.onclick=()=>{session.group=bag.id;session.item=null;drawLocker();};grid.append(b);}c.append(grid);c.append(el('p','capacity','Bags show the current packed view of shared carrying slots. Items can shift between bags after inventory changes.'));}else c.append(el('p','capacity','No bags or carried belongings yet.'));
+ const equipped=equippedLabels(p);if(p.activeTorch)equipped.push('Torch in hand');if(p.mask)equipped.push('Masquerade mask');if(equipped.length)c.append(el('p','capacity','Equipped or in hand: '+equipped.join(' | ')));
  if(p.shield)c.append(el('p','capacity','Shield rank '+p.shield+' | Condition '+p.shieldIntegrity));if(p.weapon)c.append(el('p','capacity',(visibleQuestWeapon(p)?'Carried weapon condition ':'Weapon condition ')+(p.weaponIntegrity??(40+p.weapon*16))));
- if(p.id===me){for(const courier of (game.ownedCargo||[])){
-   c.append(el('h3','','Courier · your cargo ('+courier.cargoCount+' / '+(courier.cargoBag??0)+') · '+(courier.active?(courier.travelCredit||0)+' hexes left':'Held at level '+courier.level+', hex '+courier.pos)));
-   const row=el('div','item-grid');for(const item of courier.cargoItems||[])if((item.qty??1)>=1)row.append(tile(item.kind,item.qty??1,images));if(row.childElementCount)c.append(row);
- }} show(p.name+' · Wallet & items',options);
+ const quest=questItems(p);if(quest.length){c.append(el('h3','','Quest gear and carried equipment'));const grid=el('div','item-grid');for(const q of quest){const b=el('div','item-tile');b.append(icon(q.icon,images),el('strong','',q.label));for(const a of matchingBagActions({kind:q.kind},items,actions))chooseAction(a,b);grid.append(b);}c.append(grid);}
+ if(p.fishPassageEarned)c.append(el('p','capacity','Lakekeeper Token: earned.'));
+ if(p.load)c.append(el('p','capacity','Weight '+p.load.weight.toFixed(1)+' / '+p.load.weightLimit+' · Slots '+p.load.slots+'/'+p.load.slotLimit+' · '+p.load.smallBags+' small × 6 and '+p.load.largeBags+' large × 12 · Bag units '+p.load.bagUnits+'/'+p.load.maxBagUnits));
+ if(p.id===me){for(const courier of (game.ownedCargo||[])){c.append(el('h3','','Courier · your cargo ('+courier.cargoCount+' / '+(courier.cargoBag??0)+') · '+(courier.active?(courier.travelCredit||0)+' hexes left':'Held at level '+courier.level+', hex '+courier.pos)));const row=el('div','item-grid');for(const item of courier.cargoItems||[])if((item.qty??1)>=1)row.append(tile(item.kind,item.qty??1,images));if(row.childElementCount)c.append(row);}}
+ $('item-dialog-title').textContent=p.name+' · Belongings';
 }
-export function details(p,images){const c=$('locker-content');c.replaceChildren();$('open-locker').hidden=true;const head=el('div','profile');const portrait=el('img','item-icon');portrait.alt=p.race+' '+p.role;portrait.src=characterPortrait(p);head.append(portrait,el('h3','',p.name));c.append(head);const grid=el('dl','stats');for(const [k,v] of Object.entries({Class:p.role,Race:p.race||'Human','Weapon style':p.weaponStyle||'Weapon',Sex:p.sex||'Not specified',HP:p.hp+'/'+p.maxHp,Strength:p.strength+'/'+p.maxStrength,Energy:p.energy+'/12',Rank:p.rank,XP:p.xp,Renown:p.reputation?.renown||0,Venom:p.venom?'Requires healing potion':'None','Strength damage bonus':Math.max(0,Math.floor((p.strength-10)/4)),Armor:p.armor??"Not disclosed"})){grid.append(el('dt','',k),el('dd','',String(v)));}c.append(grid);if(p.sigils?.length)c.append(el('p','capacity','Inscribed tokens: '+p.sigils.join(', ')));show('Character');}
-export function lootNotice(before,after,images,game,me){const delta=gains(before,after);if(!delta.length)return;const c=$('locker-content');c.replaceChildren();const row=el('div','item-grid loot');for(const [k,num] of delta)row.append(tile(k,num,images));c.append(row);$('open-locker').hidden=false;$('open-locker').onclick=()=>locker(after,images,game,me);show('Loot acquired');}
+function lockerSignature(p,game){return JSON.stringify([p.belongings,p.load,p.weapon,p.questWeapon,p.blade,p.lance,p.fireMail,p.fireMailEquipped,p.questShieldPending,p.armor,p.helmet,p.shield,p.shieldIntegrity,p.weaponIntegrity,p.spell,p.activeTorch,p.mask,p.ankh,p.jewel,p.fishPassageEarned,p.currencyMushrooms,game.ownedCargo,actionControls.getActions?.()]);}
+export function locker(p,images,game,me,options={}){
+ if(p.id!==me)return;
+ lockerSession={p,images,game,me,options,group:null,item:null,signature:lockerSignature(p,game)};drawLocker();show(p.name+' · Belongings',options);
+}
+export function refreshLocker(p,images,game,me){
+ if(!lockerSession||!$('item-dialog').open)return;
+ if(!p||p.id!==lockerSession.p.id||p.id!==me){$('item-dialog').close();return;}
+ const signature=lockerSignature(p,game);if(signature===lockerSession.signature)return;
+ Object.assign(lockerSession,{p,images,game,me,signature});drawLocker();
+}
+export function details(p,images){lockerSession=null;const c=$('locker-content');c.replaceChildren();$('open-locker').hidden=true;const head=el('div','profile');const portrait=el('img','item-icon');portrait.alt=p.race+' '+p.role;portrait.src=characterPortrait(p);head.append(portrait,el('h3','',p.name));c.append(head);const grid=el('dl','stats');for(const [k,v] of Object.entries({Class:p.role,Race:p.race||'Human','Weapon style':p.weaponStyle||'Weapon',Sex:p.sex||'Not specified',HP:p.hp+'/'+p.maxHp,Strength:p.strength+'/'+p.maxStrength,Energy:p.energy+'/12',Rank:p.rank,XP:p.xp,Renown:p.reputation?.renown||0,Venom:p.venom?'Requires healing potion':'None','Strength damage bonus':Math.max(0,Math.floor((p.strength-10)/4)),Armor:p.armor??"Not disclosed"})){grid.append(el('dt','',k),el('dd','',String(v)));}c.append(grid);if(p.sigils?.length)c.append(el('p','capacity','Inscribed tokens: '+p.sigils.join(', ')));show('Character');}
+export function lootNotice(before,after,images,game,me){if(lockerSession&&$('item-dialog').open)return;const delta=gains(before,after);if(!delta.length)return;const c=$('locker-content');c.replaceChildren();const row=el('div','item-grid loot');for(const [k,num] of delta)row.append(tile(k,num,images));c.append(row);$('open-locker').hidden=false;$('open-locker').onclick=()=>locker(after,images,game,me);show('Loot acquired');}
 
 export function showRevealedItems(box,t,images){
  if(!t?.bags?.some(b=>b.revealed))return;

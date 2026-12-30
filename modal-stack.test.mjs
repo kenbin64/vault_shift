@@ -22,3 +22,12 @@ test('Replacement and dismiss never close a suspended parent or duplicate an exi
  assert.equal(activeModal(),detail);assert.equal(panel.closed,0);
  panel.close();assert.equal(activeModal(),detail);detail.close();assert.equal(activeModal(),null);
 });
+test('private notes may temporarily cover a held conversation without dismissing or acknowledging it',()=>{
+ const conversation=new MockDialog(),notes=new MockDialog();conversation.id='dialogue-modal';notes.id='notes-modal';
+ const oldDocument=globalThis.document;const focus={focus(){}};conversation.contains=x=>x===focus;globalThis.document={activeElement:focus};
+ try{
+  openModal(conversation,{priority:true});openModal(notes,{inspectChild:true});assert.equal(activeModal(),notes);
+  assert.equal(conversation.open,true);assert.equal(conversation.closed,0);notes.close();assert.equal(activeModal(),conversation);
+  assert.equal(conversation.closed,0);conversation.close();
+ }finally{globalThis.document=oldDocument;}
+});

@@ -145,6 +145,7 @@ export class DungeonView{
     shot('fishing-rod',prop('fishing-rod'));
     shot('fishing-bait',prop('fishing-bait'));
     shot('bag',prop('bag'));
+    for(const id of ['helmet','mana-crystal','scry-relic','pixie-dust','stored-fish','tackle-bag','lance','blade','fire-mail'])shot(id,prop(id));
     renderer.dispose();this.iconCache=icons;return icons;
   }
   spawn(id){if(id==='chest')return prop('chest');const root=this.models.get(id);if(!root)throw new Error('Missing asset '+id);return clone(root);}

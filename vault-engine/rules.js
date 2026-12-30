@@ -1,3 +1,4 @@
+import {saveNote,visibleNotes,pruneNotes,visitNote} from './journal.js';
 import {hasFairyWater,consumeFairyWater,ordinaryFlaskIndex,consumeOrdinaryFlask,fountainSupply,FAIRY_WATER,emitMagicCue} from './magic-items.js';
 import {compatibleLoot} from './loot-claims.js';
 import {installRealmPopulation} from './realm-population.js';
@@ -32,7 +33,7 @@ import {marketActions,marketView,applyMarket,pendingMarketActions} from './marke
 import {masks,dancers,invite,aligned,duration,createCourtGuests,courtChoices,courtClaimed,courtPassage,courtNeedsMask,resetCourtAttempts,finishCourtDance,publicCourt,courtQuestionChoices,questionDancer,resolveCourtQuestion} from './court.js';
 import {makeLock,lockActions,resolveLock} from './ring.js';
 import {equipmentTrial} from './waystone.js';
-import {inventoryStats,bagSize,receive,canReceive,receiveBlock,weaponStrength,peekDrop,removeItem,dropKinds,cargoWeight,itemWeight,weaponCondition,shieldCondition,equipSpareWeapon,equipSpareShield,equipSpareArmor,equipSpareHelmet,shieldMax} from './inventory.js';
+import {inventoryStats,belongingsView,bagSize,receive,canReceive,receiveBlock,weaponStrength,peekDrop,removeItem,dropKinds,cargoWeight,itemWeight,weaponCondition,shieldCondition,equipSpareWeapon,equipSpareShield,equipSpareArmor,equipSpareHelmet,shieldMax} from './inventory.js';
 import {questBladeReady,questLanceReady,selectedQuestWeapon,fireMailReady,grantQuestWeapon,grantQuestShield,selectQuestWeapon,selectCarriedWeapon,questShieldReady,hasAttackGear} from './equipment-state.js';
 import {SIZE,COUNT,TURN,ALL_SIDES,DIRECTIONS,edge,near,heading,rotateMask,chamberNeighbor} from './public/hex.js';
 export {SIZE,COUNT,near,rotateMask};
@@ -359,7 +360,7 @@ function emancipatedRole(s,n){
 function releaseCaptive(s,n,p,{escape=false}={}){
  if(n.seer&&n.status==='captive'&&n.jailCell){
    p.seerStone=true;delete n.seer;
-   saveClue(s,p,'Freed seer','You have my Seer Stone. Choose a chamber to see through walls.');
+   saveClue(s,p,'Freed seer','You have my Seer Stone. Choose a chamber to see through walls.',{kind:'scry'});
    log(s,p.name+' freed the seer and received the Seer Stone.');
  }
   recordDeed(p,'kindness','freed:'+n.id);reputationAggression(p,{status:'captive'},2);if(n.level<CASTLE_START){reputationAggression(p,{id:'guard-standing'},-2);log(s,'The freed prisoner earns you gratitude, but dungeon guards dislike the rescue.');}
@@ -446,7 +447,7 @@ function relationshipAction(s,p,a){
   }else{
    n.departure={partner:p.id,choice:'fighting'};
    if(n.status==='free')n.role='hostile';else n.disposition='active';
-   log(s,(n.name||'The companion')+' resisted. The fight continues.');
+   incomingBattle(s,n,p,true);log(s,(n.name||'The companion')+' resisted and struck back.');
   }
  }
 }
@@ -480,6 +481,7 @@ export function clearProposalsFor(s,id){
 function tradeValid(s,x){
  const from=s.players.find(p=>p.id===x.from),to=s.players.find(p=>p.id===x.to);
  if(!proposalPeople(s,x))return false;
+ if(x.groundKey){const choice=groundTradeChoice(s,from,x.groundKey,to);return !!choice&&JSON.stringify(choice.item)===JSON.stringify(x.offered);}
  const current=peekDrop(from,x.give);
  return !!current&&JSON.stringify(current)===JSON.stringify(x.offered);
 }
@@ -487,12 +489,21 @@ function pruneTrades(s){s.allianceOffers=s.allianceOffers.filter(x=>allianceVali
 function tradeExchange(s,x,commit=false){
  if(!tradeValid(s,x))return false;
  const from=s.players.find(p=>p.id===x.from),to=s.players.find(p=>p.id===x.to);
- const a=structuredClone(from),b=structuredClone(to),offered=removeItem(a,x.give),requested=removeItem(b,x.want);
+ const a=structuredClone(from),b=structuredClone(to),offered=x.groundKey?x.offered:removeItem(a,x.give),requested=removeItem(b,x.want);
  if(!offered||!requested||!receive(a,fromGiver(requested,to.id))||!receive(b,fromGiver(offered,from.id)))return false;
- if(commit){Object.assign(from,a);Object.assign(to,b);}
+ if(commit){
+  if(x.groundKey)takeRoomLoot(s,from,x.groundKey);
+  Object.assign(from,a);Object.assign(to,b);
+  if(x.groundKey){noteAcquisition(s,to,offered);noteAcquisition(s,from,requested);}
+ }
  return true;
 }
 function playerTrade(s,p,a){
+ if(a.kind==='player-trade-ground-offer'){
+  pruneTrades(s);const to=s.players.find(x=>x.id===a.give),loot=groundTradeChoice(s,p,a.target,to);
+  if(!loot||!TRADE_KINDS.includes(a.want))throw Error('This ground item is no longer available for trade.');
+  s.tradeOffers.push({from:p.id,to:to.id,give:loot.displayKind,want:a.want,offered:structuredClone(loot.item),groundKey:a.target,round:s.round});log(s,p.name+' offered a ground item for trade.');return;
+ }
  if(a.kind==='player-trade-offer'){
   pruneTrades(s);
   const offered=peekDrop(p,a.give);
@@ -516,8 +527,8 @@ export function heldTradeView(s,hold,id){
  if(!x)return null;
  if(id!==hold.from&&id!==hold.to)return {waiting:true};
  const sender=s.players.find(p=>p.id===hold.from),recipient=s.players.find(p=>p.id===hold.to);
- const base={id:hold.id,from:hold.from,to:hold.to,deadline:hold.deadline,giverName:sender.name,recipientName:recipient.name,give:x.give,want:x.want,offered:publicItem(x.offered),recipient:id===hold.to};
- return id===hold.to?{...base,canAccept:tradeExchange(s,x),counterGive:TRADE_KINDS.filter(k=>!!peekDrop(recipient,k)),counterWant:[...TRADE_KINDS]}:base;
+ const base={id:hold.id,from:hold.from,to:hold.to,deadline:hold.deadline,giverName:sender.name,recipientName:recipient.name,give:x.give,want:x.want,offered:publicItem(x.offered),ground:!!x.groundKey,...(x.groundKey?{groundOfferLabel:itemLabel(x.offered)}:{}),recipient:id===hold.to};
+ return id===hold.to?{...base,canAccept:tradeExchange(s,x),counterGive:x.groundKey?[]:TRADE_KINDS.filter(k=>!!peekDrop(recipient,k)),counterWant:x.groundKey?[]:[...TRADE_KINDS]}:base;
 }
 export function settleHeldTrade(s,hold,id,response,give,want){
  if(s.dialogueTurn!==hold.from||s.ap!==0||active(s).id!==hold.from)throw Error('Trade transaction is no longer pending.');
@@ -528,6 +539,7 @@ export function settleHeldTrade(s,hold,id,response,give,want){
   if(!tradeExchange(s,x,true))throw Error('Trade is no longer possible; decline or propose different terms.');
   mutualTrust(s,x.from,x.to,1,'Completed trade');log(s,'Trade accepted and completed.');
  }else if(response==='counter'){
+  if(x.groundKey)throw Error('Ground offers may be accepted or denied.');
   const recipient=s.players.find(p=>p.id===hold.to),offered=peekDrop(recipient,give);
   if(!tradeValid(s,x)||!TRADE_KINDS.includes(give)||!TRADE_KINDS.includes(want)||give==='relic'&&want==='relic'||!offered)throw Error('Invalid counteroffer.');
   s.tradeOffers.push({from:hold.to,to:hold.from,give,want,offered,round:s.round,counter:true});log(s,'A counteroffer was proposed.');
@@ -613,7 +625,7 @@ export function discover(s,p){
 // The whole socket room hears a public action summary, never the contents of a private offer or unrevealed hex.
 export function publicMove(s,id,a){
  const p=s.players.find(x=>x.id===id),name=p?.name||'An adventurer';
- const other=s.players.find(x=>x.id===a.target);
+ const other=s.players.find(x=>x.id===(a.kind==='player-trade-ground-offer'?a.give:a.target));
  const to=other?' '+other.name:' an ANPC';
  const verb={'sneak-guard':p.lastSneak?.success?'slipped past a guard unnoticed':'attempted to sneak past a guard and was noticed','feed-crocodile':'offered food to a crocodile','feed-prisoner':'gave food to a captive','embark-river':'paid the mushroom toll and boarded the river boat','talk-queen':'accepted the Fairy Queen’s quest',
   'side-totem-turn':'rotated a totem ring','side-totem-swap':'swapped two totem rings','side-mosaic-turn':'rotated a geometric hex','side-memory-reveal':'revealed a memory hex','fish-cast':'cast a fishing line','fish-reel':'reeled in a fish','fish-keep':'kept a catch','fish-release':'released a fish','fish-withdraw':'lifted the fishing line','fish-buy-rod':'bought a fishing rod','fish-buy-bait':'bought fishing bait','fish-buy-tackle':'bought a tackle bag','fish-borrow-rod':'borrowed a lakeside rod','fish-forage-bait':'foraged for fishing bait','fish-wait':'rested the fishing water','eat-stored-fish':'ate a stored fish','side-eye-turn':'rotated an Eye of Horus fragment','side-pyramid-place':'placed a pyramid stone','side-pyramid-clear':'removed a pyramid stone','side-claim':'claimed a challenge treasure',move:'entered a chamber',rotate:'rotated a chamber',stairs:'entered a portal',ascend:'returned to a previous level',
@@ -717,7 +729,7 @@ export function viewFor(s,id){
   result.disclosures=[];
   result.tradeOffers=s.tradeOffers.filter(x=>(x.from===id||x.to===id)&&tradeValid(s,x)).map(({offered,requested,...x})=>({...x,offered:publicItem(offered)}));
   result.merchantMarket=marketView(s,p,marketDeps(s));result.players.forEach(other=>delete other.marketQuote);
-  result.players=result.players.map(other=>{const {acquiredKinds,explored:knowledge,flasks,mushrooms,foodQuality,hints,paidPrisoners,paidDirections,paidDirection:rawDirection,paidClueKeys:rawClueKeys,revealedClues:rawClues,tradedMerchants,jailOrigin,followPath,npcOffer,...rest}=other;rest.flasks=flasks.length;rest.mushrooms=mushrooms?.length||0;rest.currencyMushrooms=currencyMushrooms(other);rest.fineFood=(foodQuality||[]).filter(x=>x==='fine').length;rest.load=inventoryStats(other);return other.id===id?{...rest,identifiedSupplies:[...flasks.filter(x=>x?.known===true).map(x=>x.contents),...(mushrooms||[]).filter(x=>x?.known===true).map(x=>x.contents)],explored:knowledge,hints,paidPrisoners,paidDirections,tradedMerchants,jailOrigin,followPath:followPath||[],npcOffer:npcOffer&&validNpcOffer(s,other,npcOffer)?{target:npcOffer.target,give:npcOffer.give,item:{...publicItem(npcOffer.item),...(npcOffer.item.known===true?{contents:npcOffer.item.contents}:{})}}:null} :{id:rest.id,name:rest.name,role:rest.role,race:rest.race,sex:rest.sex,appearance:rest.appearance,bot:rest.bot,color:rest.color,...(known(other.level,other.pos)?{armor:rest.armor,helmet:rest.helmet,mask:rest.mask,weapon:rest.weapon,shield:rest.shield,shieldIntegrity:rest.shieldIntegrity,spell:rest.spell,questWeapon:selectedQuestWeapon(other),fireMailEquipped:!!fireMailReady(other)}:{}),riverVoyage:known(other.level,other.pos)&&!!rest.riverVoyage,dance:known(other.level,other.pos)?rest.dance:undefined,coLocated:colocated(other),level:mayLocate(other)?rest.level:null,pos:mayLocate(other)?rest.pos:null,hp:rest.hp,maxHp:rest.maxHp,rank:rest.rank,xp:rest.xp,strength:rest.strength,maxStrength:rest.maxStrength,energy:rest.energy,jailTurns:rest.jailTurns,custody:rest.custody};});
+  result.players=result.players.map(other=>{const {acquiredKinds,explored:knowledge,flasks,mushrooms,foodQuality,hints,paidPrisoners,paidDirections,paidDirection:rawDirection,paidClueKeys:rawClueKeys,revealedClues:rawClues,tradedMerchants,jailOrigin,followPath,npcOffer,...rest}=other;rest.flasks=flasks.length;rest.mushrooms=mushrooms?.length||0;rest.currencyMushrooms=currencyMushrooms(other);rest.fineFood=(foodQuality||[]).filter(x=>x==='fine').length;rest.load=inventoryStats(other);return other.id===id?{...rest,belongings:belongingsView(other),identifiedSupplies:[...flasks.filter(x=>x?.known===true).map(x=>x.contents),...(mushrooms||[]).filter(x=>x?.known===true).map(x=>x.contents)],explored:knowledge,hints:visibleNotes(p),paidPrisoners,paidDirections,tradedMerchants,jailOrigin,followPath:followPath||[],npcOffer:npcOffer&&validNpcOffer(s,other,npcOffer)?{target:npcOffer.target,give:npcOffer.give,item:{...publicItem(npcOffer.item),...(npcOffer.item.known===true?{contents:npcOffer.item.contents}:{})}}:null} :{id:rest.id,name:rest.name,role:rest.role,race:rest.race,sex:rest.sex,appearance:rest.appearance,bot:rest.bot,color:rest.color,...(known(other.level,other.pos)?{armor:rest.armor,helmet:rest.helmet,mask:rest.mask,weapon:rest.weapon,shield:rest.shield,shieldIntegrity:rest.shieldIntegrity,spell:rest.spell,questWeapon:selectedQuestWeapon(other),fireMailEquipped:!!fireMailReady(other)}:{}),riverVoyage:known(other.level,other.pos)&&!!rest.riverVoyage,dance:known(other.level,other.pos)?rest.dance:undefined,coLocated:colocated(other),level:mayLocate(other)?rest.level:null,pos:mayLocate(other)?rest.pos:null,hp:rest.hp,maxHp:rest.maxHp,rank:rest.rank,xp:rest.xp,strength:rest.strength,maxStrength:rest.maxStrength,energy:rest.energy,jailTurns:rest.jailTurns,custody:rest.custody};});
   result.visualCues=(s.visualCues??[]).filter(e=>e.actor===id||!e.private&&p.level===e.level&&p.pos===e.pos&&knownScene(e.level,e.pos));
   const visibleActors=new Set([...result.players.filter(n=>Number.isInteger(n.pos)||n.coLocated),...result.monsters,...result.guards,...result.merchants,...result.prisoners].map(n=>n.id));
   result.interactionEvents=(s.interactionEvents||[]).filter(e=>visibleActors.has(e.from)&&visibleActors.has(e.to));
@@ -1124,10 +1136,10 @@ function mercyTip(s,p,n){
  if(!goal){provideHint(s,p,n.name||'Spared guard');return;}
  const direction=oneDirection(s,p,goal);
  const hint=p.level===1?'Only the longsword breaks the seal. ':p.level===5?'Clear the guard gauntlet before approaching the King. ':'';
- saveClue(s,p,n.name||'Spared guard',hint+goal.name+' is '+(goal.pos===p.pos?'here.':'toward '+direction+'.'));
+ saveClue(s,p,n.name||'Spared guard',hint+goal.name+' is '+(goal.pos===p.pos?'here.':'toward '+direction+'.'),visitNote(goal));
 }
-function saveClue(s,p,source,text){
-  p.hints.push({source,text});if(p.hints.length>12)p.hints.shift();
+function saveClue(s,p,source,text,fulfill){
+  saveNote(p,source,text,fulfill);
   log(s,p.name+' received a private clue.');
 }
 function adventurerTarget(s,p){
@@ -1137,7 +1149,7 @@ function provideAdventurerHint(s,p,source){
   const target=adventurerTarget(s,p);
   if(!target)return false;
   const direction=oneDirection(s,p,target);
-  saveClue(s,p,source,'If you seek '+target.name+', try '+direction+'.');
+  saveClue(s,p,source,'If you seek '+target.name+', try '+direction+'.',{kind:'meet',player:target.id});
   return true;
 }
 function fishingAdvice(s,p){
@@ -1153,8 +1165,8 @@ function fishingAdvice(s,p){
 function directionForNeed(s,p,source,need){
   const options=s.boards[p.level].filter(t=>t.id!==p.pos&&(need==='relics'?t.gold>0:(magicUser(p)?t.spell:t.weapon)>combatGear(p)));
   const ranked=options.map(t=>({pos:t.id,distance:pathDistance(s,p,{level:p.level,pos:t.id})})).filter(t=>Number.isFinite(t.distance)).sort((a,b)=>a.distance-b.distance||a.pos-b.pos);
-  if(!ranked.length){saveClue(s,p,source,'I do not know of a reachable source of '+need+' on this level.');return;}
-  saveClue(s,p,source,'For '+need+', try '+oneDirection(s,p,{level:p.level,pos:ranked[0].pos})+'.');
+  if(!ranked.length){log(s,source+': I know of no reachable source of '+need+' upon this level.');return;}
+  saveClue(s,p,source,'For '+need+', try '+oneDirection(s,p,{level:p.level,pos:ranked[0].pos})+'.',visitNote({level:p.level,pos:ranked[0].pos}));
 }
 const INFORMATION_FEE=1;
 function speakingInformants(s,p){
@@ -1218,8 +1230,8 @@ function provideHint(s,p,source){
   const gear=s.boards[p.level].filter(t=>!knownTo(s,p,p.level,t.id)&&(t.weapon>p.weapon||t.armor>p.armor));
   const needed=s.boards[p.level].find(t=>(magicUser(p)?t.spell:t.weapon)>=p.level+1&&(magicUser(p)?t.spell:t.weapon)>combatGear(p)&&!knownTo(s,p,p.level,t.id));
   const target=needed?{pos:needed.id,label:'useful equipment'}:foes[0]?{pos:foes[0].pos,label:'an enemy'}:gear[0]?{pos:gear[0].id,label:'useful gear'}:null;
-  if(target)saveClue(s,p,source,'For '+target.label+', try '+oneDirection(s,p,{level:p.level,pos:target.pos})+'.');
-  else if(!provideAdventurerHint(s,p,source))saveClue(s,p,source,'I have no useful direction to offer.');
+  if(target)saveClue(s,p,source,'For '+target.label+', try '+oneDirection(s,p,{level:p.level,pos:target.pos})+'.',visitNote({level:p.level,pos:target.pos}));
+  else if(!provideAdventurerHint(s,p,source))log(s,source+': I have no useful direction to offer.');
 }
 function bossAlive(s){return s.monsters.some(m=>m.type==='boss'&&!progressDefeated(m));}
 export function royalGuardsCleared(s,id=null){
@@ -1576,6 +1588,7 @@ function individualActions(s,id){
       }
       for(const q of s.players)if(q.id!==id&&allied(s,id,q.id)&&sameRoom(q,p)&&!q.jailTurns&&!q.arrestGuard&&canReceive(q,loot.item))
         a.push({kind:'give-room-item',target:loot.key,give:q.id});
+      for(const q of s.players)if(groundTradeChoice(s,p,loot.key,q)&&!s.tradeOffers.some(x=>x.from===id&&x.to===q.id||x.to===id&&x.from===q.id))for(const want of TRADE_KINDS)if(loot.item.kind!=='relic'||want!=='relic')a.push({kind:'player-trade-ground-offer',target:loot.key,give:q.id,want});
       for(const n of allNpc(s))if(hiredTo(n,id)&&(n.courierCredit||0)>0&&sharingRoom(n,p)&&n.hp>0&&!n.departure&&(!n.cargoOwner||n.cargoOwner===id)&&
         trustOf(s,n.id,p.id)>2&&!occupied(s,p.level,p.pos)&&courierCanCarry({...n,cargo:n.cargo??[]},loot.item))
         a.push({kind:'cargo-room-item',target:loot.key,give:n.id});
@@ -1671,7 +1684,7 @@ function individualActions(s,id){
   }
   allianceActions(s,p,a);
   for(const other of s.players)if(other.id!==id&&sameRoom(p,other)&&!other.jailTurns&&!other.arrestGuard){
-    const incoming=s.tradeOffers.find(x=>x.from===other.id&&x.to===id&&tradeValid(s,x));
+    const incoming=s.tradeOffers.find(x=>!x.groundKey&&x.from===other.id&&x.to===id&&tradeValid(s,x));
     const sent=s.tradeOffers.find(x=>x.from===id&&x.to===other.id&&tradeValid(s,x));
     if(incoming){a.push({kind:'player-trade-decline',target:other.id});if(tradeExchange(s,incoming))a.push({kind:'player-trade-accept',target:other.id});}
     if(sent)a.push({kind:'player-trade-cancel',target:other.id});
@@ -1757,12 +1770,22 @@ export function roomLootClaim(s,from,key){
  return {players:ordered.filter(q=>eligible.includes(q)).map(q=>q.id),item:itemLabel(picked.item)};
 }
 function restrictDisputedLoot(s,p,actions){
- if(!s.sharedLootClaims||guidedActions(s,p)||!actions.some(a=>['collect','grab-item','collect-bag','use-room-item'].includes(a.kind)))return actions;
+ if(!s.sharedLootClaims||guidedActions(s,p))return actions;
  const choices=lootChoices(s,p,tile(s,p));
- const disputed=choices.filter(x=>(roomLootClaim(s,p.id,x.key)?.players.length||0)>1);
+ // A direct use or transfer can be attempted even with full hands; do not
+ // let lack of personal carrying capacity bypass another adventurer's claim.
+ const direct=new Set(['use-room-item','swap-room-item','give-room-item','cargo-room-item']);
+ actions=actions.filter(a=>{
+  if(!direct.has(a.kind))return true;
+  const choice=choices.find(x=>x.key===a.target);
+  if(!choice||choice.item.rewardOwners||choice.key.startsWith('private-'))return true;
+  return !otherGroundClaim(s,p,choice,a.kind==='give-room-item'?a.give:null);
+ });
+ if(!actions.some(a=>['collect','grab-item','collect-bag','use-room-item','eat-here','drink-here','eat-mushroom-here','use-mana-crystal-here'].includes(a.kind)))return actions;
+ const disputed=choices.filter(x=>(roomLootClaim(s,p.id,x.key)?.players.length||0)>1||!x.key.startsWith('private-')&&!x.item.rewardOwners&&otherGroundClaim(s,p,x));
  if(!disputed.length)return actions;
- const keys=new Set(disputed.map(x=>x.key));
- const result=actions.filter(a=>!['collect','collect-bag','eat-here','drink-here','eat-mushroom-here','use-mana-crystal-here'].includes(a.kind)&&!(['use-room-item','swap-room-item','give-room-item','cargo-room-item'].includes(a.kind)&&keys.has(a.target)));
+ const keys=new Set(disputed.filter(x=>(roomLootClaim(s,p.id,x.key)?.players.length||0)>1).map(x=>x.key));
+ const result=actions.filter(a=>!['collect','collect-bag','eat-here','drink-here','eat-mushroom-here','use-mana-crystal-here'].includes(a.kind)&&!(direct.has(a.kind)&&keys.has(a.target)));
  // Bots can select exactly one item instead of the old bulk collection.
  if(p.bot)for(const c of choices)if(!c.blocked&&compatibleLoot(p,c.item)&&!result.some(a=>a.kind==='grab-item'&&a.target===c.key))result.push({kind:'grab-item',target:c.key});
  return result;
@@ -1798,6 +1821,49 @@ function grabLoot(s,p,key){
  noteAcquisition(s,p,taken.item,taken.fromChest,taken.privateLoot);
  log(s,p.name+' grabbed '+itemLabel(taken.item)+'.');
 }
+// A ground barter must not pull items out of sealed or private chests, or bypass
+// a shared claim. Carrying capacity of the offered item is irrelevant: it never
+// enters the player's bag. The requested ware is checked independently.
+function marketGroundItems(s,p){
+ if(p.jailTurns||p.arrestGuard||isRemoteQuest(s,p)||lootGuarded(s,p.level,p.pos)||lockedSigil(s,p.level,p.pos)||sealedObstacle(s,p.level,p.pos))return [];
+ const t=tile(s,p);
+ return lootChoices(s,p,t).filter(({key,item,blocked})=>{
+  if(blocked==='jailed'||blocked==='room-guarded'||item.rewardOwners||item.earned||item.stashOwner&&item.stashOwner!==p.id)return false;
+  // Fields containing unsealed ordinary chest equipment and bag containers are
+  // not loose objects. Food, flasks, and visible stash items are actual ground loot.
+  if(!key.startsWith('stash-')&&!['field-food','field-flask'].includes(key))return false;
+  if(item.kind==='bag'&&(!item.groundStash||item.contents?.length))return false;
+  if(s.sharedLootClaims&&s.players.some(q=>q.id!==p.id&&sameRoom(q,p)&&!q.jailTurns&&!q.arrestGuard&&!isRemoteQuest(s,q)&&compatibleLoot(q,item)&&lootChoices(s,q,t).some(x=>x.key===key&&!x.blocked&&!x.item.rewardOwners)))return false;
+  return true;
+ });
+}
+function takeMarketGround(s,p,key,expected){
+ const choice=marketGroundItems(s,p).find(x=>x.key===key&&sameGood(x.item,expected));
+ if(!choice)throw Error('The offered ground item is no longer available.');
+ const t=tile(s,p);
+ if(key==='field-food')t.food=false;
+ else if(key==='field-flask')t.flask=null;
+ else{
+  const index=Number(key.slice(6)),entry=t.stash[index];
+  if(entry.kind==='relic'&&entry.qty>1)entry.qty--;else t.stash.splice(index,1);
+ }
+}
+// Direct ground exchange never requires the initiator to pocket the offered item.
+// The exact current source remains untouched while both players decide.
+function groundTradeChoice(s,p,key,q){
+ if(!q||q.id===p.id||!allied(s,p.id,q.id)||!sameRoom(p,q)||p.jailTurns||q.jailTurns||p.arrestGuard||q.arrestGuard||isRemoteQuest(s,p)||isRemoteQuest(s,q)||lootGuarded(s,p.level,p.pos)||key.startsWith('private-')||key.startsWith('bag-')||/^field-(weapon|spell|armor)$/.test(key))return null;
+ const choice=lootChoices(s,p,tile(s,p)).find(x=>x.key===key);
+ if(!choice||choice.item.rewardOwners||choice.item.stashOwner&&choice.item.stashOwner!==p.id||!compatibleLoot(q,choice.item))return null;
+ if(s.sharedLootClaims&&otherGroundClaim(s,p,choice,q.id))return null;
+ return choice;
+}
+function otherGroundClaim(s,p,choice,consentingId=null){
+ return s.players.some(other=>{
+  if(other.id===p.id||other.id===consentingId||!sameRoom(other,p)||other.jailTurns||other.arrestGuard||isRemoteQuest(s,other)||!compatibleLoot(other,choice.item))return false;
+  const otherChoice=lootChoices(s,other,tile(s,other)).find(x=>x.key===choice.key);
+  return otherChoice&&!otherChoice.blocked&&!otherChoice.item.rewardOwners&&otherChoice.item.kind===choice.item.kind&&otherChoice.item.rank===choice.item.rank;
+ });
+}
 function roomItemAction(s,p,a){
  const chosen=lootChoices(s,p,tile(s,p)).find(x=>x.key===a.target);
  if(!chosen)throw new Error('Selected item is no longer here.');
@@ -1825,33 +1891,42 @@ function roomItemAction(s,p,a){
  const {item}=takeRoomLoot(s,p,a.target);
  if(item.kind==='food')eatRation(s,p,item);
  else if(item.kind==='mushroom')eatMushroom(s,p,item);
- else if(item.kind==='flask'){
-   const {contents,source}=item;if(contents==='poison'&&source)trustChange(s,p.id,source,-3,'Received poison');
-   if(contents==='poison'){poisonPlayer(p);log(s,p.name+' drank a poisoned flask! Health, strength and energy fell.');}
-   else if(contents==='healing-potion'){healingPotion(s,p);log(s,p.name+' drank a healing potion and recovered health, strength and energy.');}
-   else{restore(p,3,6,8);log(s,p.name+' drank fresh water and recovered health, strength and energy.');}
- }
+ else if(item.kind==='flask')drinkSupply(s,p,item);
 }
 function soundCue(s,p,cue,privateCue=false){(s.sounds??=[]).push({cue,at:s.revision,actor:p.id,level:p.level,pos:p.pos,privateCue:privateCue||['loot','chest','magic'].includes(cue)});}
 export function noteAcquisition(s,p,item,fromChest=false,privateLoot=true){
  privateLoot=true;
  if(!(s.sounds||[]).some(e=>e.actor===p.id&&e.cue==='loot'))soundCue(s,p,'loot',privateLoot);
  const seen=p.acquiredKinds??=[];
- if(seen.includes(item.kind))return;
- seen.push(item.kind);
- const label=itemLabel(item);
+ if(!seen.includes(item.kind))seen.push(item.kind);
+ const label=(item.qty>1?item.qty+' × ':'')+(itemLabel(item)||item.kind);
  (s.awards??=[]).push({at:s.revision,actor:p.id,name:p.name,role:p.role,kind:item.kind,label,fromChest,privateLoot,level:p.level,pos:p.pos});
+}
+export function noteItemUse(s,p,item,verb='uses',healthDelta=null){
+ const label=typeof item==='string'?item:itemLabel(item)||item.kind;
+ const kind=typeof item==='string'?item:item.kind;
+ (s.awards??=[]).push({at:s.revision,actor:p.id,name:p.name,role:p.role,scene:'use',kind,label,verb,healthDelta,privateLoot:true,level:p.level,pos:p.pos});
+}
+function drinkSupply(s,p,{contents,source}){
+ const before=p.hp;
+ if(contents==='poison'&&source)trustChange(s,p.id,source,-3,'Received poison');
+ if(contents==='poison'){poisonPlayer(p);log(s,p.name+' drank a poisoned flask! Health, strength and energy fell.');}
+ else if(contents==='healing-potion'){healingPotion(s,p);log(s,p.name+' drank a healing potion and recovered health, strength and energy.');}
+ else{restore(p,3,6,8);log(s,p.name+' drank fresh water and recovered health, strength and energy.');}
+ const label=contents==='poison'?'a poisoned flask':contents==='healing-potion'?'a healing potion':'fresh water';
+ noteItemUse(s,p,{kind:'flask'},'drinks',p.hp-before);
+ s.awards.at(-1).label=label;
 }
 function pickupSnapshot(p){
  return {relic:p.gold,weapon:p.spareWeapons.length+Number(p.weapon>0),spell:p.spareSpells.length+Number(p.spell>0),
   armor:p.spareArmor.length+Number(p.armor>0),helmet:(p.spareHelmets?.length||0)+Number(p.helmet>0),shield:(p.spareShields?.length||0)+Number(p.shield>0),
   food:p.food,ale:p.ale||0,sigil:p.sigils?.length||0,'turn-token':p.turnTokens||0,'scry-relic':p.scryRelics||0,'mana-crystal':p.manaCrystals||0,flask:p.flasks.length,key:p.keys,torch:(p.torches?.length||0)+Number(!!p.activeTorch),
-  flint:p.flint||0,mushroom:p.mushrooms?.length||0,bag:p.bags.length,'fishing-rod':p.fishingRods||0,'fishing-bait':p.fishingBait||0,'tackle-bag':Number(!!p.tackleBag),'stored-fish':p.fishingCatch||0};
+  flint:p.flint||0,mushroom:p.mushrooms?.length||0,bag:p.bags.length,'fishing-rod':p.fishingRods||0,'fishing-bait':p.fishingBait||0,'tackle-bag':Number(!!p.tackleBag),'stored-fish':p.fishingCatch||0,'pixie-dust':p.pixieDust||0,gem:p.gems||0,ankh:Number(!!p.ankh),jewel:Number(!!p.jewel),lance:Number(!!p.lance),blade:Number(!!p.blade),'fire-mail':Number(!!p.fireMail),mask:Number(!!p.mask)};
 }
 function capturePickup(s,p,fromChest,privateLoot,perform){
  const before=pickupSnapshot(p);perform();const after=pickupSnapshot(p);
  if(fromChest&&Object.entries(after).some(([kind,count])=>count>before[kind]))soundCue(s,p,'chest',privateLoot);
- for(const [kind,count] of Object.entries(after))if(count>before[kind])noteAcquisition(s,p,{kind},fromChest,privateLoot);
+ for(const [kind,count] of Object.entries(after))if(count>before[kind])noteAcquisition(s,p,{kind,qty:count-before[kind]},fromChest,privateLoot);
 }
 function hasReceivableLoot(p,t){return lootItems(t,p).some(item=>(!p.bot||!['fishing-rod','fishing-bait','scry-relic'].includes(item.kind)&&(magicUser(p)||item.kind!=='mana-crystal'))&&canReceive(p,item));}
 function itemLabel(item){if(item.kind==='pixie-dust')return 'one charge of pixie dust';if(item.kind==='flask'&&item.known===true&&item.contents===FAIRY_WATER)return 'fairy fountain water';if(item.kind==='helmet')return 'a protective helmet';if(item.kind==='mana-crystal')return 'a mana crystal';if(item.kind==='scry-relic')return 'a one-use scry relic';if(item.kind==='fishing-rod')return 'a fishing rod';if(item.kind==='fishing-bait')return 'fishing bait';if(item.kind==='tackle-bag')return 'a tackle bag (6 fish)';if(item.kind==='stored-fish')return 'a fish stored for food';if(item.kind==='armor')return armorNames[item.rank];return item.kind==='turn-token'?'a turn token':item.kind==='sigil'?((item.symbol||'Forest')+' sigil'):item.kind==='gem'?'a forest gem':item.kind==='mushroom'?(item.known&&item.contents==='common'?'a common mushroom':'an unidentified enchanted mushroom'):item.kind==='food'&&item.quality==='fine'?'fine rations':item.kind==='flask'?'an unidentified flask':item.kind==='bag'?(item.capacity?(bagSize(item.capacity)===12?'a large bag (12 slots)':'a small bag (6 slots)'):'a bag'):item.rank?'rank '+item.rank+' '+item.kind:item.kind;}
@@ -1981,7 +2056,7 @@ function addNpcGood(n,item){
  if(!bag)return false;
  bag.contents.push(item);return true;
 }
-function marketDeps(s){return {forest:FOREST_LEVEL,sameRoom,occupied,trustOf:(n,p)=>trustOf(s,n.id,p.id),peekDrop,removeItem,canReceive,receive,addNpcGood,removeNpcGood,payMushrooms,currencyMushrooms,npcPay,fromGiver,log:(text)=>log(s,text),trustGain:(n,p)=>trustChange(s,n.id,p.id,1,'Completed market trade'),acquired:(p,item)=>noteAcquisition(s,p,item,true,true)};}
+function marketDeps(s){return {forest:FOREST_LEVEL,sameRoom,occupied,groundItems:(p)=>marketGroundItems(s,p),takeGround:(p,key,item)=>takeMarketGround(s,p,key,item),trustOf:(n,p)=>trustOf(s,n.id,p.id),peekDrop,removeItem,canReceive,receive,addNpcGood,removeNpcGood,payMushrooms,currencyMushrooms,npcPay,fromGiver,log:(text)=>log(s,text),trustGain:(n,p)=>trustChange(s,n.id,p.id,1,'Completed market trade'),acquired:(p,item)=>noteAcquisition(s,p,item,true,true)};}
 function validNpcOffer(s,p,o){
  const n=tradeNpcCandidates(s,p).find(n=>n.id===o.target);
  return !!n&&sameGood(peekDrop(p,o.give),o.payment)&&npcGoods(n).some(x=>sameGood(x,o.item));
@@ -2083,7 +2158,7 @@ function travelParty(s,p,level,pos){
   if(actualStep&&repairUnreachableRoutes(s))log(s,'A hidden return trail opened; the realm remains traversable.');
 }
 function exert(p){const cost=inventoryStats(p).overweight?2:1;if(p.energy>=cost)p.energy-=cost;else{p.energy=0;p.strength=Math.max(0,p.strength-1);}}
-function performStrike(s,p,target,relic=false){reactConsulted(s,p,target);let rank=0,usesPower=false;if(relic){if(!canRelicCast(p))throw Error('A magical relic is required.');usesPower=!p.spareSpells?.length;rank=usesPower?1:p.spareSpells.shift();}const result=attackRoll(s,p,target,supportPower(s,p,followers(s,p).filter(n=>{const advice=n.companyConsultations?.[p.id];return !advice||advice.target!==target.id||s.round-advice.round>6||advice.response==='fight';})),{relicRank:rank});if(result.magic&&magicUser(p)){p.mana=Math.max(0,(p.mana??12)-1);p.castThisTurn=true;}if(usesPower&&p.mushroomBuff?.kind==='power')p.mushroomBuff=null;return result;}
+function performStrike(s,p,target,relic=false){reactConsulted(s,p,target);let rank=0,usesPower=false;if(relic){if(!canRelicCast(p))throw Error('A magical relic is required.');usesPower=!p.spareSpells?.length;rank=usesPower?1:p.spareSpells.shift();if(!usesPower)noteItemUse(s,p,{kind:'spell',rank},'uses');}const result=attackRoll(s,p,target,supportPower(s,p,followers(s,p).filter(n=>{const advice=n.companyConsultations?.[p.id];return !advice||advice.target!==target.id||s.round-advice.round>6||advice.response==='fight';})),{relicRank:rank});if(result.magic&&magicUser(p)){p.mana=Math.max(0,(p.mana??12)-1);p.castThisTurn=true;}if(usesPower&&p.mushroomBuff?.kind==='power')p.mushroomBuff=null;return result;}
 function restore(p,hp,strength,energy){
   p.hp=Math.min(p.maxHp,p.hp+hp);p.strength=Math.min(p.maxStrength,p.strength+strength);p.energy=Math.min(12,p.energy+energy);
 }
@@ -2127,7 +2202,13 @@ function resolveDeedLock(s,p,a){
  return result;
 }
 export function applyCore(s,id,action){
- const p=active(s);const result=applyCoreInternal(s,id,action);if(!s.preview&&!(result.kind.startsWith('market-')&&p.marketQuote&&s.ap===1)&&!(result.kind==='question-dancer'&&p.courtQuestion))rememberTurnAction(s,p,result.kind,canWatchDetails);return result;
+ const p=active(s),before=new Map(s.players.map(q=>[q.id,pickupSnapshot(q)]));
+ const result=applyCoreInternal(s,id,action);
+ // Include committed transfers and other award paths that do not call noteAcquisition directly.
+ for(const q of s.players){if(q.id===id&&result.kind.startsWith('equip-'))continue;const old=before.get(q.id),after=pickupSnapshot(q);
+  for(const [kind,count] of Object.entries(after))if(count>(old?.[kind]||0)&&!s.awards.some(e=>e.actor===q.id&&e.kind===kind&&e.scene!=='use'))noteAcquisition(s,q,{kind,qty:count-(old?.[kind]||0)},false,true);
+ }
+ if(!s.preview)for(const player of s.players)pruneNotes(s,player,{...result,actor:id});if(!s.preview&&!(result.kind.startsWith('market-')&&p.marketQuote&&s.ap===1)&&!(result.kind==='question-dancer'&&p.courtQuestion))rememberTurnAction(s,p,result.kind,canWatchDetails);return result;
 }
 function applyCoreInternal(s,id,action){
   const legal=legalActions(s,id).find(a=>actionId(a)===actionId(action));
@@ -2136,7 +2217,7 @@ function applyCoreInternal(s,id,action){
   // Dice describe only this uncertain outcome, never an unrelated subsequent deterministic action.
   delete p.lastRoll;delete p.lastSneak;delete p.lastIncoming;delete p.mitigation;
   if(ACTIVITY_ACTIONS.has(legal.kind)){const r=applyActivity(s,p,legal,{canReceive,receive});if(r.item){noteAcquisition(s,p,r.item,false,isRemoteQuest(s,p));soundCue(s,p,'loot',isRemoteQuest(s,p));}log(s,p.name+': '+r.message);s.ap--;return legal;}
-  if(FISH_ACTIONS.has(legal.kind)){const r=applyFishing(s,p,legal,{canReceive,receive,removeItem,eat:(player,item)=>eatRation(s,player,item)});if(r.clue){const anchor=isRemoteQuest(s,p)?questByKey(s,questMembership(s,p.id))?.q:null;const from=anchor?{...p,level:anchor.level,pos:anchor.pos}:p;const goal={level:FOREST_LEVEL,pos:p.forestQuest?s.forest.gate:s.forest.queen};saveClue(s,p,'Whisper carp','From the river, try '+oneDirection(s,from,goal)+' for '+(p.forestQuest?'the dungeon entrance':'the Fairy Queen')+'.');log(s,p.name+' released a fish.');}else log(s,p.name+': '+r.message);if(r.passageToken){log(s,p.name+' earned the Lakekeeper Token by releasing a fish.');soundCue(s,p,'magic',true);}if(r.acquired&&r.item){noteAcquisition(s,p,r.item,false,isRemoteQuest(s,p));soundCue(s,p,'loot',isRemoteQuest(s,p));}s.ap--;return legal;}
+  if(FISH_ACTIONS.has(legal.kind)){const priorBait=p.fishingBait||0;const r=applyFishing(s,p,legal,{canReceive,receive,removeItem,eat:(player,item)=>eatRation(s,player,item)});if(legal.kind==='fish-cast'&&(p.fishingBait||0)<priorBait)noteItemUse(s,p,'fishing-bait');if(r.clue){const anchor=isRemoteQuest(s,p)?questByKey(s,questMembership(s,p.id))?.q:null;const from=anchor?{...p,level:anchor.level,pos:anchor.pos}:p;const goal={level:FOREST_LEVEL,pos:p.forestQuest?s.forest.gate:s.forest.queen};saveClue(s,p,'Whisper carp','From the river, try '+oneDirection(s,from,goal)+' for '+(p.forestQuest?'the dungeon entrance':'the Fairy Queen')+'.',visitNote(goal));log(s,p.name+' released a fish.');}else log(s,p.name+': '+r.message);if(r.passageToken){log(s,p.name+' earned the Lakekeeper Token by releasing a fish.');soundCue(s,p,'magic',true);}if(r.acquired&&r.item){noteAcquisition(s,p,r.item,false,isRemoteQuest(s,p));soundCue(s,p,'loot',isRemoteQuest(s,p));}s.ap--;return legal;}
   const forestTrial=applyForestTrial(s,p,legal);if(forestTrial){log(s,forestTrial.message);if(forestTrial.completed){p.xp+=2;levelUp(s,p);recordDeed(p,forestTrial.id==='fairy'?'wisdom':forestTrial.id==='imp'?'trick':'clever','forest-'+forestTrial.id);standingOnce(p,{species:forestTrial.id},'trial:'+forestTrial.id,2);const symbol=speciesSigil(forestTrial.id);tile(s,p).stash.push({kind:'sigil',symbol,rewardOwners:[p.id]});if(forestTrial.id==='fairy')tile(s,p).stash.push({kind:'pixie-dust',rewardOwners:[p.id]});log(s,'The domain guardian awarded the '+symbol+' sigil. Collect the token from this chamber.');soundCue(s,p,'loot');}s.ap--;return legal;}
   if(['buy-armor','sell-armor','trade-armor'].includes(legal.kind)){
     dealArmor(p,legal);log(s,p.name+' '+(legal.kind==='sell-armor'?'sold ':'acquired ')+legal.label+' for '+legal.price+' relics.');s.ap--;return legal;
@@ -2177,7 +2258,7 @@ function applyCoreInternal(s,id,action){
     s.ap--;return legal;
   }
   switch(legal.kind){
-    case 'unlock-sigil':{const t=s.boards[p.level][legal.to],symbol=t.sigilSeal.symbol;if(!lockedSigil(s,p.level,legal.to)||!removeItem(p,'sigil:'+symbol))throw Error('Matching sigil required');t.sigilSeal.open=true;soundCue(s,p,'magic');recordDeed(p,'clever','sigil-vault:'+legal.to);log(s,'The '+symbol+' sigil opened the enchanted chamber. Its hidden prize awaits.');break;}
+    case 'unlock-sigil':{const t=s.boards[p.level][legal.to],symbol=t.sigilSeal.symbol;if(!lockedSigil(s,p.level,legal.to)||!removeItem(p,'sigil:'+symbol))throw Error('Matching sigil required');t.sigilSeal.open=true;noteItemUse(s,p,{kind:'sigil',symbol});soundCue(s,p,'magic');recordDeed(p,'clever','sigil-vault:'+legal.to);log(s,'The '+symbol+' sigil opened the enchanted chamber. Its hidden prize awaits.');break;}
     case 'embark-river':{const i=p.mushrooms.findIndex(m=>m.known&&m.contents==='common');if(i<0)throw Error('One common mushroom toll required.');p.mushrooms.splice(i,1);p.riverVoyage=true;p.riverVoyages=(p.riverVoyages||0)+1;travelParty(s,p,p.level,legal.to);soundCue(s,p,'passage');log(s,p.name+' paid the boatman one mushroom and boarded the river boat.');break;}
     case 'sneak-guard':{
       const g=s.guards.find(x=>x.id===legal.target);
@@ -2199,6 +2280,7 @@ function applyCoreInternal(s,id,action){
       }
       travelParty(s,p,level,pos);
       if(p.level===level&&p.pos===pos)emitMagicCue(s,p,kind,kind==='fairy-invisibility');
+      noteItemUse(s,p,kind==='pixie-flight'?'pixie-dust':{kind:'flask',known:true,contents:FAIRY_WATER});
       log(s,p.name+(kind==='pixie-flight'?' flew on pixie dust.':' travelled under the fairy fountain veil.'));
       break;
     }
@@ -2220,7 +2302,7 @@ function applyCoreInternal(s,id,action){
       if(legal.kind==='stairs'){const token=redeemPassage(p,nextPassageCredential(s,p),s.round);log(s,p.name+' redeemed the '+token+' passage credential.');}
       if(p.level===FOREST_LEVEL){if(s.fishingPassage&&!p.fishPassageEarned)throw Error('Release a fish for the Lakekeeper Token first.');if(!p.ankh||!p.forestQuest||!trialsComplete(p))throw Error('The Fairy Queen must grant the Ankh.');travelParty(s,p,0,STAIRS);soundCue(s,p,'passage');log(s,p.name+' entered the dungeon on the Fairy Queen’s quest.');break;}
       if(p.level===1&&legal.kind==='stairs'&&!p.lance){grantQuestWeapon(p,'lance');log(s,p.name+' collected a Dragon Lance at the defeated Warden·s gate.');}
-      const destination=p.level+(legal.kind==='stairs'?1:-1);if(p.level===DRAGON_LEVEL&&destination===CASTLE_START&&s.forest){if(!s.castleAnkhOpened&&!p.ankh)throw Error('The Ankh opens the entrance to the castle.');if(p.ankh){s.castleAnkhOpened=true;p.ankh=false;log(s,p.name+' placed the Ankh in the castle gate. It remains behind.');}}travelParty(s,p,destination,legal.kind==='stairs'?STAIRS:portalPosition(s,destination));soundCue(s,p,'passage');log(s,p.name+' took the stairs to '+LEVEL_NAMES[p.level]+'.');break;}
+      const destination=p.level+(legal.kind==='stairs'?1:-1);if(p.level===DRAGON_LEVEL&&destination===CASTLE_START&&s.forest){if(!s.castleAnkhOpened&&!p.ankh)throw Error('The Ankh opens the entrance to the castle.');if(p.ankh){s.castleAnkhOpened=true;p.ankh=false;noteItemUse(s,p,'ankh');log(s,p.name+' placed the Ankh in the castle gate. It remains behind.');}}travelParty(s,p,destination,legal.kind==='stairs'?STAIRS:portalPosition(s,destination));soundCue(s,p,'passage');log(s,p.name+' took the stairs to '+LEVEL_NAMES[p.level]+'.');break;}
     case 'cast-relic':case 'attack-magic':case 'subdue-enemy':case 'attack':{
       const m=s.monsters.find(x=>x.id===legal.target);
       participate(m,p);
@@ -2266,9 +2348,9 @@ function applyCoreInternal(s,id,action){
       if(cacheRemaining(s,p).length)log(s,'Some cache equipment requires more strength or bag capacity. It remains available.');
       break;
     }
-    case 'take-torch':{const t=tile(s,p),torch=t.torch;if(torch&&receive(p,{kind:'torch',fuel:torch.fuel})){t.torch=null;log(s,p.name+' took a wall torch.');}break;}
-    case 'light-torch':{if(!p.activeTorch?.fuel){const i=p.torches.findIndex(t=>t.fuel>0);p.activeTorch={...p.torches.splice(i,1)[0],lit:true};}else p.activeTorch.lit=true;log(s,p.name+' lit a torch using flint.');break;}
-    case 'snuff-torch':p.activeTorch.lit=false;log(s,p.name+' extinguished a torch to save fuel.');break;
+    case 'take-torch':{const t=tile(s,p),torch=t.torch;if(torch&&receive(p,{kind:'torch',fuel:torch.fuel})){t.torch=null;noteAcquisition(s,p,{kind:'torch'});log(s,p.name+' took a wall torch.');}break;}
+    case 'light-torch':{if(!p.activeTorch?.fuel){const i=p.torches.findIndex(t=>t.fuel>0);p.activeTorch={...p.torches.splice(i,1)[0],lit:true};}else p.activeTorch.lit=true;log(s,p.name+' lit a torch using flint.');noteItemUse(s,p,'torch','lights');break;}
+    case 'snuff-torch':p.activeTorch.lit=false;log(s,p.name+' extinguished a torch to save fuel.');noteItemUse(s,p,'torch','extinguishes');break;
     case 'draw-water':if(receive(p,fountainSupply(tile(s,p))))log(s,p.name+(tile(s,p).queenFountain?' filled a flask with fairy fountain water.':' filled a water flask from the pool or fountain.'));break;
     case 'supply-fairy-water':{
       const n=s.monsters.find(x=>x.id===legal.target);
@@ -2289,7 +2371,7 @@ function applyCoreInternal(s,id,action){
       if(!clue){log(s,name+': I have no useful direction nearby.');break;}
       (p.paidClueKeys??=[]).push(clue.key);
       const direction=grantDirection(s,p,clue.goal,n.id);
-      saveClue(s,p,name,'For '+clue.label+', try '+direction+'.');
+      saveClue(s,p,name,'For '+clue.label+', try '+direction+'.',visitNote(clue.goal));
       log(s,name+': I shared a direction for free. Follow the private sign.');break;
     }
     case 'guide-passage':{
@@ -2303,7 +2385,7 @@ function applyCoreInternal(s,id,action){
         const i=s.lock.rooms.findIndex((v,i)=>v==='blade'&&!p.hex.opened.includes(i));
         p.gold--;npcPay(guard,1);p.hex.tip=true;
         p.hex.message=i<0?'The blade is already yours.':'Guard: The '+DIRECTIONS[i].name+' door holds the longsword.';
-        saveClue(s,p,'Lock keeper',p.hex.message);break;
+        if(i>=0){saveClue(s,p,'Lock keeper',p.hex.message,{kind:'blade-door',door:i});log(s,'Guard: Thy direction is written in a private note.');}break;
       }
       const loyal=legal.kind==='loyal-noble-information',barter=legal.kind==='barter-information',topic=barter||loyal?undefined:legal.give,n=(topic?s.monsters.filter(x=>canGuideResource(s,p,x)):speakingInformants(s,p)).find(x=>x.id===legal.target);
       const name=courtResident(n)?n.name:s.guards.includes(n)?'Guard':s.prisoners.includes(n)?'Prisoner':n.name||'Informant';
@@ -2317,7 +2399,7 @@ function applyCoreInternal(s,id,action){
       if(barter){if(legal.give==='mushroom'&&p.level===FOREST_LEVEL){if(!payMushrooms(p,n,1)){log(s,name+': I cannot accept that payment.');break;}}else{const item=peekDrop(p,legal.give);if(!item||!addNpcGood(n,item)){log(s,name+': I cannot accept that payment.');break;}removeItem(p,legal.give);}}else if(!loyal){p.gold-=INFORMATION_FEE;npcPay(n,INFORMATION_FEE);}
       (p.paidClueKeys??=[]).push(clue.key);trustChange(s,n.id,p.id,1,'Paid for a clue service');
       const direction=grantDirection(s,p,clue.goal,topic?n.id:undefined);
-      saveClue(s,p,name,'For '+clue.label+', try '+direction+'.');
+      saveClue(s,p,name,'For '+clue.label+', try '+direction+'.',visitNote(clue.goal));
       const lead=topic==='water'?'Follow the sound of fresh water.':topic==='light'?'A little light goes a long way.':topic==='weapons'?'A good blade is worth getting your boots dirty.':topic==='food'?'My nose says there is food that way.': 'This will get you started in the right direction.';
       log(s,name+': '+lead+' Check your private clues.');break;
     }
@@ -2327,8 +2409,8 @@ function applyCoreInternal(s,id,action){
       if(solved){q.solver=p.id;p.xp+=2;levelUp(s,p);recordDeed(p,'clever','side:'+q.id);for(const ally of s.players){if(ally.id!==p.id&&q.contributors.includes(ally.id)){ally.xp+=1;levelUp(s,ally);recordDeed(ally,'clever','side:'+q.id);}}
         if(q.kind==='eye'&&!isRemoteQuest(s,p)){
           const board=s.boards[p.level],goal=DIRECTIONS.map(d=>chamberNeighbor(board,p.pos,d)).find(id=>Number.isInteger(id)&&!board[id].void&&!knownTo(s,p,p.level,id));
-          if(Number.isInteger(goal)){const dest={level:p.level,pos:goal};(p.revealedClues??=[]).push({...dest,source:'eye'});grantDirection(s,p,dest);saveClue(s,p,'Eye of Horus','The completed eye reveals the hidden chamber '+oneDirection(s,p,dest)+'.');}
-          else saveClue(s,p,'Eye of Horus','The eye sees no unrevealed adjacent chamber.');
+          if(Number.isInteger(goal)){const dest={level:p.level,pos:goal};(p.revealedClues??=[]).push({...dest,source:'eye'});grantDirection(s,p,dest);saveClue(s,p,'Eye of Horus','The completed eye reveals the hidden chamber '+oneDirection(s,p,dest)+'.',visitNote(dest));}
+          else log(s,'The Eye of Horus sees no unrevealed adjacent chamber.');
         }
         soundCue(s,p,'magic');log(s,p.name+' solved '+q.title+' and earned 2 XP. The unique treasure cache is open.');
       }else log(s,p.name+' adjusted a stone in '+q.title+'.');break;
@@ -2352,12 +2434,12 @@ function applyCoreInternal(s,id,action){
       tank[i]={...(typeof raw==='string'?{contents:raw}:raw),known:true};
       log(s,p.name+' identified a carried supply.');break;
     }
-    case 'work-for-antidote':{const merchant=s.merchants.find(n=>n.id===legal.target);log(s,p.name+' helped '+merchant.name+' prepare a remedy and drank the earned healing potion.');healingPotion(s,p);soundCue(s,p,'heal');break;}
+    case 'work-for-antidote':{const merchant=s.merchants.find(n=>n.id===legal.target);log(s,p.name+' helped '+merchant.name+' prepare a remedy and drank the earned healing potion.');const before=p.hp;healingPotion(s,p);noteItemUse(s,p,'flask','drinks',p.hp-before);s.awards.at(-1).label='a healing potion';soundCue(s,p,'heal');break;}
     case 'combat-recover':{
-      if(legal.give==='mana-crystal'){if(!removeItem(p,'mana-crystal'))throw Error('Missing mana crystal.');restoreMana(p,MANA_CRYSTAL_RESTORE);log(s,p.name+' consumed a mana crystal while fighting.');}
+      if(legal.give==='mana-crystal'){if(!removeItem(p,'mana-crystal'))throw Error('Missing mana crystal.');restoreMana(p,MANA_CRYSTAL_RESTORE);noteItemUse(s,p,'mana-crystal');log(s,p.name+' consumed a mana crystal while fighting.');}
       else if(legal.give==='ration')eatRation(s,p,removeItem(p,'food'));
       else if(legal.give==='potion'){
-        const i=p.flasks.findIndex(x=>x?.known===true&&x.contents==='healing-potion');p.flasks.splice(i,1);healingPotion(s,p);log(s,p.name+' used a known healing potion while fighting.');
+        const i=p.flasks.findIndex(x=>x?.known===true&&x.contents==='healing-potion');p.flasks.splice(i,1);const before=p.hp;healingPotion(s,p);noteItemUse(s,p,'flask','drinks',p.hp-before);s.awards.at(-1).label='a healing potion';log(s,p.name+' used a known healing potion while fighting.');
       }else {
         const i=p.mushrooms.findIndex(x=>x?.known===true&&x.contents==='revival');const [item]=p.mushrooms.splice(i,1);eatMushroom(s,p,item);
       }
@@ -2418,7 +2500,7 @@ function applyCoreInternal(s,id,action){
       if(magicUser(p)&&p.mana<=p.maxMana-3&&(n.mana||0)>=2){n.mana-=2;restoreMana(p,5);soundCue(s,p,'magic',true);log(s,n.name+': Your deed earned a mana blessing.');break;}
       if(clue&&decision.deed.kind!=='bravery'){
         (p.paidClueKeys??=[]).push(clue.key);const direction=grantDirection(s,p,clue.goal,n.id);
-        saveClue(s,p,n.name,'For '+clue.label+', try '+direction+'.');
+        saveClue(s,p,n.name,'For '+clue.label+', try '+direction+'.',visitNote(clue.goal));
         log(s,n.name+': Your deed earned this direction.');
       }else if(p.hp<p.maxHp||p.strength<p.maxStrength||p.energy<12){restore(p,3,2,3);soundCue(s,p,'magic');log(s,n.name+': Your deed earned a restorative blessing.');}
       else if(reward&&removeNpcGood(n.inventory,reward)){if(!receive(p,fromGiver(reward,n.id)))tile(s,p).stash.push({...reward,rewardOwners:[p.id]});else noteAcquisition(s,p,reward);soundCue(s,p,'magic');log(s,n.name+': Your deed earned '+itemLabel(reward)+'.');}
@@ -2442,7 +2524,7 @@ function applyCoreInternal(s,id,action){
       if(p.level===FOREST_LEVEL&&isMagical(n)&&n.species!=='imp'&&!p.fishingRods)words+=fishingAdvice(s,p);
       log(s,n.name+': '+words);break;
     }
-    case 'market-ask':case 'market-ask-gold':case 'market-sell':case 'market-counter':case 'market-cancel':case 'market-commit':{applyMarket(s,p,legal,marketDeps(s));if(p.marketQuote)return legal;break;}
+    case 'market-ground-ask':case 'market-ask':case 'market-ask-gold':case 'market-sell':case 'market-counter':case 'market-barter-counter':case 'market-cancel':case 'market-commit':{applyMarket(s,p,legal,marketDeps(s));if(p.marketQuote)return legal;break;}
     case 'pay-wilds':{const m=s.merchants.find(n=>n.id===s.opening.merchantId);if(!equippedForWilds(p)||p.wildsUnlocked)throw Error('The merchant requires basic equipment first.');if(legal.give==='mushroom'){if(!payMushrooms(p,m,1))throw Error('The portal requires one mushroom.');}else{if(p.gold<1)throw Error('The portal requires one gold piece.');p.gold--;npcPay(m,1);}p.wildsUnlocked=true;log(s,'Roaming merchant: Thy bag and arms are ready. Thy payment is received. Enter the portal, brave traveler.');soundCue(s,p,'passage');break;}
     case 'enter-wilds':travelParty(s,p,FOREST_LEVEL,s.opening.wilds);soundCue(s,p,'passage');log(s,p.name+' entered the wilds through the paid portal.');break;
     case 'return-safe':travelParty(s,p,FOREST_LEVEL,s.opening.merchant);soundCue(s,p,'passage');log(s,p.name+' returned to the merchant clearing.');break;
@@ -2455,18 +2537,20 @@ function applyCoreInternal(s,id,action){
     case 'talk-merchant':{
       const merchant=s.merchants.find(m=>m.id===legal.target);
        if(s.opening&&merchant.id===s.opening.merchantId&&!p.openingDone){p.openingDone=true;log(s,(s.opening.rotatingHub?"Roaming merchant: Turn my clearing's trail to reach each safe grove. Find your small bag first, then your arms, food, water and healing potion. Seek the large bag in the other grove for spare supplies. Search woods and tall grass for hidden treasure. Return equipped; one mushroom or coin opens the wilds. Beyond the portal, beware serpents in the grass and crocodiles by the waters.":introWords)+fishingAdvice(s,p));break;}
-      const offer=p.tradedMerchants.includes(merchant.id)?'I have already traded my magic with you. Try another merchant.':
-        'I offer rank '+merchant.rank+' magic for '+merchantPrice(merchant)+(p.level===FOREST_LEVEL?' mushrooms':' relics')+' or a comparable spare weapon. '+
-        ((p.level===FOREST_LEVEL?currencyMushrooms(p):p.gold)<merchantPrice(merchant)?'You need '+(merchantPrice(merchant)-(p.level===FOREST_LEVEL?currencyMushrooms(p):p.gold))+' more '+(p.level===FOREST_LEVEL?'mushroom(s)':'relic(s)')+' to buy it. ':'')+
-        (!p.spareWeapons.length?'You have no spare weapon to barter. ':'')+
-        (!canReceive(p,{kind:'spell',rank:merchant.rank})?'Your inventory may need room before buying.':'');
+      const cost=merchantPrice(merchant),forest=p.level===FOREST_LEVEL,missing=Math.max(0,cost-(forest?currencyMushrooms(p):p.gold));
+      const currency=qty=>qty+' '+(forest?(qty===1?'mushroom':'mushrooms'):(qty===1?'gold piece':'gold pieces'));
+      const offer=p.tradedMerchants.includes(merchant.id)?'Our bargain for magic is already sealed, traveler. Seek another merchant.':
+        'Hear me, traveler! My offer is thus: rank '+merchant.rank+' magic for '+currency(cost)+' or a comparable spare weapon. '+
+        (missing?'Thou must gather '+currency(missing)+' more ere I part with my magic. ':'')+
+        (!p.spareWeapons.length?'Thou hast no spare weapon to barter. ':'')+
+        (!canReceive(p,{kind:'spell',rank:merchant.rank})?'Make room in thy pack before we seal the bargain.':'');
       log(s,merchant.name+': '+offer+fishingAdvice(s,p));
       if(p.level!==FOREST_LEVEL&&p.gold<merchantPrice(merchant)&&!p.spareWeapons.length)directionForNeed(s,p,merchant.name,'relics');
       if(combatGear(p)<p.level+1)directionForNeed(s,p,merchant.name,magicUser(p)?'magic':'a stronger weapon');break;
     }
     case 'trade-spell':case 'buy-spell':{
       const merchant=s.merchants.find(m=>m.id===legal.target);
-      if(legal.kind==='buy-spell'){if(p.level===FOREST_LEVEL){if(!payMushrooms(p,merchant,merchantPrice(merchant))){log(s,merchant.name+': No trade was completed.');break;}}else{p.gold-=merchantPrice(merchant);npcPay(merchant,merchantPrice(merchant));}}else{const item=removeItem(p,'weapon');merchant.inventory.bags.at(-1).contents.push(item);}takeNpcItem(merchant,'spell');
+      if(legal.kind==='buy-spell'){if(p.level===FOREST_LEVEL){if(!payMushrooms(p,merchant,merchantPrice(merchant))){log(s,merchant.name+': Alas, our exchange cannot be completed. Let us seek another bargain.');break;}}else{p.gold-=merchantPrice(merchant);npcPay(merchant,merchantPrice(merchant));}}else{const item=removeItem(p,'weapon');merchant.inventory.bags.at(-1).contents.push(item);}takeNpcItem(merchant,'spell');
       trustChange(s,merchant.id,p.id,1,'Completed trade');p.tradedMerchants.push(merchant.id);collectSpell(s,p,merchant.rank);log(s,p.name+' traded with '+merchant.name+'.');break;
     }
     case 'give-weapon':{receive(s.players.find(x=>x.id===legal.target),removeItem(p,'weapon'));break;}
@@ -2498,7 +2582,7 @@ function applyCoreInternal(s,id,action){
     case 'feed-prisoner':{const n=s.prisoners.find(n=>n.id===legal.target&&n.status==='captive');const item=peekDrop(p,'food');if(!n||!item||!addNpcGood(n,item)){log(s,'The prisoner cannot accept food.');break;}removeItem(p,'food');standingOnce(p,n,'food:'+n.id,1);trustChange(s,n.id,p.id,2,'Given food');recordDeed(p,'kindness','fed:'+n.id);log(s,'Prisoner: Thank you for the food. The cell remains locked until you find a key.');break;}
     case 'free-prisoner':{
       const npc=s.prisoners.find(n=>n.id===legal.target&&n.status==='captive');
-      if(!npc||p.keys<1)throw new Error('A jail key is required to free this captive.');p.keys--;
+      if(!npc||p.keys<1)throw new Error('A jail key is required to free this captive.');p.keys--;noteItemUse(s,p,'key');
       releaseCaptive(s,npc,p);tile(s,p).prisoner=null;
       log(s,p.name+' used one jail key to free a captive. The captive chose to '+(npc.role==='guide'?'act as a guide':npc.role==='courier'?'act as a courier':npc.role==='hostile'?'remain hostile':'wander independently')+'.');
       if(npc.role==='guide')log(s,'The freed guide is available for paid clues.');
@@ -2520,7 +2604,7 @@ function applyCoreInternal(s,id,action){
       if(!finishCourtDance(s,p,s.clock??0))throw Error('The dance is still underway.');recordDeed(p,'kindness','masquerade-dance');log(s,p.ballMessage);break;
     }
     case 'jam-gears':{
-      if(aligned(s.clock??0)){recordDeed(p,'clever','stopped-gauntlet');p.jewel=false;s.gearsStopped=true;log(s,'The jewel jams the gears. The gauntlet stops for everyone.');}
+      if(aligned(s.clock??0)){noteItemUse(s,p,'jewel');recordDeed(p,'clever','stopped-gauntlet');p.jewel=false;s.gearsStopped=true;log(s,'The jewel jams the gears. The gauntlet stops for everyone.');}
       else{log(s,'The teeth strike you! You keep the jewel.');damagePlayer(s,p,6,true);}
       break;
     }
@@ -2533,15 +2617,16 @@ function applyCoreInternal(s,id,action){
     case 'take-fire-mail':p.fireMail=true;p.fireMailEquipped=false;p.fireMailCondition=FIRE_ARMOR_MAX;log(s,p.name+' found fire-resistant armor. Equip it before facing the dragon.');break;
     case 'free-seer':{
       const seer=coCellmates(s,p).find(n=>n.seer);
-      p.keys--;releaseCaptive(s,seer,p);break;
+      p.keys--;releaseCaptive(s,seer,p);noteItemUse(s,p,'key');break;
     }
     case 'scry-mana':case 'scry-relic':{
       if(!scryActions(s,p).some(a=>a.kind===legal.kind&&a.to===legal.to))throw Error('Only adjacent scry is available.');
       if(legal.kind==='scry-mana')p.mana-=SCRY_COST;else if(!removeItem(p,'scry-relic'))throw Error('Scry relic missing.');
+      if(legal.kind==='scry-relic')noteItemUse(s,p,'scry-relic');
       p.magicGlimpse=makeGlimpse(s,p,legal.to,adjacentDanger);soundCue(s,p,'magic',true);log(s,p.name+' glimpsed an adjacent chamber in private.');break;
     }
-    case 'use-mana-crystal-here':{const i=groundManaIndex(s,p);if(i<0||!magicUser(p)||p.mana>=p.maxMana)throw Error('No loose mana crystal available.');tile(s,p).stash.splice(i,1);restoreMana(p,MANA_CRYSTAL_RESTORE);soundCue(s,p,'magic',true);log(s,p.name+' consumed one visible mana crystal in this chamber.');const encounter=guardEncounterAt(s,p);if(encounter?.phase==='fight'){if(p.pendingGuardCounter===encounter.g.id)delete p.pendingGuardCounter;incomingBattle(s,encounter.g,p,true);log(s,'The guard struck while '+p.name+' recovered.');}break;}
-    case 'use-mana-crystal':{if(!magicUser(p)||p.mana>=p.maxMana||!removeItem(p,'mana-crystal'))throw Error('Mana crystal cannot be used.');restoreMana(p,MANA_CRYSTAL_RESTORE);soundCue(s,p,'magic',true);log(s,p.name+' consumed a mana crystal.');break;}
+    case 'use-mana-crystal-here':{const i=groundManaIndex(s,p);if(i<0||!magicUser(p)||p.mana>=p.maxMana)throw Error('No loose mana crystal available.');tile(s,p).stash.splice(i,1);restoreMana(p,MANA_CRYSTAL_RESTORE);soundCue(s,p,'magic',true);log(s,p.name+' consumed one visible mana crystal in this chamber.');noteItemUse(s,p,'mana-crystal');const encounter=guardEncounterAt(s,p);if(encounter?.phase==='fight'){if(p.pendingGuardCounter===encounter.g.id)delete p.pendingGuardCounter;incomingBattle(s,encounter.g,p,true);log(s,'The guard struck while '+p.name+' recovered.');}break;}
+    case 'use-mana-crystal':{if(!magicUser(p)||p.mana>=p.maxMana||!removeItem(p,'mana-crystal'))throw Error('Mana crystal cannot be used.');restoreMana(p,MANA_CRYSTAL_RESTORE);soundCue(s,p,'magic',true);log(s,p.name+' consumed a mana crystal.');noteItemUse(s,p,'mana-crystal');break;}
     case 'scry':{
       p.vision={level:p.level,pos:legal.to};
       const tile=s.boards[p.level][legal.to];
@@ -2549,11 +2634,11 @@ function applyCoreInternal(s,id,action){
         ...s.monsters.filter(m=>m.hp>0&&m.level===p.level&&m.pos===legal.to).map(m=>m.name),
         ...s.guards.filter(g=>g.level===p.level&&g.hp>0&&[g.a,g.b].includes(legal.to)).map(()=> 'guard')].filter(Boolean);
       p.vision.text='Room '+(legal.to+1)+' · '+(features.join(', ')||'No visible threats or supplies');
-      saveClue(s,p,'Seer Stone',p.vision.text);break;
+      saveClue(s,p,'Seer Stone',p.vision.text,visitNote(p.vision));break;
     }
     case 'jail-break':{
       const rescued=coCellmates(s,p);
-      p.keys--;p.jailTurns=0;delete p.custody;const origin=p.jailOrigin;p.jailOrigin=null;
+      p.keys--;noteItemUse(s,p,'key');p.jailTurns=0;delete p.custody;const origin=p.jailOrigin;p.jailOrigin=null;
       p.level=origin.level;p.pos=origin.pos;reawaken(s,p);discover(s,p);s.ap=0;
       for(const n of rescued)releaseCaptive(s,n,p,{escape:true});
       if(rescued.length)log(s,'The same jail key also freed '+rescued.length+' cellmate'+(rescued.length===1?'':'s')+'; they left the cell with you.');
@@ -2610,7 +2695,8 @@ function applyCoreInternal(s,id,action){
         log(s,p.name+' defeated the doorway guard. Spare or finish the guard; the passage is open.');
       }
       else {
-        if(s.deferGuardCounterFor===p.id){p.pendingGuardCounter=guard.id;log(s,p.name+' struck the guard for '+damage+' damage; the guard waits until your bonus turn.');}else{if(p.pendingGuardCounter===guard.id)delete p.pendingGuardCounter;distrust(s,p.id,guard.id);incomingBattle(s,guard,p,true);log(s,p.name+' struck the guard for '+damage+' damage; the guard struck back.');}
+        // An attack and the surviving opponent's response are one complete action, even with an armed bonus token.
+        if(p.pendingGuardCounter===guard.id)delete p.pendingGuardCounter;distrust(s,p.id,guard.id);incomingBattle(s,guard,p,true);log(s,p.name+' struck the guard for '+damage+' damage; the guard struck back.');
         if(!p.jailTurns&&!mercyAlready&&p.hp<=p.maxHp/2){
           p.guardEncounter.mercyOffered=true;log(s,'Guard: Yield and I will spare you. You can go to jail or keep fighting.');
         }
@@ -2661,7 +2747,7 @@ function applyCoreInternal(s,id,action){
       log(s,p.name+' walked away from the guarded doorway.');break;
     }
     
-    case 'unlock-keyed-passage':{const room=tile(s,p);if(!room.keyedPassage||room.keyedPassage.open||!removeItem(p,'key'))throw Error('A key and unopened passage are required.');room.keyedPassage.open=true;room.stash.push(...keyedPassageLoot(p.level,p).map(item=>({...item,rewardOwners:[p.id]})));recordDeed(p,'clever','keyed-passage:'+p.level+':'+p.pos);soundCue(s,p,'chest',true);log(s,p.name+' opened the hidden keyed passage and earned a treasure chest.');break;}
+    case 'unlock-keyed-passage':{const room=tile(s,p);if(!room.keyedPassage||room.keyedPassage.open||!removeItem(p,'key'))throw Error('A key and unopened passage are required.');room.keyedPassage.open=true;noteItemUse(s,p,'key');room.stash.push(...keyedPassageLoot(p.level,p).map(item=>({...item,rewardOwners:[p.id]})));recordDeed(p,'clever','keyed-passage:'+p.level+':'+p.pos);soundCue(s,p,'chest',true);log(s,p.name+' opened the hidden keyed passage and earned a treasure chest.');break;}
     case 'search-cache':{const room=tile(s,p);room.searchedCache=true;if(room.hiddenGold){room.gold=(room.gold||0)+room.hiddenGold;delete room.hiddenGold;log(s,p.name+' found concealed gold. It is available to whoever collects it first.');}else log(s,p.name+' searched the hex but found no hidden cache.');break;}
     case 'attempt-unmasked-ball':{if(p.mask||s.boards[p.level][legal.to]?.grandChamber!=='Masquerade Ball')throw Error('Invalid masquerade entry.');log(s,'The ball guards caught '+p.name+' without a mask. To the rack!');capturePlayer(s,p,true,false);break;}
     case 'petition-crown':log(s,'King: You have not earned my respect. To the rack!');capturePlayer(s,p,true,false);break;
@@ -2722,10 +2808,7 @@ function applyCoreInternal(s,id,action){
     case 'drink-here':{
       const t=tile(s,p);let contents,source;
       if(t.flask){contents=t.flask;t.flask=null;}else ({contents,source}=t.stash.splice(t.stash.findIndex(x=>x.kind==='flask'&&x.contents!==FAIRY_WATER&&eligibleReward(p,x)),1)[0]);
-      if(contents==='poison'&&source)trustChange(s,p.id,source,-3,'Received poison');
-      if(contents==='poison'){poisonPlayer(p);log(s,p.name+' drank a poisoned flask! Health, strength and energy fell.');}
-      else if(contents==='healing-potion'){healingPotion(s,p);log(s,p.name+' drank a healing potion and recovered health, strength and energy.');}
-      else{restore(p,3,6,8);log(s,p.name+' drank fresh water directly from the room.');}break;
+      drinkSupply(s,p,{contents,source});break;
     }
     case 'equip-spare-weapon':case 'equip-spare-helmet':case 'equip-spare-armor':case 'equip-spare-shield':case 'equip-carried-weapon':case 'equip-quest-blade':case 'equip-quest-lance':case 'equip-fire-mail':case 'equip-quest-shield':{
      let ok=false;
@@ -2742,20 +2825,19 @@ function applyCoreInternal(s,id,action){
      }
      if(!ok)throw Error('Cannot equip that item.');
      log(s,p.name+' prepared equipment.');
+     const equipment=legal.kind.includes('lance')?'lance':legal.kind.includes('blade')?'weapon':legal.kind.includes('mail')?'armor':legal.kind.includes('helmet')?'helmet':legal.kind.includes('armor')?'armor':legal.kind.includes('shield')?'shield':'weapon';
+     noteItemUse(s,p,equipment,'equips');
+     if(legal.label)s.awards.at(-1).label=legal.label.replace(/^Equip\s+/i,'');
      const encounter=guardEncounterAt(s,p);if(encounter?.phase==='fight'){if(p.pendingGuardCounter===encounter.g.id)delete p.pendingGuardCounter;incomingBattle(s,encounter.g,p,true);log(s,'The guard struck while '+p.name+' changed equipment.');}
      break;
     }
     case 'eat':eatRation(s,p,removeItem(p,'food'));break;
     case 'eat-stored-fish':eatRation(s,p,removeItem(p,'stored-fish'));break;
-    case 'drink-ale':removeItem(p,'ale');restore(p,0,0,4);log(s,p.name+' drank ale and regained energy.');break;
+    case 'drink-ale':removeItem(p,'ale');restore(p,0,0,4);log(s,p.name+' drank ale and regained energy.');noteItemUse(s,p,'ale','drinks',0);break;
     case 'eat-mushroom':eatMushroom(s,p,removeItem(p,'mushroom'));break;
     case 'eat-mushroom-here':{const t=tile(s,p),[item]=t.stash.splice(t.stash.findIndex(x=>x.kind==='mushroom'&&eligibleReward(p,x)),1);eatMushroom(s,p,item);break;}
     case 'drink':{
-      const {contents,source}=consumeOrdinaryFlask(p);
-      if(contents==='poison'&&source)trustChange(s,p.id,source,-3,'Received poison');
-      if(contents==='poison'){poisonPlayer(p);log(s,p.name+' drank a poisoned flask! Health, strength and energy fell.');}
-      else if(contents==='healing-potion'){healingPotion(s,p);log(s,p.name+' drank a healing potion and recovered health, strength and energy.');}
-      else {restore(p,3,6,8);log(s,p.name+' drank fresh water and recovered health, strength and energy.');}break;
+      drinkSupply(s,p,consumeOrdinaryFlask(p));break;
     }
     case 'heal':{const ally=[...s.players,...s.monsters,...s.prisoners,...s.guards].find(x=>x.id===legal.target);if(!spendHealing(p,ally))throw Error('Healing reserve or target unavailable.');for(const enemy of [...s.monsters,...s.guards])if(enemy.hp>0&&enemy.rewardParticipants?.includes(ally.id)&&enemy.level===ally.level&&((enemy.pos??enemy.a)===ally.pos||enemy.b===ally.pos))participate(enemy,p);recordDeed(p,'kindness','healed:'+ally.id);log(s,p.name+' healed '+ally.name+'.');break;}
     case 'end':if(p.jailTurns>0){p.jailTurns--;log(s,p.name+(p.jailTurns?' waits in '+(p.custody==='rack'?'the rack':'jail')+'; '+p.jailTurns+' lost turn(s) remain.':' served three turns and is released at the level entrance.'));if(!p.jailTurns){p.jailOrigin=null;delete p.custody;}}s.ap=0;break;
@@ -2767,10 +2849,12 @@ function applyCoreInternal(s,id,action){
   return legal;
 }
 function eatRation(s,p,item){
- const fine=item?.quality==='fine';p.healthMeter=Math.min(48,(p.healthMeter??48)+(fine?48:40));restore(p,fine?7:4,fine?6:4,fine?8:5);log(s,p.name+(fine?' ate fine rations.':' ate food and recovered health, strength and energy.'));
+ const before=p.hp;const fine=item?.quality==='fine';p.healthMeter=Math.min(48,(p.healthMeter??48)+(fine?48:40));restore(p,fine?7:4,fine?6:4,fine?8:5);log(s,p.name+(fine?' ate fine rations.':' ate food and recovered health, strength and energy.'));
+ noteItemUse(s,p,item?.kind==='stored-fish'?'stored-fish':{kind:'food',quality:item?.quality},'eats',p.hp-before);
 }
 function eatMushroom(s,p,item){
  if(!item)return;
+ const before=p.hp;
  if(item.contents!=='poison'){restore(p,magicUser(p)?p.maxHp:Math.floor(p.maxHp/2),2,4);emitMagicCue(s,p,'mushroom-heal');p.healthMeter=Math.min(48,(p.healthMeter??48)+12);}
  switch(item.contents){
   case 'common':log(s,p.name+' ate a nourishing mushroom.');break;
@@ -2778,6 +2862,7 @@ function eatMushroom(s,p,item){
   case 'revival':restore(p,0,p.maxStrength,12);if(magicUser(p))restoreMana(p,p.maxMana);log(s,p.name+' recovered health and full strength from a revival mushroom.');break;
   case 'poison':p.strength=Math.max(0,p.strength-3);p.energy=Math.max(0,p.energy-4);p.hp=Math.max(1,p.hp-1);if(item.source)trustChange(s,p.id,item.source,-3,'Received poison');log(s,p.name+' ate a poisoned mushroom.');break;
  }
+ noteItemUse(s,p,{kind:'mushroom'},'eats',p.hp-before);s.awards.at(-1).label=item.contents==='poison'?'a poisoned mushroom':'a mushroom';
 }
 function capturePlayer(s,p,duringAction=false,loseGold=true,defeatCause=null){
   const custody=p.guardEncounter?.target;

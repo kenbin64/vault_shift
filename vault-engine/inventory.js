@@ -65,18 +65,36 @@ export function itemWeight(item){
     default:throw new Error('Unknown inventory item');
   }
 }
-export function inventoryStats(p){
-  const bags=personalBags(p),weapons=p.spareWeapons||[],spells=p.spareSpells||[],armor=p.spareArmor||[];
-  const items=[
+function slotItems(p){
+  const weapons=p.spareWeapons||[],spells=p.spareSpells||[],armor=p.spareArmor||[],ordinal={};
+  return [
     ...weapons.map(rank=>({kind:'weapon',rank})),...spells.map(rank=>({kind:'spell',rank})),...armor.map(rank=>({kind:'armor',rank})),...(p.spareHelmets||[]).map(rank=>({kind:'helmet',rank})),...(p.spareShields||[]).map(item=>({kind:'shield',rank:item.rank})),
-    ...Array.from({length:p.fishingRods||0},()=>({kind:'fishing-rod'})),...Array.from({length:p.fishingBait||0},()=>({kind:'fishing-bait'})),...Array.from({length:p.pixieDust||0},()=>({kind:'pixie-dust'})),...Array.from({length:p.turnTokens||0},()=>({kind:'turn-token'})),...Array.from({length:p.scryRelics||0},()=>({kind:'scry-relic'})),...Array.from({length:p.manaCrystals||0},()=>({kind:'mana-crystal'})),...(p.sigils||[]).map(symbol=>({kind:'sigil',symbol})),...Array.from({length:p.ale||0},()=>({kind:'ale'})),...Array.from({length:p.food},()=>({kind:'food'})),...p.flasks.map(()=>({kind:'flask'})),...(p.mushrooms||[]).map(()=>({kind:'mushroom'})),...Array.from({length:p.gems||0},()=>({kind:'gem'})),...(p.torches||[]).map(()=>({kind:'torch'})),...Array.from({length:p.flint||0},()=>({kind:'flint'})),...Array.from({length:p.keys},()=>({kind:'key'})),
+    ...Array.from({length:p.fishingRods||0},()=>({kind:'fishing-rod'})),...Array.from({length:p.fishingBait||0},()=>({kind:'fishing-bait'})),...Array.from({length:p.pixieDust||0},()=>({kind:'pixie-dust'})),...Array.from({length:p.turnTokens||0},()=>({kind:'turn-token'})),...Array.from({length:p.scryRelics||0},()=>({kind:'scry-relic'})),...Array.from({length:p.manaCrystals||0},()=>({kind:'mana-crystal'})),...(p.sigils||[]).map(symbol=>({kind:'sigil',symbol})),...Array.from({length:p.ale||0},()=>({kind:'ale'})),...Array.from({length:p.food},(_,i)=>({kind:'food',...(p.foodQuality?.[i]==='fine'?{quality:'fine'}:{})})),...p.flasks.map(x=>({kind:'flask',...(x?.known===true?{known:true,contents:x.contents}:{})})),...(p.mushrooms||[]).map(x=>({kind:'mushroom',...(x?.known===true?{known:true,contents:x.contents}:{})})),...Array.from({length:p.gems||0},()=>({kind:'gem'})),...(p.torches||[]).map(x=>({kind:'torch',fuel:x.fuel})),...Array.from({length:p.flint||0},()=>({kind:'flint'})),...Array.from({length:p.keys},()=>({kind:'key'})),
     ...(p.gold?[{kind:'relic',qty:p.gold}]:[])
-  ];
+  ].map(item=>({...item,index:ordinal[item.kind]=(ordinal[item.kind]??-1)+1}));
+}
+export function inventoryStats(p){
+  const bags=personalBags(p),items=slotItems(p);
   const equipped=[...(p.activeTorch?[{kind:'torch'}]:[]),...(p.weapon?[{kind:'weapon',rank:p.weapon,light:p.race==='Halfling'}]:[]),...(p.spell?[{kind:'spell',rank:p.spell}]:[]),...(p.armor?[{kind:'armor',rank:p.armor}]:[]),...(p.helmet?[{kind:'helmet',rank:p.helmet}]:[]),...(p.shield?[{kind:'shield',rank:p.shield}]:[])];
   const tackle=p.tackleBag?[{kind:'tackle-bag'},...Array.from({length:p.fishingCatch||0},()=>({kind:'stored-fish'}))]:[];
   const total=[...items,...equipped,...tackle,...bags.map(capacity=>({kind:'bag',capacity}))].reduce((sum,item)=>sum+itemWeight(item),0);
   const weight=Math.round(total*100)/100,weightLimit=p.strength*2,slots=items.length,bagUnits=bags.reduce((sum,capacity)=>sum+bagUnitsFor(capacity),0),slotLimit=Math.min(PERSONAL_BAG_UNITS*SMALL_BAG_SLOTS,bags.length?bags.reduce((sum,capacity)=>sum+capacity,0):(p.handCarry||0));
   return {weight,weightLimit,slots,slotLimit,bags:bags.length,bagUnits,maxBagUnits:PERSONAL_BAG_UNITS,smallBags:bags.filter(x=>x===SMALL_BAG_SLOTS).length,largeBags:bags.filter(x=>x===LARGE_BAG_SLOTS).length,overweight:weight>weightLimit+1e-9||slots>slotLimit};
+}
+// Physical bag capacities are real; item addresses are a deterministic view of
+// the existing pooled slots, not saved player-controlled placement. No mutation.
+export function belongingsView(p){
+ const items=slotItems(p),load=inventoryStats(p),physical=personalBags(p);
+ let offset=0,remaining=load.slotLimit,bagOffset=0;
+ const bags=physical.map((capacity,index)=>{
+  const starter=index===0&&(p.starterBag??6)>0,id=starter?'starter':'bag-'+(++bagOffset),usable=Math.min(capacity,remaining);
+  const contents=items.slice(offset,offset+usable);offset+=usable;remaining-=usable;
+  return {id,starter,capacity,usable,slots:contents.length,items:contents};
+ });
+ const hands=physical.length?null:{capacity:load.slotLimit,items:items.slice(0,load.slotLimit)};
+ if(hands)offset=load.slotLimit;
+ const tackle=p.tackleBag?{capacity:6,items:Array.from({length:p.fishingCatch||0},(_,index)=>({kind:'stored-fish',index}))}:null;
+ return {bags,hands,tackle,overflow:items.slice(offset)};
 }
 function put(p,item){
   switch(item.kind){

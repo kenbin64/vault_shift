@@ -165,9 +165,9 @@ body{height:100dvh;overflow:hidden}#layout{display:flex;flex:1;min-height:150px}
 
 .grab-reason{padding:3px 5px;color:#ffd49c;line-height:1.3}
 
-#acquisition-scene{position:absolute;inset:0;z-index:20;pointer-events:auto;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;padding:14px;background:linear-gradient(0deg,#0c0b20ee,transparent 33%,transparent 80%,#0c0b2055);gap:9px}
-#acquisition-scene strong{font:800 clamp(17px,3.3vw,29px) Georgia,serif;color:#ffe3a6;text-shadow:0 2px 4px #001;text-align:center;background:#17142fbe;padding:8px 12px;border-radius:10px}
-#acquisition-scene button{padding:5px 10px;min-height:34px;background:#231c36;color:#fff0cb}
+#acquisition-scene{position:absolute;inset:0;z-index:20;pointer-events:none;display:flex;flex-direction:column;justify-content:space-between;align-items:center;box-sizing:border-box;padding:max(58px,calc(52px + env(safe-area-inset-top))) 14px max(58px,calc(52px + env(safe-area-inset-bottom)));background:linear-gradient(0deg,#0c0b20ee,transparent 33%,transparent 80%,#0c0b2055);gap:9px}
+#acquisition-scene strong{font:800 clamp(17px,3.3vw,29px) Georgia,serif;color:#ffe3a6;text-shadow:0 2px 4px #001;text-align:center;background:#17142fbe;padding:8px 12px;border-radius:10px;max-width:100%;overflow-wrap:anywhere}
+#acquisition-scene button{pointer-events:auto;padding:5px 10px;min-height:34px;background:#231c36;color:#fff0cb}
 
 #guard-choices:not([hidden]){display:flex;flex-wrap:wrap;align-items:center;gap:5px;max-width:min(54vw,510px)}#guard-choices small{flex-basis:100%}#guard-choices button{font-size:12px;min-height:34px}@media(max-width:740px){#guard-choices:not([hidden]){max-width:100%;justify-content:center}}
 
@@ -488,3 +488,26 @@ body.in-game #mobile-game-menu[hidden]{display:none!important}
 @media(max-width:500px){.waiting-player{gap:.35rem}.wizard-actions button{min-height:44px}}
 
 #contextual-dice:has(.battle-scene)>button:last-child,#battle-report-dialog>button:last-child{position:sticky;bottom:0;background:#25374a;z-index:1}
+/* Belongings are inspected in-place: one bag or one selected item at a time. */
+#item-dialog .bag-container{cursor:pointer;min-height:108px}
+#item-dialog .bag-container strong{font-size:12px}
+#item-dialog .bag-item{cursor:pointer;min-height:102px}
+#item-dialog .bag-item[aria-pressed="true"]{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}
+#item-dialog .bag-item-actions{border-top:1px solid #435572;padding-top:8px;margin-top:8px}
+#item-dialog .bag-back,#item-dialog .locker-action{margin:5px 5px 5px 0}
+
+
+/* Merchant stock starts with category choices; only the selected category expands. */
+.market-stock-screen,.market-counter-choices{display:grid;gap:.5rem}
+.market-category-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem}
+.market-category-grid button{display:grid;justify-items:center;align-content:center;gap:.2rem;min-width:0}
+.market-portrait{object-fit:contain;width:44px;height:44px;vertical-align:middle}
+.market-stock-list{display:grid;gap:.35rem}.market-stock-list .market-stock-button{text-align:left;display:flex;align-items:center;gap:.35rem}
+.market-stock-button{min-height:44px;text-wrap:wrap}
+.market-item-closeup{display:grid;justify-items:center;text-align:center;padding:.35rem;gap:.15rem;background:#101b2d;border-radius:.5rem}
+.market-item-closeup .market-portrait{width:min(150px,80%);height:100px}
+.market-final-actions{display:flex;flex-wrap:wrap;gap:.3rem}
+.market-counter-choices[hidden],.market-final-actions[hidden]{display:none}
+.market-counter-choices select{min-width:0;width:100%;background:#121c2c;color:#fff5dc}
+
+.action-drilldown{display:grid;gap:.35rem;min-width:0;margin:.25rem 0}.action-drilldown button{min-width:0;min-height:34px;text-align:left;white-space:normal}.action-drilldown strong{font-size:.9rem}

@@ -1,5 +1,5 @@
 import {openingBotAction,needsForestCure} from './guided-opening.js';
-import {log} from './rules.js';
+import {log,noteItemUse} from './rules.js';
 import {projectChestGear} from './chest-rewards.js';
 import {courtNeedsMask} from './court.js';
 import {isMagical} from './magical.js';
@@ -376,11 +376,25 @@ export function executeTurn(state,id,action,{trace=null,holdTurn=false}={}){
   const wantBonus=action.useTurnToken===true,oldActor=active(state);
   if(action.useTurnToken!==undefined&&typeof action.useTurnToken!=='boolean')throw new Error('Invalid turn token request.');
   if(wantBonus&&(!(oldActor.turnTokens>0)||state.bonusTurn===id||oldActor.jailTurns||oldActor.castleAlert||['end','submit-jail','court-flee','court-surrender'].includes(action.kind)))throw new Error('A turn token is unavailable for this action.');
-  const next=structuredClone(state);retireProhibitedCouriers(next);next.interactionEvents=[];next.battleEvents=[];next.privateLogActor=id;if(wantBonus)next.deferGuardCounterFor=id;
-  applyCore(next,id,action);delete next.deferGuardCounterFor;const actor=next.players.find(p=>p.id===id);
+  const next=structuredClone(state);retireProhibitedCouriers(next);next.interactionEvents=[];next.battleEvents=[];next.privateLogActor=id;delete next.deferGuardCounterFor;
+  applyCore(next,id,action);const actor=next.players.find(p=>p.id===id);
+  // Resolve the attacked resident's autonomous response before this adventurer's
+  // transaction completes, not at the end of another player's turn.
+  if(['attack','attack-magic','cast-relic','subdue-enemy'].includes(action.kind)){
+    const foe=next.monsters.find(m=>m.id===action.target&&m.id!=='boss'&&m.hp>0);
+    if(foe&&!actor.jailTurns){
+      const options=monsterActions(next,foe),counter=options.find(a=>['attack','defend-magic','hex'].includes(a.kind)&&a.target===id);
+      if(counter){
+        let response=monsterDecision(next,foe);
+        if(response.target&&response.target!==id)response=counter;
+        applyMonster(next,foe.id,response);
+        foe.lastResponseRound=next.round;
+      }
+    }
+  }
   // A still-pending merchant negotiation is a revision, but not a completed turn.
   // Only the terminal outcome consumes an action point, bonus or world tick.
-  if(next.ap===1&&actor.marketQuote&&['market-ask','market-ask-gold','market-sell','market-counter'].includes(action.kind)){
+  if(next.ap===1&&actor.marketQuote&&['market-ground-ask','market-ask','market-ask-gold','market-sell','market-counter','market-barter-counter'].includes(action.kind)){
     next.lastMove=publicMove(next,id,action);next.revision++;if(trace)next.aiTrace=trace;
     delete next.privateLogActor;return next;
   }
@@ -390,17 +404,18 @@ export function executeTurn(state,id,action,{trace=null,holdTurn=false}={}){
   }
   if(next.ap!==0)throw new Error('An accepted action must use exactly one action point.');next.committedActions=(next.committedActions??0)+1;actor.actionsTaken=(actor.actionsTaken??0)+1;
   if(state.bonusTurn===id){delete next.bonusTurn;resolvePendingGuardCounter(next,actor);}
-  if(wantBonus&&next.phase==='playing'&&!actor.jailTurns){if(!removeItem(actor,'turn-token'))throw new Error('Keep one turn token for the bonus action.');next.pendingBonus=id;log(next,actor.name+' spent one turn token for a single bonus action.',id);}
+  if(wantBonus&&next.phase==='playing'&&!actor.jailTurns){if(!removeItem(actor,'turn-token'))throw new Error('Keep one turn token for the bonus action.');next.pendingBonus=id;noteItemUse(next,actor,'turn-token');log(next,actor.name+' spent one turn token for a single bonus action.',id);}
   else if(wantBonus){resolvePendingGuardCounter(next,actor);}
   next.lastMove=publicMove(next,id,action);if(next.phase==='playing')openCastlePortals(next);next.revision++;if(trace)next.aiTrace=trace;
   if(holdTurn&&next.phase==='playing'&&next.ap===0){delete next.privateLogActor;next.dialogueTurn=id;return next;}
   return finishTurn(next);
 }
-export function dismissDialogueTurn(state,id,{unspoken=false}={}){
+export function dismissDialogueTurn(state,id,{unspoken=false,acknowledge=false}={}){
   if(state.phase!=='playing'||!state.dialogueTurn||state.dialogueTurn!==id||active(state).id!==id)
     throw new Error('Only the adventurer who started the dialogue can dismiss it.');
   const next=structuredClone(state);
   delete next.dialogueTurn;if(!unspoken)next.revision++;
+  if(acknowledge)log(next,active(next).name+': So be it.',id);
   return finishTurn(next);
 }
 function finishTurn(next){
@@ -411,8 +426,8 @@ function finishTurn(next){
     const bonus=next.pendingBonus===actor.id;delete next.pendingBonus;const wrap=endTurn(next,{retainActor:bonus});if(bonus&&!actor.jailTurns)next.bonusTurn=actor.id;else if(bonus){receive(actor,{kind:'turn-token'});resolvePendingGuardCounter(next,actor);delete next.bonusTurn;}
     assessThrone(next,actor);
     if(wrap&&next.phase==='playing'){
-      const acted=new Set();
-      for(const n of [...next.guards,...next.monsters])if(n.level>0&&n.type!=='boss'&&hostileGuard(n)){
+      const acted=new Set(next.monsters.filter(m=>m.lastResponseRound===next.round-1).map(m=>m.id));
+      for(const n of [...next.guards,...next.monsters])if(!acted.has(n.id)&&n.level>0&&n.type!=='boss'&&hostileGuard(n)){
         const decision=royalAllegianceDecision(next,n);
         if(decision.kind!=='hold'){applyRoyalAllegiance(next,n.id,decision);acted.add(n.id);}
       }

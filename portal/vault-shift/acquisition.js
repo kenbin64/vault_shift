@@ -31,13 +31,13 @@ export function prop(kind){
    const o=new THREE.Mesh(geo,material(color,metal));o.position.set(x,y,z);o.userData.cinematicOwned=true;o.castShadow=true;o.receiveShadow=true;o.name=name;parent.add(o);return o;
  };
  switch(kind){
- case 'weapon':{
+ case 'blade':case 'weapon':{
    const blade=add(new THREE.BoxGeometry(.07,.53,.055),'#dbf0ff',0,.17,0,.7);
    add(new THREE.ConeGeometry(.045,.10,4),'#dbf0ff',0,.48,0,.7);
    add(new THREE.BoxGeometry(.25,.055,.065),'#edbb67',0,-.085,0,.5);
    add(new THREE.CylinderGeometry(.027,.031,.15,8),'#6e4439',0,-.185,0);blade.rotation.y=.2;break;}
- case 'spell':add(new THREE.OctahedronGeometry(.17),'#a99afa',0,.18,0,.35);break;
- case 'gem':add(new THREE.OctahedronGeometry(.15),'#df78d5',0,.16,0,.48);break;
+ case 'scry-relic':case 'mana-crystal':case 'spell':add(new THREE.OctahedronGeometry(.17),'#a99afa',0,.18,0,.35);break;
+ case 'jewel':case 'gem':add(new THREE.OctahedronGeometry(.15),'#df78d5',0,.16,0,.48);break;
  case 'relic':{
    const coin=add(new THREE.CylinderGeometry(.144,.144,.038,48),'#d9a535',0,.08,0,.82,group,'gold-coin');coin.rotation.x=Math.PI/2;
    for(const z of [-.020,.020])add(new THREE.TorusGeometry(.127,.007,8,48),'#f7d978',0,.08,z,.76,group,'raised-rim');
@@ -74,7 +74,12 @@ export function prop(kind){
    for(const x of [-.32,.32])for(const y of [.065,.415])add(rounded(.038,.038,.018,.006),GILT,x,y,.253,.3);
    let emblem=add(new THREE.OctahedronGeometry(.045),GILT,0,.20,.251,.25);emblem.scale.z=.22;
    break;}
- case 'shield':case 'armor':{const dome=add(new THREE.SphereGeometry(.16,20,12),'#bcd5e6',0,.07,0,.55);dome.scale.set(.9,1.15,.40);break;}
+ case 'helmet':{const dome=add(new THREE.SphereGeometry(.16,24,12,0,Math.PI*2,0,Math.PI/2),'#bac5cd',0,.02,0,.55);add(new THREE.CylinderGeometry(.17,.17,.035,24),'#c6d4dd',0,.01,0,.5);break;}
+ case 'lance':{add(new THREE.CylinderGeometry(.022,.03,.85,12),'#77513b',0,.14);add(new THREE.ConeGeometry(.07,.20,8),'#c8dbec',0,.64,0,.5);break;}
+ case 'pixie-dust':{for(let i=0;i<7;i++){const a=i*2.4;add(new THREE.OctahedronGeometry(.045),'#ffd76d',Math.cos(a)*.11,.12+i*.035,Math.sin(a)*.10,.32);}break;}
+ case 'fire-mail':case 'shield':case 'armor':{const dome=add(new THREE.SphereGeometry(.16,20,12),'#bcd5e6',0,.07,0,.55);dome.scale.set(.9,1.15,.40);break;}
+ case 'ankh':add(new THREE.TorusGeometry(.065,.015,12,24),'#e9c366',0,.28,0,.55);add(new THREE.BoxGeometry(.04,.22,.035),'#e9c366',0,.13,0,.55);add(new THREE.BoxGeometry(.18,.04,.035),'#e9c366',0,.20,0,.55);break;
+ case 'mask':{const mask=add(new THREE.SphereGeometry(.15,20,12),'#b48ad8',0,.13,0,.5);mask.scale.set(1.2,.6,.3);for(const x of [-.065,.065])add(new THREE.SphereGeometry(.037,12,8),'#282234',x,.15,.044);break;}
  case 'key':add(new THREE.TorusGeometry(.065,.018,12,20),'#ffd76b',0,.18,0,.65);add(new THREE.BoxGeometry(.035,.18,.038),'#ecb853',0,.04,0,.6);add(new THREE.BoxGeometry(.083,.033,.04),'#ecb853',.035,-.04,0,.6);break;
  case 'fishing-rod':{const shaft=add(new THREE.CylinderGeometry(.012,.025,.75,12),'#bc8451',0,.10);shaft.rotation.z=-.4;add(new THREE.TorusGeometry(.06,.018,8,20),'#b8b8b6',-.09,-.18,.03,.45);break;}
  case 'fishing-bait':{const worm=add(new THREE.CapsuleGeometry(.045,.22,4,12),'#d0b590',0,.08);worm.rotation.z=.8;break;}
@@ -85,6 +90,7 @@ export function prop(kind){
  case 'mushroom':add(new THREE.CylinderGeometry(.04,.059,.12,12),'#e5bfa2',0,.04);{const cap=add(new THREE.SphereGeometry(.11,16,10),'#de865c',0,.13);cap.scale.y=.55;}break;
  case 'torch':add(new THREE.CylinderGeometry(.031,.023,.25,12),'#8a4e32',0,.06);add(new THREE.ConeGeometry(.068,.15,12),'#ffa751',0,.22);break;
  case 'flint':add(new THREE.DodecahedronGeometry(.10),'#8596a9',0,.08);break;
+ case 'stored-fish':{const body=add(new THREE.SphereGeometry(.13,16,10),'#78a9b9',0,.12,0,.3);body.scale.set(1.55,.55,.48);const tail=add(new THREE.ConeGeometry(.065,.16,3),'#628c9f',-.19,.12);tail.rotation.z=Math.PI/2;add(new THREE.SphereGeometry(.015,8,8),'#17202a',.14,.15,.055);break;}
  case 'food':{
    // A turned, painted wooden turkey drumstick with tapered meat and exposed bone.
    const shape=[[-.108,0],[-.097,.034],[-.060,.065],[-.022,.099],[.035,.119],[.097,.108],[.133,.073],[.147,.027],[.150,0]].map(([y,r])=>new THREE.Vector2(r,y));
@@ -93,14 +99,14 @@ export function prop(kind){
    for(const z of [-.034,.034]){const end=add(new THREE.SphereGeometry(.038,12,9),'#f0ddbc',.218,.116,z,0,group,'bone-knob');end.scale.set(1.23,.79,.92);}
    for(const x of [-.075,-.035,.004]){const grill=add(rounded(.008,.009,.070,.003),'#88471f',x,.229,0);grill.rotation.y=-.55;}
    break;}
- case 'starter-bag':case 'bag':{
+ case 'tackle-bag':case 'starter-bag':case 'bag':{
    const body=add(new THREE.SphereGeometry(.13,20,16),'#a46a3e',0,.14,0,0,group,'pouch');body.scale.set(1.05,1.02,.83);
    add(new THREE.CylinderGeometry(.084,.051,.065,16),'#b5814f',0,.274,0);
    const tie=add(new THREE.TorusGeometry(.061,.009,8,24),'#e2bd80',0,.253,0);tie.rotation.x=Math.PI/2;
    for(const sign of [-1,1]){const end=add(new THREE.CapsuleGeometry(.007,.075,4,8),'#e2bd80',sign*.032,.224,.065);end.rotation.z=sign*.35;}
    for(const z of [-.090,.090])add(rounded(.025,.16,.016,.006),'#734625',0,.11,z);
    break;}
- default:add(new THREE.OctahedronGeometry(.13),'#eed18a',0,.08);
+ default:add(new THREE.OctahedronGeometry(.13),'#eed18a',0,.08);group.userData.fallback=true;
  }
  return group;
 }
@@ -109,10 +115,14 @@ export class AcquisitionScene{
   this.view=view;this.container=container;this.effects=effects;this.queue=[];this.seen=new Set();
   this.reduced=matchMedia('(prefers-reduced-motion: reduce)');
   container.querySelector('button').onclick=()=>this.stop(true);
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&this.current){e.preventDefault();this.stop(true);}});
+  document.addEventListener('keydown',e=>{if(this.current){this.queue=[];this.stop(true);}});
+  // Let player input immediately dismiss the presentation, including their next turn.
+  document.addEventListener('pointerdown',e=>{if(this.current&&!container.contains(e.target)){this.queue=[];this.stop(true);}},true);
+
  }
  update(events,room,speech){
-  if(this.room!==room){this.stop(false);this.queue=[];this.room=room;this.seen.clear();}
+  if(this.room!==room){this.stop(false);this.queue=[];this.room=room;this.seen.clear();for(const e of events||[])this.seen.add(e.id);return;}
+
   this.speech=!!speech;
   if(this.speech&&this.current){
     // A spectator's in-flight cinematic must never cover someone else's held dialogue.
@@ -128,14 +138,19 @@ export class AcquisitionScene{
   const key=new THREE.DirectionalLight('#ffd2a0',3.5);key.position.set(-3,4,5);scene.add(key);
   const rim=new THREE.PointLight('#847bfa',17,7,1.5);rim.position.set(1.5,2.1,-1);scene.add(rim);
   const floor=new THREE.Mesh(new THREE.CylinderGeometry(1.38,1.48,.12,64),new THREE.MeshStandardMaterial({color:'#3a375d',metalness:.31,roughness:.49}));floor.position.y=-.06;floor.userData.cinematicOwned=true;scene.add(floor);
-  const actor=this.view.spawn(e.role);scene.add(actor);scene.updateMatrixWorld(true);
-  const hand=actor.getObjectByName('Hand001')||actor.getObjectByName('Hand.001')||actor.getObjectByName('Hand');
-  const pieces=[];actor.traverse(o=>{if(/^Sleeve/.test(o.name)||/^Hand/.test(o.name)||/^Shoulder/.test(o.name))pieces.push(o);});
+  const actor=e.figure?this.view.actorModel(e.figure,false):this.view.spawn(e.role);
+  if(e.figure&&e.scene!=='defeat')actor.traverse(o=>{if(['equipped-weapon','equipped-dragon-lance','equipped-quest-longsword','equipped-magic'].includes(o.name))o.visible=false;});
+  scene.add(actor);scene.updateMatrixWorld(true);
+  const hand=actor.getObjectByName('carved-hand')||actor.getObjectByName('Hand001')||actor.getObjectByName('Hand.001')||actor.getObjectByName('Hand');
+  const pieces=[];actor.traverse(o=>{if(/^Sleeve/.test(o.name)||/^Hand/.test(o.name)||/^Shoulder/.test(o.name)||/^carved-(upper-arm|forearm|hand|thumb|finger)$/.test(o.name)||o.name==='gilt-sleeve-cuff')pieces.push(o);});
   const preferred=pieces.filter(o=>o.getWorldPosition(new THREE.Vector3()).x>.15);
-  const grip=preferred.find(o=>o.name.startsWith('Hand'))||hand;
+  const grip=preferred.find(o=>o.name.startsWith('Hand')||o.name==='carved-hand')||hand;
   const arm=new THREE.Group();scene.add(arm);arm.position.set(grip?.getWorldPosition(new THREE.Vector3()).x<0?-.33:.33,1.16,0);
+  const shoulder=preferred.find(o=>o.name==='carved-upper-arm');
+  if(shoulder){const shoulderPoint=shoulder.getWorldPosition(new THREE.Vector3());arm.position.copy(shoulderPoint);arm.position.y+=.12;scene.updateMatrixWorld(true);}
+  const restArmY=arm.position.y;
   for(const limb of preferred)arm.attach(limb);
-  const held=e.scene==='defeat'?new THREE.Group():prop(e.kind);scene.add(held);
+  const held=e.scene==='defeat'?new THREE.Group():prop(e.kind);scene.add(held);if(held.userData.fallback)held.visible=false;
   let chest=null,lid=null;
   if(e.fromChest){
    chest=this.view.spawn('chest');chest.position.set(.72,.02,.52);scene.add(chest);scene.updateMatrixWorld(true);
@@ -143,18 +158,19 @@ export class AcquisitionScene{
    if(top){lid=new THREE.Group();chest.add(lid);lid.position.set(0,.50,-.25);lid.attach(top);}
   }
   const camera=new THREE.PerspectiveCamera(37,1,.1,25);
-  this.current={e,scene,camera,arm,grip,held,chest,lid,start:now,revealed:false};
+  this.current={e,scene,camera,arm,restArmY,grip,held,chest,lid,start:now,revealed:false};
   this.container.hidden=false;this.container.dataset.phase='opening';
   if(e.fromChest)this.effects.play('chest');
-  this.container.querySelector('strong').textContent=e.fromChest?'Opening the chest…':'A new discovery…';
-  this.container.querySelector('button').focus({preventScroll:true});
+  this.container.querySelector('strong').textContent=e.fromChest?'Opening the chest…':e.scene==='use'?e.name+' '+e.verb+' '+e.label:'A new discovery…';
   return true;
  }
  reveal(c){
   if(c.revealed)return;
   c.revealed=true;this.container.dataset.phase='acquired';
-  this.container.querySelector('strong').textContent=c.e.name+(c.e.scene==='defeat'?' defeats ':' acquires ')+c.e.label+'!';
-  this.effects.play(c.e.scene==='defeat'?'victory':'loot');
+  const e=c.e;
+  const outcome=e.healthDelta===null||e.healthDelta===undefined?'':e.healthDelta>0?' for '+e.healthDelta+' health':e.healthDelta<0?', losing '+(-e.healthDelta)+' health':', no health gained';
+  this.container.querySelector('strong').textContent=e.name+' '+(e.scene==='defeat'?'defeats':e.scene==='use'?e.verb:'acquires')+' '+e.label+outcome+'!';
+  this.effects.play(e.healthDelta<0?'hit':e.scene==='defeat'?'victory':'loot');
  }
  stop(skip){
   const c=this.current;if(c){
@@ -176,15 +192,15 @@ export class AcquisitionScene{
   const reach=c.chest&&!reduced?ease((elapsed-370)/245)*(1-ease((elapsed-655)/230)):0;
   if(c.lid)c.lid.rotation.x=-1.36*(reduced?1:ease(elapsed/640));
   c.arm.rotation.z=2.47*raise;
-  c.arm.rotation.x=-.64*reach;c.arm.position.y=1.16+.14*raise;
+  c.arm.rotation.x=-.64*reach;c.arm.position.y=c.restArmY+.14*raise;
   c.arm.updateMatrixWorld(true);
   const hand=c.grip?.getWorldPosition(new THREE.Vector3())||new THREE.Vector3(.38,1.58,0);
-  c.held.visible=elapsed>=revealAt-70;
-  c.held.position.copy(hand).add(new THREE.Vector3(.035,.12,.12));
+  c.held.visible=!c.held.userData.fallback&&elapsed>=revealAt-70;
+  c.held.position.copy(hand).add(new THREE.Vector3(.025,.02,.10));
   c.held.rotation.y=-.08;
   this.container.dataset.armAngle=c.arm.rotation.z.toFixed(3);
   this.container.dataset.chestAngle=(c.lid?.rotation.x||0).toFixed(3);
-  this.container.dataset.itemModel=c.held.children.length?c.e.kind:'';
+  this.container.dataset.itemModel=c.held.children.length&&!c.held.userData.fallback?c.e.kind:'';
   const rect=this.view.canvas.getBoundingClientRect(),aspect=rect.width/Math.max(1,rect.height);
   c.camera.aspect=Math.max(.22,aspect);
   c.camera.position.set(0,1.40,4.60+Math.max(0,1-aspect)*2.4+(reduced?0:.10*(1-raise)));

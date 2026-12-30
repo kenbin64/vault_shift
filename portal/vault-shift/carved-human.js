@@ -195,13 +195,13 @@ export function buildCarvedHuman(body,a,row,detail='high'){
  block(trim,0,.80,.182,.055,.52,.03).name='tunic-placket';
  block(trim,0,1.07,.158,.30,.052,.034).name='tunic-neck-trim';
  for(const side of [-1,1]){
-  const upper=p(soft,a.body,side*.296,.965,.012,.200,.285,.222);upper.rotation.z=-side*.23;
-  const forearm=p(soft,tone(a.body,.78),side*.341,.797,.028,.184,.179,.198);forearm.rotation.z=-side*.16;
+  const upper=p(soft,a.body,side*.296,.965,.012,.200,.285,.222);upper.rotation.z=-side*.23;upper.name="carved-upper-arm";
+  const forearm=p(soft,tone(a.body,.78),side*.341,.797,.028,.184,.179,.198);forearm.rotation.z=-side*.16;forearm.name="carved-forearm";
   const cuff=block(fancy?GILT:tone(a.body,.58),side*.351,.744,.040,.185,.045,.205);cuff.rotation.z=-side*.16;cuff.name='gilt-sleeve-cuff';
   const hand=p(soft,a.skin,side*.355,.674,.045,.160,.170,.169);hand.rotation.z=-side*.13;hand.name='carved-hand';
-  orb(a.skin,side*.299,.690,.118,.040,.054,.043);
+  orb(a.skin,side*.299,.690,.118,.040,.054,.043).name="carved-thumb";
   // Fingertips sit on the existing hand silhouette; the body still animates as before.
-  if(detail==='high')for(let i=0;i<3;i++)orb(tone(a.skin,.87+i*.06),side*(.315+i*.029),.653,.126,.020,.034,.020);
+  if(detail==='high')for(let i=0;i<3;i++)orb(tone(a.skin,.87+i*.06),side*(.315+i*.029),.653,.126,.020,.034,.020).name="carved-finger";
   const collar=block(trim,side*.073,1.094,.181,.053,.151,.034);collar.rotation.z=side*.65;
  }
  // A real wraparound leather belt: the rounded ring of the torso profile is enclosed.

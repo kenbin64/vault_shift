@@ -31,10 +31,10 @@ export function openModal(dialog,{priority=false,inspectChild=false}={}){
  if(dialog.open)return;
  const protectedDialog=priorityDialog;
  const focus=protectedDialog?.contains(document.activeElement)?document.activeElement:null;
- // Only an explicit read-only belongings inspection from the required
+ // Only an explicit read-only belongings or notes inspection from the required
  // conversation may sit above that dialogue. Other asynchronous modals still
  // defer to priority; the conversation is never closed or acknowledged here.
- const authorizedInspection=inspectChild&&dialog.id==='item-dialog'&&protectedDialog?.id==='dialogue-modal'&&!!focus;
+ const authorizedInspection=inspectChild&&['item-dialog','notes-modal'].includes(dialog.id)&&protectedDialog?.id==='dialogue-modal'&&!!focus;
  show(dialog);
  if(protectedDialog&&!authorizedInspection){foreground(protectedDialog);priorityDialog=protectedDialog;focus?.focus({preventScroll:true});}
 }
