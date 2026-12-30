@@ -16,12 +16,18 @@ try{let ready=false;for(let i=0;i<100;i++){try{if((await fetch('http://'+host+'/
   await send(first,{type:'start',fillBots:false});await wait(()=>clients.every(c=>c.last?.game?.phase==='playing'),'start failed');
   const initial=first.last.game.revision;
   if(count>1){await send(clients[1],{type:'action',revision:initial,action:{kind:'end'}});await wait(()=>clients[1].error,'out-of-turn not rejected');assert.equal(first.last.game.committedActions,0);}
-  for(let i=0;i<count;i++){const c=clients[i];assert.equal(c.last.game.players[c.last.game.turn].id,c.last.you);// The host aligns the shared tile once. Later players follow the open trail.
-   const rotate=c.last.legal.find(a=>a.kind==='rotate'&&a.to===c.last.game.players.find(p=>p.id===c.last.you).pos);if(i===0)assert.ok(rotate);
-   const action=i===0?rotate:c.last.legal.find(a=>a.kind==='move'&&a.to===13);
-   assert.ok(action,'expected a legal opening action');
-   await send(c,{type:'action',revision:c.last.game.revision,action});await wait(()=>clients.every(x=>x.last.game.committedActions===i+1),'opening action not synchronized');}
-  assert.equal(first.last.game.round,2);assert.equal(first.last.game.players[first.last.game.turn].id,first.last.you);
+  const homes=clients.map(c=>c.last.game.players.find(p=>p.id===c.last.you));
+  assert.equal(new Set(homes.map(p=>p.pos)).size,count);
+  for(const [i,c] of clients.entries()){const me=homes[i];assert.equal(me.level,c.last.game.homeTerritoryLevel);
+   assert.equal(c.last.game.boards[me.level].filter(t=>t.discovered).length,1);
+   for(const other of homes.filter(p=>p.id!==me.id))assert.equal(c.last.game.boards[me.level][other.pos].void,true);}
+  for(let i=0;i<count;i++){const c=clients[i];assert.equal(c.last.game.players[c.last.game.turn].id,c.last.you);
+   const action=c.last.legal.find(a=>a.kind==='rotate'&&a.to===homes[i].pos);assert.ok(action,'own home rotation');assert.ok(!c.last.legal.some(a=>a.kind==='leave-home'));
+   await send(c,{type:'action',revision:c.last.game.revision,action});await wait(()=>clients.every(x=>x.last.game.committedActions===i+1),'home rotation not synchronized');}
+  for(let i=0;i<count;i++){const c=clients[i],action=c.last.legal.find(a=>a.kind==='leave-home'&&a.to===13);assert.ok(action,'aligned private departure');
+   await send(c,{type:'action',revision:c.last.game.revision,action});await wait(()=>clients.every(x=>x.last.game.committedActions===count+i+1),'home departure not synchronized');
+   const p=c.last.game.players.find(p=>p.id===c.last.you);assert.equal(p.pos,13);assert.equal(p.wildsUnlocked,false);assert.equal(c.last.game.levelNames[p.level],'Home Territory');}
+  assert.equal(first.last.game.round,3);assert.equal(first.last.game.players[first.last.game.turn].id,first.last.you);
   const old=first.last.game.committedActions;first.error=null;await send(first,{type:'action',revision:initial,action:{kind:'end'}});await wait(()=>first.error,'stale not rejected');assert.equal(first.last.game.committedActions,old);
   results.push({players:count,committed:old,round:first.last.game.round,staleRejected:true,wrongTurnRejected:count>1,allSocketsSynchronized:true});
   for(const c of clients)c.ws.close();

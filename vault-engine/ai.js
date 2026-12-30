@@ -186,6 +186,7 @@ export function botDecision(state){
   }
   const manaAction=magicUser(p)&&!p.jailTurns?(p.mana<=p.maxMana-5&&actions.find(a=>a.kind==='use-mana-crystal-here'||a.kind==='use-mana-crystal'||a.kind==='combat-recover'&&a.give==='mana-crystal')||p.mana<=4&&actions.find(a=>a.kind==='combat-recover'&&a.give==='potion')||p.mana<=4&&p.flasks[0]?.known&&p.flasks[0].contents==='healing-potion'&&actions.find(a=>a.kind==='drink')||p.mana<=4&&p.mushrooms?.[0]?.known&&['power','revival'].includes(p.mushrooms[0].contents)&&actions.find(a=>a.kind==='eat-mushroom')||!p.manaCrystals&&state.boards[p.level][p.pos].stash?.some(i=>i.kind==='mana-crystal'&&(!i.rewardOwners||i.rewardOwners.includes(p.id)))&&actions.find(a=>a.kind==='collect')||p.mana<=3&&!p.manaCrystals&&actions.find(a=>a.kind==='identify-supply'&&a.give==='flask')):null;
   if(manaAction)return {action:manaAction,trace:{actor:p.name,chosen:actionId(manaAction),engine:'Finite mana management'}};
+  if(p.level===state.homeTerritoryLevel){const action=actions.find(a=>a.kind==='leave-home')||actions.find(a=>a.kind==='rotate');if(action)return {action,trace:{actor:p.name,chosen:actionId(action),engine:'Private home departure rules'}};}
   if(p.level===FOREST_LEVEL){const action=forestDecision(state,p,actions);if(action)return {action,trace:{actor:p.name,chosen:actionId(action),engine:'Forest path rules'}};}
   const targets=objectives(state,p),before=closest(state,p,targets);
   const crew=followers(state,p).length

@@ -197,7 +197,7 @@ export class DungeonView{
     this.dance=null;this.board.clear();this.tiles=[];
     if(this.level!==level){this.slideParty=null;this.disposeLabels(this.props);this.disposeLabels(this.characters);disposeOwnedProps(this.props);this.props.clear();this.characters.clear();this.actors.clear();}
     this.level=level;
-    const inForest=state.forest?.level===level;this.scene.background.set(inForest?'#203e33':'#101627');this.scene.fog.color.set(inForest?'#203e33':'#101627');
+    const inForest=state.forest?.level===level||state.homeTerritoryLevel===level;this.scene.background.set(inForest?'#203e33':'#101627');this.scene.fog.color.set(inForest?'#203e33':'#101627');
     this.grandLayout=grandRoom(state.boards[level],focus);
     this.layoutKey=layoutSignature(state.boards[level],focus);
     for(const t of state.boards[level]){
@@ -435,7 +435,7 @@ export class DungeonView{
          item.yaw=y;
        }
        item.target.copy(this.cell(r.pos)).add(offset);if(r.appearance==='dragon')item.group.children[0].scale.setScalar(this.chamberScale(r.pos)>1?1.6:.97);
-      if(fresh)item.group.position.copy(item.target);
+      if(fresh){item.group.position.copy(item.target);if(state.boards[r.level][r.pos].privateHome){const doorstep=new THREE.Vector3(0,0,-.8*ROOM_SCALE).applyAxisAngle(new THREE.Vector3(0,1,0),-state.boards[r.level][r.pos].rotation*Math.PI/3);item.group.position.add(doorstep);}}
       item.ring.material.color.set(r.id==='boss'?'#f7d274':r.monster?(r.disposition==='allied'?'#70dfad':r.disposition==='deserted'?'#a3afc4':r.hp>0?'#ee736c':'#f0c775'):r.color);
       item.ring.scale.setScalar(!r.monster&&state.players[state.turn].id===r.id?1.28:1);
     }

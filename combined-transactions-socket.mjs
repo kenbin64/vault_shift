@@ -18,8 +18,10 @@ try{
   await act(client,action);
   await wait(()=>clients.every(x=>x.state.game.committedActions===before+1),kind+' synchronized');
  }
- for(const player of clients)await step(player,'skip-intro');
- for(const player of clients)await step(player,'move',13);
+ for(const player of clients)await step(player,'rotate');
+ for(const player of clients)await step(player,'leave-home',13);
+ for(const [index,player] of clients.entries()){await step(player,'talk-merchant');await send(player,{type:'dismiss-dialogue',revision:player.state.game.revision});await wait(()=>turn(player)===clients[(index+1)%clients.length].state.you,'merchant introduction concluded');}
+
  // The tutorial now has one rotating merchant road. Prepare each player
  // serially through actual socket actions, never by altering game state.
  async function untilTurn(client){

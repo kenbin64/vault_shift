@@ -7,7 +7,7 @@ export function musicScene(game,viewer,speech,guardQuote){
    game.monsters?.some(n=>local(n)&&(p.monsterThreats?.includes(n.id)||n.type==='boss'&&n.disposition!=='subdued')));
  if(inMelee)return 'battle';
  if(speech?.canDismiss&&speech.speaker==='fairy-queen')return 'fairy';
- return p.level===game.forest?.level?'forest':p.level<3?'dungeon':'castle';
+ return p.level===game.forest?.level||p.level===game.homeTerritoryLevel?'forest':p.level<3?'dungeon':'castle';
 }
 export class RealmMusic {
  constructor(tracks,chuckle){this.tracks=tracks;this.chuckle=chuckle;this.scene=null;this.chuckling=false;this.fade=null;this.chuckleTimer=null;for(const audio of Object.values(tracks)){audio.loop=true;audio.volume=0;}chuckle.volume=.31;}

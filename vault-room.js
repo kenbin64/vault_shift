@@ -76,7 +76,7 @@ export class VaultRoom extends DurableObject {
  start(room){
   const fixtureSeed=this.env.VAULT_QA_SEED;
   const seed=typeof fixtureSeed==='string'&&/^\d{1,9}$/.test(fixtureSeed)?Number(fixtureSeed):crypto.getRandomValues(new Uint32Array(1))[0];
-  room.game=createGame({seed,mode:room.mode,roster:room.roster,guidedOpening:'rotating-hub',freeRotation:true,fishingPassage:true,forestVillages:true});
+  room.game=createGame({seed,mode:room.mode,roster:room.roster,guidedOpening:'private-homes',freeRotation:true,fishingPassage:true,forestVillages:true});
  room.game.smartRotation=true;room.game.sharedLootClaims=true;
   room.deadline=Date.now()+GAME_MS;record(room,'The adventure begins.',1);
  }

@@ -224,8 +224,9 @@ function renderOpening(){
  const dialog=$('opening-intro'),hint=$('opening-hint'),stage=game?.opening?.stage;
  const p=game?.players?.find(x=>x.id===you),skip=legal.find(a=>a.kind==='skip-intro');
  hint.hidden=!p||!game.opening||stage==='explore'&&p.forageBagFound;
- hint.textContent=stage==='start'?'Rotate the clearing, then move to the merchant.':stage==='merchant'?'Speak to the merchant before leaving.':stage==='equipped'?'Before leaving, gather the large bag, food, water, a healing potion and spare supplies in the safe clearings. Return to the first merchant and pay one mushroom or gold piece.':stage==='cache'?'Your personal supply cache is in the foraging clearing. Collect your weapon or spell and provisions.':stage==='forage'?'First find the small bag in the foraging clearing. You can carry only two items by hand until you get it.':'';
+ hint.textContent=stage==='home'?'Step forth from thy home. Rotate the hex to open its trail, then walk to the merchant.':stage==='start'?'Rotate the clearing, then move to the merchant.':stage==='merchant'?'Speak to the merchant before leaving.':stage==='equipped'?'Before leaving, gather the large bag, food, water, a healing potion and spare supplies in the safe clearings. Return to the first merchant and pay one mushroom or gold piece.':stage==='cache'?'Your personal supply cache is in the foraging clearing. Collect your weapon or spell and provisions.':stage==='forage'?'First find the small bag in the foraging clearing. You can carry only two items by hand until you get it.':'';
  const guide=$('opening-action');guide.hidden=true;guide.onclick=null;
+ if(stage==='home'&&p&&!pending&&!activeSpeech){const action=legal.find(a=>a.kind==='leave-home')||legal.find(a=>a.kind==='rotate');if(action){guide.hidden=false;guide.textContent=action.kind==='rotate'?'Turn thy home hex':'Step forth to the merchant';guide.onclick=()=>act(action);}}
  const hub=game?.opening?.layout==='hub';if(p&&p.level===6&&(hub?[12,13,14,7,8,18]:[12,13,14,18,19]).includes(p.pos)&&!pending&&!activeSpeech){
   const towardForage=hub?{12:13,13:14,7:13,8:13,18:13}:{12:13,13:14,18:19,19:14},towardMerchant=hub?{12:13,14:13,7:13,8:13,18:13}:{12:13,18:19,19:14,14:13};
   const go=to=>legal.find(a=>a.kind==='move'&&a.to===to),find=kind=>legal.find(a=>a.kind===kind);
@@ -244,7 +245,11 @@ function renderOpening(){
   if(!action&&game.opening?.rotatingHub&&stage!=='merchant'&&p.pos===13){action=find('rotate');label='Rotate merchant clearing';}
   if(action){guide.hidden=false;guide.textContent=action.kind==='rotate'&&p.pos===13?'Rotate merchant clearing':label;guide.onclick=()=>act(action);}
  }
- if(!game||stage!=='start'){if(dialog.open)dialog.close();return;}
+ if(!game||!['start','home'].includes(stage)){if(dialog.open)dialog.close();return;}
+ $('opening-title').textContent=stage==='home'?p.name+' : Thy quest begins':'Your journey begins';
+ $('opening-story').textContent=stage==='home'?p.name+' steps from the door of home, seeking adventure. Turn thy hex to open a trail into a wider world.':'You arrive empty-handed. Turn the clearing until its trail aligns with the one available passage. Move to the next hex and speak to the traveling merchant before proceeding.';
+ $('opening-details').textContent=stage==='home'?'Gather supplies in Home Territory. The Enchanted Forest awaits beyond the portal, opened by the merchant for a price.':'If you have played before, skip the introductory conversation and align the first trail. You still begin with nothing.';
+ $('opening-skip').hidden=stage==='home';
  if(room.code!==openingShown){openingShown=room.code;let seen=false;try{seen=localStorage.getItem('vault-shift.intro.'+room.code)==='seen';}catch{}if(!seen&&!dialog.open){openModal(dialog);}}
  $('opening-skip').disabled=!skip||pending;
 }
@@ -315,7 +320,7 @@ function render(){
   $('log').replaceChildren(...game.log.slice().reverse().map(line=>el('div',line,'event')));
   $('ai-trace').textContent=game.aiTrace?game.aiTrace.actor+' · '+game.aiTrace.engine+' · '+game.aiTrace.evaluations+'/'+game.aiTrace.capacity+' evaluations · '+game.aiTrace.pruned+' pruned.':'AI decisions appear when a bot takes a turn.';
   floorNames=game.levelNames||floorNames;
-  $('round').textContent='Round '+game.round;$('level-title').textContent='LEVEL '+(level===forestLevel?1:level+(forest?2:1))+' · '+floorNames[level].toUpperCase()+(mapFocus?.level===level&&game.boards[level][mapFocus.pos]?.grandChamber?' | '+game.boards[level][mapFocus.pos].grandChamber.toUpperCase():'');
+  $('round').textContent='Round '+game.round;$('level-title').textContent=(floorNames[level]==='Home Territory'?'HOME TERRITORY':'LEVEL '+(level===forestLevel?1:level+(forest?2:1))+' : '+floorNames[level].toUpperCase())+(mapFocus?.level===level&&game.boards[level][mapFocus.pos]?.grandChamber?' | '+game.boards[level][mapFocus.pos].grandChamber.toUpperCase():'');
   floorNames=game.levelNames||floorNames;
   const nav=$('level-nav');
   // Never put an unexplored level's name in the selector, even as a disabled option.
@@ -536,6 +541,7 @@ function describeAction(a){
     case 'pay-wilds':return 'Pay '+(a.give==='mushroom'?'1 mushroom':'1 gold')+' to open the portal';
     case 'enter-wilds':return 'Enter the paid portal to the wilds';
     case 'return-safe':return 'Return through the portal';
+    case 'leave-home':return 'Step forth to the merchant';
     case 'skip-intro':return 'Skip introduction and align trail';
     case 'forage-bag':return 'Pick up small bag';
     case 'fish-cast':return ['Cast by the reeds','Cast midstream','Cast into the deep eddy'][a.to];
@@ -1061,7 +1067,7 @@ function renderActions(){
     b.disabled=pending;b.onclick=()=>act(action);
     const inventory=action.kind.startsWith('drop-')||action.kind.startsWith('cargo-')||action.kind.startsWith('equip-')||action.kind==='collect-bag';
     const navigation=['move','rotate'].includes(action.kind);
-    if(['move','embark-river','attempt-unmasked-ball','merchant-return','retreat','pixie-flight','fairy-invisibility','court-flee','court-surrender'].includes(action.kind))$('move-options').append(b);
+    if(['leave-home','move','embark-river','attempt-unmasked-ball','merchant-return','retreat','pixie-flight','fairy-invisibility','court-flee','court-surrender'].includes(action.kind))$('move-options').append(b);
     else if(inventory)$('inventory-actions').append(b);else if(['search-cache','unlock-keyed-passage'].includes(action.kind))$('move-options').append(b);
   }
   $('eat').disabled=pending||!legal.some(x=>x.kind==='eat');
@@ -1307,7 +1313,7 @@ dialogueDialog.addEventListener('cancel', event => {
  dialogueTrigger.onclick=openConversation;
  const offersTrigger=makeTrigger('Offers','Open pending decisions',offersDialog,'modal-offers-trigger');
  header.append(headerTrigger,$('world-label'),$('turn-banner'),$('match-clock'));
- footer.append(actionsTrigger,inventoryTrigger,activitiesTrigger,notesTrigger,dialogueTrigger,offersTrigger);
+ footer.append($('opening-action'),actionsTrigger,inventoryTrigger,activitiesTrigger,notesTrigger,dialogueTrigger,offersTrigger);
  const reset=()=>{for(const d of [...Object.values(pickDialogs),menuDialog,contextDialog])if(d.open)d.close();dialogueTrigger.hidden=true;offersTrigger.hidden=true;pop.querySelector('[data-mobile-pick=dialogue]').hidden=true;pop.querySelector('[data-mobile-pick=offers]').hidden=true;};
  let previousDialogue='';
  function syncDialogue(){

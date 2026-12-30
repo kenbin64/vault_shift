@@ -1,4 +1,4 @@
-# Vault Shift v123
+# Vault Shift v126
 
 A 3D turn-based fantasy adventure for one to four adventurers, with rotating hexes, autonomous characters, seeded puzzles, voluntary alliances, and shared multiplayer quests.
 
@@ -6,7 +6,7 @@ A 3D turn-based fantasy adventure for one to four adventurers, with rotating hex
 
 [Play the published version on ButterflyFX Games](https://playbutterflyfx.com/vault-shift/play).
 
-The current web and local socket source is v123. Earlier standalone HTML releases (including v122) are kept as archives.
+The current web and local socket source is v126. Earlier standalone HTML releases (including v122) are kept as archives.
 
 For local socket multiplayer, install Node.js 24 or later, then run:
 
@@ -21,6 +21,7 @@ Visit http://127.0.0.1:7938/vault-shift/play or run `Play.cmd` on Windows. Creat
 
 ## Adventure and mechanics
 
+- Begin in a private cottage in unnumbered Home Territory. Each adventurer turns their own home hex, departs for the shared merchant clearing, gathers supplies, and pays the merchant to open the Enchanted Forest portal. No adventurer can see or enter another player's home.
 - Explore the forest, three dungeon floors, and three castle floors. Imp, gnome and fairy trials lead to the Fairy Queen and Ankh. Earn a credential at every major transition; the dragon guardian, masquerade jewel, gears, and King's surrender are integral to the story.
 - One committed action per turn. Dice appear only for genuinely uncertain outcomes; click the colored die to submit the authorized action. A question and its response, or a negotiated trade, are one transaction for the initiator; the responding player does not lose a turn.
 - Customize wooden adventurers with unique player colors, race/class restrictions, and local character presets. Visible equipment reflects earned or equipped gear.

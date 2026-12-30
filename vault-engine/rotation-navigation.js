@@ -6,6 +6,7 @@ import {FOREST_LEVEL} from './forest.js';
 // river voyage or sigil vault. Only board geometry is changed; quest rules
 // remain enforced separately by legalActions.
 function partitions(s,level){
+ if(level===s.homeTerritoryLevel)return [];
  const board=s.boards[level];
  const live=board.filter(t=>!t.void).map(t=>t.id);
  if(level!==FOREST_LEVEL)return [live];
@@ -86,7 +87,7 @@ export function rotationStrandsPlayer(s,level,pos,steps=1){
 export function repairStrandedExits(s){
  if(!s.freeRotation)return false;let changed=false;
  for(const p of s.players){
-  if(p.jailTurns||trainingSpoke(s,p)||potentialEscape(s,p))continue;
+  if(p.level===s.homeTerritoryLevel||p.jailTurns||trainingSpoke(s,p)||potentialEscape(s,p))continue;
   const board=s.boards[p.level],choices=escapeSides(s,p).map(d=>({d,to:chamberNeighbor(board,p.pos,d)}));
   choices.sort((a,b)=>Number((p.explored?.[p.level]??[]).includes(b.to))-Number((p.explored?.[p.level]??[]).includes(a.to))||a.to-b.to);
   if(choices.length){const {to,d}=choices[0];connect(board,p.pos,to,d);changed=true;}

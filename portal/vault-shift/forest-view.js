@@ -69,7 +69,7 @@ export function forestClearing(t,radius,apothem,scale){
    for(let k=-1;k<=1;k++){const xx=x-Math.sin(a)*k*.77*scale,zz=z+Math.cos(a)*k*.77*scale;tree(g,xx,zz,t.id+i+k,scale*(.68+.08*((t.id+i+7+k)%3)));mesh(g,leaves,'#426b35',xx,.42,zz).scale.set(1.1,.58,1.1);}
   }
  }
- if(t.forestVillage||t.queenFountain)g.add(forestVillageScenery(t,scale));
+ if(t.privateHome||t.forestVillage||t.queenFountain)g.add(forestVillageScenery(t,scale));
  if(t.terrain==='garden'&&!t.forestVillage){for(let j=0;j<5;j++){const bed=mesh(g,new THREE.CylinderGeometry(.28,.30,.12,9),'#6d543a',-.85*scale,.22,(j-2)*.30*scale);mesh(g,leaves,'#6fa34b',-.85*scale,.36,(j-2)*.30*scale).scale.setScalar(.50);}}
  if(t.forestDock){const sign=mesh(g,plank(.65,.38,.09),'#a67c4b',.67,.63,-.50);mesh(g,new THREE.CylinderGeometry(.055,.055,.60,8),'#745235',.67,.33,-.50);}
  if(t.queenFountain){

@@ -3,6 +3,7 @@ import {hasFairyWater,consumeFairyWater,ordinaryFlaskIndex,consumeOrdinaryFlask,
 import {compatibleLoot} from './loot-claims.js';
 import {installRealmPopulation} from './realm-population.js';
 import {restoreOccupiedRoutes,rotationKeepsRoutes,rotationStrandsPlayer,repairUnreachableRoutes} from './rotation-navigation.js';
+import {installPrivateHomes,isHomeTerritory,atPrivateHome,privateHomeActions,leavePrivateHome,maySeeHomeLocation,inHomeTerritory} from './private-homes.js';
 import {OPENING,configureOpeningMap,resetOpeningLoadout,openingProtected,introWords,guidedActions,restrictOpeningActions,equippedForWilds,alignMerchantReturn} from './guided-opening.js';
 import {publicTurnWatch,rememberTurnAction} from './turn-watch.js';
 import {battleAudience,recordBattleStrike,publicBattleReport} from './battle-report.js';
@@ -56,6 +57,7 @@ const integer=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
 
 export function openings(tile){return rotateMask(tile.mask,tile.rotation);}
 export function neighbors(state,level,pos){
+  if(isHomeTerritory(state,level))return [];
   const tiles=state.boards[level];if(tiles?.[pos]?.id!==pos||tiles[pos].void)return [];
   const mask=openings(tiles[pos]);
   return DIRECTIONS.flatMap(d=>{const next=chamberNeighbor(tiles,pos,d);return next!==null&&(mask&d.bit)&&(openings(tiles[next])&d.back)?[next]:[];});
@@ -244,11 +246,12 @@ export function createGame({seed=1,mode='competitive',roster,startInForest=true,
   resetOpeningLoadout(game);
   // Every board uses occupied-only rotation, including non-tutorial campaigns.
   restoreOccupiedRoutes(game);
+  if(guidedOpening==='private-homes'&&startInForest)installPrivateHomes(game);
   return game;
 }
 function installForest(s,guided=false){
  const f=makeForest(s.seed);s.boards.push(f.tiles);s.forest={level:FOREST_LEVEL,queen:f.queen,gate:f.gate};
- if(guided)configureOpeningMap(s,f.tiles,guided==='rotating-hub');
+ if(guided)configureOpeningMap(s,f.tiles,guided==='rotating-hub'||guided==='private-homes');
  const original=s.monsters.filter(n=>isMagical(n));
  const slots=f.tiles.filter(t=>![FOREST_START,f.queen,f.gate,...(guided?OPENING.safe:[])].includes(t.id));
  let i=0;
@@ -598,6 +601,7 @@ export function knownTo(s,p,level,pos){
 // The isolated turn scene may include common details only for the actor, allies or present viewers.
 function canWatchDetails(s,viewer,actor){
  if(!viewer||!actor)return false;
+ if(!maySeeHomeLocation(s,viewer,actor))return false;
  if(viewer.id===actor.id||allied(s,viewer.id,actor.id))return true;
  const quest=questMembership(s,actor.id);
  if(quest&&quest===questMembership(s,viewer.id))return true;
@@ -605,7 +609,7 @@ function canWatchDetails(s,viewer,actor){
 }
 export function sharedMap(s,p){
   const members=allianceMembers(s,p.id).filter(member=>sharesMapWith(p,member));
-  return Array.from({length:s.boards.length},(_,level)=>[...new Set(members.flatMap(member=>member.explored[level]||[]))]);
+  return Array.from({length:s.boards.length},(_,level)=>isHomeTerritory(s,level)?[...(p.explored[level]||[])]:[...new Set(members.flatMap(member=>member.explored[level]||[]))]);
 }
 
 export function discover(s,p){
@@ -652,11 +656,13 @@ export function viewFor(s,id){
   const p=s.players.find(x=>x.id===id);
   const result=structuredClone(s);delete result.visualCues;result.log=s.log.filter((_,i)=>s.logOwners?.[i]===id);delete result.logOwners;delete result.privateLogActor;delete result.consultationResponses;
   if(result.aiTrace){const {actor,engine,evaluations,capacity,pruned}=result.aiTrace;result.aiTrace={actor,engine,evaluations,capacity,pruned};}delete result.lastTurnWatch;delete result.turnWatchSerial;result.turnWatch=publicTurnWatch(s,p,canWatchDetails);result.levelNames=s.forest?[...LEVEL_NAMES,"Enchanted Forest"]:LEVEL_NAMES;result.forest=s.forest?{level:FOREST_LEVEL,quest:!!p.forestQuest,...publicTrial(s,p),sigilGate:publicSigilGate(s,p,neighbors)}:null;result.castleStart=CASTLE_START;result.dragonLevel=DRAGON_LEVEL;
+  if(s.homeTerritoryLevel!==undefined){result.levelNames.push('Home Territory');if(inHomeTerritory(s,p))result.levelNames[FOREST_LEVEL]='Home Territory';}
   const startLevel=s.forest?FOREST_LEVEL:0;const opening=p.level===startLevel&&p.pos===p.spawn&&p.explored[startLevel].length===1?(passableNeighbors(s,startLevel,p.spawn)[0]??neighbors(s,startLevel,p.spawn)[0]):null;
   result.openingHex=s.opening&&p.level===FOREST_LEVEL&&p.pos===s.opening.start?s.opening.merchant:Number.isInteger(opening)?opening:null;
   result.opening=s.opening?{layout:s.opening.layout||'chain',rotatingHub:!!s.opening.rotatingHub,stage:p.wildsUnlocked?'explore':p.openingDone?(equippedForWilds(p)?'equipped':p.forageBagFound?'cache':'forage'):p.pos===s.opening.start?'start':'merchant',canSkip:!p.openingDone&&p.level===FOREST_LEVEL&&p.pos===s.opening.start}:null;
+  if(atPrivateHome(s,p)){result.opening.stage='home';result.opening.canSkip=false;result.openingHex=null;}
   const map=sharedMap(s,p),visited=(level,pos)=>map[level]?.includes(pos)??false,activePlayer=s.players[s.turn],activeId=activePlayer?.id;
-  result.rotationSafetyBlocked=rotationStrandsPlayer(s,p.level,p.pos);
+  result.rotationSafetyBlocked=!atPrivateHome(s,p)&&rotationStrandsPlayer(s,p.level,p.pos);
   result.nextPassage=nextPassageCredential(s,p);result.magicGlimpse=visibleGlimpse(p);result.ankhWarnings=ankhWarnings(s,p,adjacentDanger);result.players.forEach(other=>delete other.magicGlimpse);
   const sight=(level,pos)=>p.seerStone&&level===p.level&&p.vision?.level===level&&p.vision.pos===pos;
   const clueOnly=(level,pos)=>!visited(level,pos)&&(sight(level,pos)||(p.revealedClues||[]).some(x=>x.source==='eye'&&x.level===level&&x.pos===pos));
@@ -695,9 +701,10 @@ export function viewFor(s,id){
   // A remote side quest shows its isolated activity, not the host's world location.
   const watchWorldLocation=!result.remoteQuest&&!isRemoteQuest(s,activePlayer);
   const validLocation=other=>Number.isInteger(other.level)&&Number.isInteger(other.pos)&&s.boards[other.level]?.[other.pos]?.id===other.pos&&!s.boards[other.level][other.pos].void;
-  const mayLocate=other=>validLocation(other)&&((watchWorldLocation&&other.id===activeId)||(allied(s,p.id,other.id)&&sharesMapWith(p,other)));
+  const mayLocate=other=>maySeeHomeLocation(s,p,other)&&validLocation(other)&&((watchWorldLocation&&other.id===activeId)||(allied(s,p.id,other.id)&&sharesMapWith(p,other)));
   const colocated=other=>validLocation(other)&&sameRoom(p,other);
   result.boards=s.boards.map((board,level)=>board.map(t=>{
+    if(isHomeTerritory(s,level)&&(!atPrivateHome(s,p)||t.homeOwner!==p.id))return {id:t.id,void:true,mask:0,rotation:0,gold:0,discovered:false,frontier:false};
     const visible=known(level,t.id);
     if(watchWorldLocation&&activePlayer?.level===level&&activePlayer.pos===t.id&&(!visible||privateActiveHex(level,t.id)))return {id:t.id,mask:0,rotation:0,discovered:true,frontier:false,activeFocus:true,shared:true,gold:0,weapon:0,spell:0,armor:0,food:false,flask:false,key:false,prisoner:null,bags:[],stash:[],trap:null,portal:false};
     if(clueOnly(level,t.id))return {id:t.id,mask:t.mask,rotation:t.rotation,discovered:true,clueOnly:true,frontier:false,
@@ -1294,7 +1301,7 @@ function matchingChoice(s,p,q,choice){
  if(choice.kind==='rotate-rune')return dragonGateReady(s,q)&&!s.dragonPuzzle.solved;
  return !q.hex.wish&&q.level===0&&q.hex.turns.join()===p.hex.turns.join()&&lockActions(s,q).some(a=>actionId(a)===actionId(choice));
 }
-export function canEnterRemoteQuest(s,p){return !!p&&!p.bot&&!p.jailTurns&&!p.arrestGuard&&!p.dance&&s.dialogueTurn!==p.id&&!lootGuarded(s,p.level,p.pos);}
+export function canEnterRemoteQuest(s,p){return !!p&&!isHomeTerritory(s,p.level)&&!p.bot&&!p.jailTurns&&!p.arrestGuard&&!p.dance&&s.dialogueTurn!==p.id&&!lootGuarded(s,p.level,p.pos);}
 // Pure public action annotation. Clients see the required chance check BEFORE choosing;
 // the server still resolves the actual authorized action and its random result.
 export function rollRequirement(s,id,a){
@@ -1380,6 +1387,8 @@ function castleFleeActions(s,p,source){
   .map(to=>({kind:'court-flee',target:source,to}));
 }
 export function legalActions(s,id){
+ const homeActor=s.players.find(p=>p.id===id);
+ if(homeActor&&isHomeTerritory(s,homeActor.level))return privateHomeActions(s,homeActor,id);
  const alerted=active(s);
  if(alerted.id===id&&alerted.castleAlert&&alerted.castleAlert.level===alerted.level&&alerted.castleAlert.pos===alerted.pos&&
     !alerted.jailTurns&&s.phase==='playing'&&s.ap===1&&!s.dialogueTurn){
@@ -2121,6 +2130,7 @@ function willingCompanion(s,n,p){
  (n.status==='free'&&n.role!=='hostile'||n.disposition==='allied');
 }
 function travelParty(s,p,level,pos){
+  if(isHomeTerritory(s,level))throw Error('No adventurer may enter a private home through the shared world.');
   if(s.boards[level][pos].grandChamber==='Masquerade Ball'&&!p.mask)throw Error('A mask is required.');
   if(level>=CASTLE_START&&level<LEVELS-1&&level===p.level&&guardBetween(s,level,p.pos,pos))log(s,p.name+' slipped past the patrol.');
   if(s.boards[level][pos].grandChamber==='Masquerade Ball')log(s,p.name+' blended into the masquerade unnoticed.');
@@ -2268,6 +2278,7 @@ function applyCoreInternal(s,id,action){
       if(success){recordDeed(p,'trick','sneak:'+g.id);travelParty(s,p,p.level,legal.to);log(s,p.name+' slipped past the guard unnoticed.');}
       else{exert(p);p.guardEncounter={target:g.id,phase:'challenge'};log(s,'The guard noticed '+p.name+'. You remain in the current chamber.');}
       break;}
+    case 'leave-home':{const destination=leavePrivateHome(s,p);travelParty(s,p,FOREST_LEVEL,destination);soundCue(s,p,'passage');log(s,p.name+' stepped forth from home, seeking adventure. The merchant awaits in Home Territory.');break;}
     case 'merchant-return':{const to=alignMerchantReturn(s,p);travelParty(s,p,p.level,to);soundCue(s,p,'passage');log(s,'The merchant realigned the return road and welcomed '+p.name+'.');break;}
     case 'retreat':{travelParty(s,p,p.level,legal.to);log(s,p.name+' retraced the incoming trail.');break;}
     case 'pixie-flight':case 'fairy-invisibility':{
